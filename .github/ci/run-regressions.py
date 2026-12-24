@@ -2,7 +2,7 @@
 """Run each exact Vitest regression file in its own bounded process.
 No raw tool/model output is uploaded as a public CI artifact.
 """
-import json, os, pathlib, signal, subprocess, sys
+import hashlib, json, os, pathlib, signal, subprocess, sys
 
 base, head, out = map(pathlib.Path, sys.argv[1:4])
 manifest = head / ".github/ci/pr-critical-tests.txt"
@@ -43,6 +43,32 @@ def run_suite(label, root):
         report.unlink()
         log.unlink()
     return aggregate
+
+# Bootstrap only: the parentless initial revision uses /proc as an error
+# fixture. Node 22 can hang synchronously in recursive mkdir there, defeating
+# Vitest timeouts. Use the same deterministic ENOTDIR fixture on BOTH revisions.
+# The complete original file is pinned; no test assertions or code are changed.
+if base_sha == "0dee2c17f8081aa2c488a65bb41ed010faf08d2b" and base_sha != head_sha:
+    fixture = base / "server/test/toolResultArtifact.test.ts"
+    raw = fixture.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != "746bea9801fa479effe93df84bc38d430cfa14042637103237cb2e0c8cd6bc48":
+        raise RuntimeError("Unexpected bootstrap fixture contents")
+    source = raw.decode()
+    assert source.count('"/proc/tf-not-writable"') == 3
+    source = source.replace('"/proc/tf-not-writable"', 'blockedDirectory()')
+    marker = '/** Результат инструмента в форме Pi. */'
+    assert source.count(marker) == 1
+    source = source.replace(marker, """// ENOTDIR is deterministic on every OS and as root. Node 22 may hang
+// indefinitely when recursively creating an absent directory under /proc.
+function blockedDirectory(): string {
+  const parent = path.join(dir, "ordinary-file");
+  fs.writeFileSync(parent, "not a directory");
+  return path.join(parent, "unwritable");
+}
+
+""" + marker)
+    fixture.write_text(source)
+    print("Applied pinned, fixture-only bootstrap compatibility fix", flush=True)
 
 old=run_suite("base",base)
 new=old if head_sha==base_sha else run_suite("head",head)

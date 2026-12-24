@@ -43,6 +43,14 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+// ENOTDIR is deterministic on every OS and as root. Node 22 may hang
+// indefinitely when recursively creating an absent directory under /proc.
+function blockedDirectory(): string {
+  const parent = path.join(dir, "ordinary-file");
+  fs.writeFileSync(parent, "not a directory");
+  return path.join(parent, "unwritable");
+}
+
 /** Результат инструмента в форме Pi. */
 const resultOf = (text: string, extra: Record<string, unknown> = {}) => ({
   content: [{ type: "text", text }],
@@ -138,7 +146,7 @@ describe("предел результата инструмента", () => {
 
   it("неудачное сохранение не выдаётся за успешное", () => {
     const text = textOf(
-      capToolResult(resultOf(hugeOutput()), { maxChars: 50_000, dir: "/proc/tf-not-writable" }),
+      capToolResult(resultOf(hugeOutput()), { maxChars: 50_000, dir: blockedDirectory() }),
     );
     expect(text).toContain("НЕ сохранён");
     expect(text).not.toMatch(/артефакт [0-9a-f]{16,}/);
@@ -200,7 +208,7 @@ describe("предел результата инструмента", () => {
     expect(probeToolResultStore(dir)).toEqual({ ok: true, reason: "запись, чтение и поиск работают" });
     // После пробы в каталоге ничего не остаётся: она убирает за собой.
     expect(fs.readdirSync(dir).filter((name) => name.endsWith(".txt"))).toEqual([]);
-    const broken = probeToolResultStore("/proc/tf-not-writable");
+    const broken = probeToolResultStore(blockedDirectory());
     expect(broken.ok).toBe(false);
     expect(broken.reason).toContain("ошибка записи");
   });
@@ -256,7 +264,7 @@ describe("предел выводит чтение артефакта", () => {
   it("сбой предела не валит отработавший инструмент", async () => {
     __setToolResultCapForTests({ enabled: true, maxChars: 16_000 });
     // Нечитаемый каталог: сохранение упадёт, но вызов обязан отдать результат.
-    process.env.TASKFLOW_TOOL_RESULTS_DIR = "/proc/tf-not-writable";
+    process.env.TASKFLOW_TOOL_RESULTS_DIR = blockedDirectory();
     try {
       const result: any = await (withToolResultCap(makeTool()) as any).execute("1", { command: "ls" });
       expect(result.content[0].text).toContain("НЕ сохранён");

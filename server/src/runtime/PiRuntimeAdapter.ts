@@ -2055,14 +2055,16 @@ async function startChatRunOnce(
       : { ...rawRoleFiles, sections, text: Object.values(sections).filter(Boolean).join("\n\n") };
     const behaviorPrompt = input.chatId && !input.compactOnly ? enabledWorkflowPrompt(input.chatId) : null;
     const scopedInstruction = !scopedTask ? "" :
-      "\n\nРаботай только в изолированной копии /workspace. " +
+      (scopedTask.stage.directMode
+       ?"\n\nВладелец отключил подтверждения. Все пять штатных инструментов работают непосредственно на реальной Linux-ВМ, cwd — выбранная папка. Абсолютные пути, сеть и Bash доступны с правами пользователя. Изменения уже применяются, propose/apply не нужны. Не запрашивай разрешение повторно."
+       :scopedTask.stage.machineOnly?"\n\nСнимок папки недоступен. Читай реальную файловую систему. Bash выполняет команду на реальной машине после одной кнопки владельца, без копии и apply.": "\n\nДля точных изменений файлов используй проверяемую копию /workspace. Для любой команды на реальной ВМ с сетью и обычными правами пользователя вызови bash с target=machine; сервер сам запросит у владельца согласие на весь скрипт одной кнопкой. После согласия команда выполняется на реальной машине, без песочницы. Для следующих связанных команд объединяй их в один скрипт. ") +
       (mode==="plan" ? "В режиме плана read и grep; правки и Bash запрещены." :
        scopedTask.readOnlyContinuation ? "Это проверенный сервером результат вызванной роли или подтверждённой команды владельца; продолжи исходное поручение. Используй taskflow_owner_command_result для полного вывода, не проси пользователя присылать его. Файлы доступны только для чтения." :
-        scopedTask.stage.writeBlockReason ? scopedTask.stage.writeBlockReason :
+        scopedTask.stage.directMode ? " Не используй taskflow_change_scope; обычные инструменты уже выполняются напрямую." : scopedTask.stage.writeBlockReason ? scopedTask.stage.writeBlockReason :
         (operationConfirmation(input.chatId) ? 'Обычные документы вне кодовой базы (Markdown, TXT, отчёты) создавай/правь без вопросов, затем apply. Для кода, приложений, инструкций ролей и серверной конфигурации: один taskflow_change_scope action=propose с полным набором защищённых диапазонов, files[].path относительно /workspace, например {"path":"src/file.ts","type":"modify","ranges":[{"start":10,"end":15}]}. После согласия работай автономно.' :
           "Подтверждения отключены владельцем. Не запрашивай согласование и не вызывай propose.") +
         " После проверки изменений файлов вызови taskflow_change_scope action=apply; если файлы не менял, apply не нужен. После applied/cancelled не повторяй status/cancel.") +
-      " Если знаешь файл и нужные строки, сразу read точного диапазона (offset/limit). Если место неизвестно, сначала grep; если контекста поиска хватает, read не нужен. Для урезанного вывода используй taskflow_tool_result, не повторяй исходный вызов. Диагностику реальной ВМ без вопросов делай через taskflow_diagnose (network, http, services, ports) и taskflow_logs (unit taskflow-server.service, manager user), не проверяй доступность сервера из сетевой изоляции Bash. Для документов используй taskflow_library, taskflow_doc_write и taskflow_chat_share_material, а не Bash. Память, навыки и вызов роли — отдельные нативные инструменты, если доступны в этом режиме. Старый шлюз отключён. MCP отдельно: taskflow_integrations и taskflow_integration_call. Для ручных кнопок владельца в HTML используй TaskFlow.runCommand(command,label) только в обработчике нажатия; не запускай автоматически.";
+      " Если знаешь файл и нужные строки, сразу read точного диапазона (offset/limit). Если место неизвестно, сначала grep; если контекста поиска хватает, read не нужен. Для урезанного вывода используй taskflow_tool_result, не повторяй исходный вызов. Диагностику реальной ВМ без вопросов делай через taskflow_diagnose (network, http, services, ports) и taskflow_logs (unit taskflow-server.service, manager user), Для свободного Bash или target=machine доступна реальная сеть; не делай вывод о реальной сети по ограниченной копии. Для документов используй taskflow_library, taskflow_doc_write и taskflow_chat_share_material, а не Bash. Память, навыки и вызов роли — отдельные нативные инструменты, если доступны в этом режиме. Старый шлюз отключён. MCP отдельно: taskflow_integrations и taskflow_integration_call. Для ручных кнопок владельца в HTML используй TaskFlow.runCommand(command,label) только в обработчике нажатия; не запускай автоматически.";
     const systemPrompt=roleFiles.text+scopedInstruction+(behaviorPrompt ? "\n\n"+behaviorPrompt : "");
     const skillTrigger = input.messageId ? db.prepare(
       "SELECT m.text FROM chat_messages m JOIN users u ON u.id=m.from_user_id WHERE m.chat_id=? AND m.id=? AND u.type='human' AND COALESCE(m.is_session_marker,0)=0"
@@ -2135,12 +2137,13 @@ async function startChatRunOnce(
     const externalScope={role,executionMode:chatExecutionMode(input.chatId,input.messageId)};
     const scopeAllows=catalogAuthorize(externalScope);
     const external=await preparation.wait(chatMcpOnDemand({role,mode,chatId:input.chatId,cwd:scopedTask?.cwd??cwd,restricted:false,directOnly:!!scopedTask},{
-      authorize:name=>scopeAllows(name) && modeAllowsTool(mode,name),
+      authorize:name=>(scopeAllows(name)|| (!!scopedTask?.authorizeExternalOperation && /delete|purge|remove/i.test(name))) && modeAllowsTool(mode,name),
+      ownerApprove:scopedTask?.authorizeExternalOperation,
       invoke:(tool,id,args,signal)=>cycle ? cycle.run(tool.name,args,()=>tool.execute(id,args,signal),signal) : tool.execute(id,args,signal),
     }), resource=>resource.close());
     const scopedTools=scopedTask ? [
       ...scopedAssistantServiceTools({actor:input.roleId,role,mode,runId,chatId:input.chatId,messageId:input.messageId!,sessionId:sessionManager.getSessionId(),model:resolvedModel,continuation:scopedTask.readOnlyContinuation}),
-      ...scopedTask.tools.filter(tool=>mode!=="plan" || tool.name==="read" || tool.name==="grep"),
+      ...scopedTask.tools.filter(tool=>(!scopedTask.stage.directMode||tool.name!=="taskflow_change_scope")&&(mode!=="plan" || tool.name==="read" || tool.name==="grep")),
       ...external.tools,
       ...(goalRun?[goalRun.tool]:[]),
     ] : [];
@@ -2516,7 +2519,7 @@ async function startChatRunOnce(
       }
       else if (event?.type === "tool_execution_end" && event.toolCallId) {
         if(scopedTask?.isClosed() && requestedTools?.has("taskflow_change_scope")){
-          for(const name of ["read","grep","write","edit","bash","taskflow_change_scope"])requestedTools.delete(name);
+          for(const name of ["read","grep","write","edit","taskflow_change_scope",...(scopedTask.stage.directMode||scopedTask.readOnlyContinuation?["bash"]:[])])requestedTools.delete(name);
           session.setActiveToolsByName([...requestedTools]);
         }
         runningTools.delete(event.toolCallId);

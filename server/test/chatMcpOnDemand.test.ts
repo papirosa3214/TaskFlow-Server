@@ -236,3 +236,22 @@ it("separate Assistant MCP cannot invoke host editing or fall back through the o
   expect(search.execute).toHaveBeenCalledTimes(1);expect(edit.execute).not.toHaveBeenCalled();expect(refactor.execute).not.toHaveBeenCalled();
  }finally{await run.close();}
 });
+
+it("owner gate exposes formerly hidden MCP commands, rejects before executing, then passes exact arguments",async()=>{
+ const search=tool("graft_search"),index=tool("graft_index");
+ const ownerApprove=vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+ const run=createOnDemandMcp([{id:"graft",purpose:"code",connect:async()=>({tools:[search,index],close:async()=>{}})}],{authorize:()=>true,ownerApprove},true);
+ try{
+  const [list,call]=run.tools;
+  expect((await list.execute("list",{service:"graft"})).content[0].text).toContain("graft_index");
+  expect(await run.gateway.resolve({request:"index"} as any)).toBeUndefined();
+  await call.execute("read",{service:"graft",tool_name:"graft_search",arguments:{query:"read"}});
+  expect(ownerApprove).not.toHaveBeenCalled();expect(search.execute).toHaveBeenCalledTimes(1);
+  const arguments1={query:"approved project"};
+  const refused=await call.execute("denied",{service:"graft",tool_name:"graft_index",arguments:arguments1});
+  expect(refused.content[0].text).toContain("not_approved");expect(index.execute).not.toHaveBeenCalled();
+  await call.execute("allowed",{service:"graft",tool_name:"graft_index",arguments:arguments1});
+  expect(ownerApprove).toHaveBeenLastCalledWith("graft","graft_index",arguments1,undefined);
+  expect(index.execute).toHaveBeenCalledWith("allowed",arguments1,undefined);
+ }finally{await run.close();}
+});

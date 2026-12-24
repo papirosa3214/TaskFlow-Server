@@ -1717,7 +1717,7 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
       const отправитель = db.prepare("SELECT role, type FROM users WHERE id = ?").get(req.userId) as
         | { role: string; type: string }
         | undefined;
-      if (!отправитель || отправитель.role !== "owner")
+      if (!отправитель || отправитель.role !== "owner" || отправитель.type !== "human")
         return reply.code(403).send({ error: "Отвечать на вопрос может владелец" });
       const вопрос = questionById(String(req.params.questionId));
       if (!вопрос || вопрос.chat_id !== chatId)
@@ -1797,8 +1797,8 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
     "/api/questions/:questionId/answer",
     { preHandler: authPre },
     async (req: any, reply) => {
-      const отправитель = db.prepare("SELECT role FROM users WHERE id = ?").get(req.userId) as { role: string } | undefined;
-      if (!отправитель || отправитель.role !== "owner")
+      const отправитель = db.prepare("SELECT role, type FROM users WHERE id = ?").get(req.userId) as { role: string; type:string } | undefined;
+      if (!отправитель || отправитель.role !== "owner" || отправитель.type !== "human")
         return reply.code(403).send({ error: "Отвечать на вопрос может владелец" });
       const вопрос = questionById(String(req.params.questionId));
       if (!вопрос) return reply.code(404).send({ error: "Вопрос не найден", code: "question_not_found" });

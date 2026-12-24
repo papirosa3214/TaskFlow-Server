@@ -28,6 +28,8 @@ type Policy = {
   authorize:(name:string)=>boolean;
   invoke?:(tool:Tool,id:string,args:Record<string,unknown>,signal?:AbortSignal)=>ReturnType<Tool["execute"]>;
   timeoutMs?:number;
+  /** Owner gate for explicitly connected MCP services, not legacy gateway. */
+  ownerApprove?:(service:string,name:string,args:Record<string,unknown>,signal?:AbortSignal)=>Promise<boolean>;
 };
 const CATALOG="taskflow_integrations";
 export const CALL_INTEGRATION_TOOL="taskflow_integration_call";
@@ -54,6 +56,11 @@ function scopedMcpAllowed(service:string,name:string):boolean{
  if(service==="graft")return /^(?:graft_)?(?:read|search|find|list|lookup|explore|query|analyze|trace|relations|summary|symbols|context|inspect)(?:_[a-z0-9]+)*$/i.test(name)
   && !/write|edit|apply|delete|remove|purge|run|exec|shell|refresh|index|build|update/i.test(name);
  return true;
+}
+function needsOwnerDecision(service:string,name:string):boolean{
+ if(!scopedMcpAllowed(service,name)||/delete|purge|remove/i.test(name))return true;
+ if(service==="gortex"&&["gortex_change","gortex_pr","gortex_publish_review","gortex_workspace"].includes(name))return true;
+ return /(?:^|_)(?:delete|purge|remove|write|edit|apply|exec|shell|refresh|index|build|update|create|commit|push|deploy|install|restart|start|stop|send|pay|transfer|purchase|publish)(?:_|$)/i.test(name);
 }
 export function createOnDemandMcp(services:Service[],policy:Policy,directOnly=false){
   const registry=new Map(services.map(service=>[service.id,service]));
@@ -87,7 +94,7 @@ export function createOnDemandMcp(services:Service[],policy:Policy,directOnly=fa
     const connection=await remaining(pending,policy.timeoutMs??8000,signal);
     signal?.throwIfAborted();
     if(closed)throw new Error("Ход уже завершён.");
-    return connection.tools.filter(t=>t.name!==CATALOG && t.name!==CALL_INTEGRATION_TOOL && policy.authorize(t.name) && (!directOnly||scopedMcpAllowed(service,t.name)));
+    return connection.tools.filter(t=>t.name!==CATALOG && t.name!==CALL_INTEGRATION_TOOL && policy.authorize(t.name) && (!directOnly||!!policy.ownerApprove||scopedMcpAllowed(service,t.name)));
   }
   const externalServices=services.map(({id,purpose})=>({id,purpose}));
   const serviceChoices=(ids?:Set<string>)=>externalServices
@@ -241,8 +248,13 @@ export function createOnDemandMcp(services:Service[],policy:Policy,directOnly=fa
         const list=await get(args.service,signal);
         const selected=list.find(t=>t.name===args.tool_name);
         if(!selected)throw new Error("Эта команда не найдена или недоступна.");
-        if(!Check(selected.parameters,args.arguments))throw new Error("Аргументы команды не соответствуют схеме. Запроси её через taskflow_integrations.");
-        return policy.invoke ? policy.invoke(selected,id,args.arguments,signal) : selected.execute(id,args.arguments,signal);
+        const exactArgs=structuredClone(args.arguments) as Record<string,unknown>;
+        if(!Check(selected.parameters,exactArgs))throw new Error("Аргументы команды не соответствуют схеме. Запроси её через taskflow_integrations.");
+        if(directOnly&&policy.ownerApprove&&needsOwnerDecision(args.service,selected.name)){
+         if(!await policy.ownerApprove(args.service,selected.name,exactArgs,signal))return result({status:"not_approved",hint:"Команда MCP не выполнена: владелец не подтвердил операцию."});
+         signal?.throwIfAborted();
+        }
+        return policy.invoke ? policy.invoke(selected,id,exactArgs,signal) : selected.execute(id,exactArgs,signal);
       },
     },
   ];

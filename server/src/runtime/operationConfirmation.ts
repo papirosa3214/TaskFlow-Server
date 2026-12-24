@@ -21,5 +21,10 @@ export function setOperationConfirmation(chatId:string,enabled:boolean){
   const pending=db.prepare("SELECT s.question_id AS id FROM assistant_change_scopes s JOIN chat_questions q ON q.id=s.question_id WHERE s.chat_id=? AND s.revoked_at IS NULL AND q.status='open'").all(chatId) as {id:string}[];
   for(const {id} of pending){cancelQuestionRowIfOpen(id);cancelQuestionWait(id);}
  }
+ if(!enabled){
+  const commands=db.prepare(`SELECT id FROM chat_questions WHERE chat_id=? AND status='open'
+   AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.ownerOperation')=1 ELSE 0 END`).all(chatId) as {id:string}[];
+  for(const {id} of commands){cancelQuestionRowIfOpen(id);cancelQuestionWait(id);}
+ }
  return operationConfirmation(chatId);
 }

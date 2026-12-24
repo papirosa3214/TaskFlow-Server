@@ -1,3 +1,6 @@
+import {readWorkspaceState} from "./chat-workspace.js";
+import {isRemoteThreadOwner,remoteThreadPilotEnabled,remoteThreadState,remoteThreadEnvironments,remoteWorkspaceListing} from "../runtime/remoteThreadAccess.js";
+import {RemoteThreadConflict} from "../runtime/remoteThreadState.js";
 import {hasTwoThreadParticipants} from "../lib/threadRoleAccess.js";
 import {linkScopeAnswerMessage} from "../runtime/changeScopeApprovalStore.js";
 import { resumeFactoryRunWithAnswer } from "../runtime/factoryQuestions.js";
@@ -442,6 +445,28 @@ function explicitChatModel(triggerId: string, role: string | null): string | und
 
 export async function registerChatsRoutes(app: FastifyInstance): Promise<void> {
   const authPre = authOrApiToken;
+  // The chosen environment is a draft until the first accepted message.
+  // Never infer role execution support from a generic machine-online flag.
+  app.get<{Params:{id:string}}>("/api/threads/:id/remote-placement",{preHandler:authPre},async(req:any,reply)=>{
+    if(!isRemoteThreadOwner(req.params.id,req.userId))return reply.code(404).send({error:"Тред Помощника не найден"});
+    const state=remoteThreadState();
+    return {enabled:remoteThreadPilotEnabled(),placement:state?.placement(req.params.id)??null,draft:state?.getDraft(req.params.id)??null,environments:remoteThreadEnvironments()};
+  });
+  app.put<{Params:{id:string}}>("/api/threads/:id/remote-placement",{preHandler:authPre},async(req:any,reply)=>{
+    if(!isRemoteThreadOwner(req.params.id,req.userId))return reply.code(404).send({error:"Тред Помощника не найден"});
+    const state=remoteThreadState();
+    if(!state||!remoteThreadPilotEnabled())return reply.code(409).send({error:"Удалённое исполнение пока недоступно"});
+    try {
+      if(req.body?.environment_id===null){state.clear(req.params.id,req.userId);return {draft:null,workspace:readWorkspaceState(req.params.id)};}
+      if(typeof req.body?.environment_id!=="string"||typeof req.body?.workspace_root!=="string")return reply.code(400).send({error:"Выбери машину и папку"});
+      await remoteWorkspaceListing(req.body.environment_id,req.body.workspace_root);
+      const draft=state.select({chatId:req.params.id,ownerId:req.userId,environmentId:req.body.environment_id,workspaceRoot:req.body.workspace_root});
+      return {draft,workspace:readWorkspaceState(req.params.id)};
+    } catch(error) {
+      if(error instanceof Error)return reply.code(409).send({error:error.message,draft_kept:true});
+      throw error;
+    }
+  });
   app.get<{Params:{id:string}}>("/api/threads/:id/goal",{preHandler:authPre},async(req:any,reply)=>{
     if(!isMember(req.params.id,req.userId))return reply.code(404).send({error:"Чат не найден"});
     return {goal:chatGoalView(latestChatGoal(req.params.id))};
@@ -745,6 +770,9 @@ export async function registerChatsRoutes(app: FastifyInstance): Promise<void> {
       if (!isChatCreationOwner(req.userId)) return reply.code(403).send({error:"Создавать чаты может только владелец"});
       const parentId = req.params.id;
       if (!isMember(parentId, req.userId)) return reply.code(404).send({ error: "Чат не найден" });
+      if(remoteThreadState()?.placement(parentId))
+        return reply.code(409).send({error:"Ветвление удалённой сессии пока не перенесено. Создай новый тред и выбери ту же машину; на ВМ автоматически не переношу."});
+
       const source = db.prepare("SELECT id, from_user_id, text FROM chat_messages WHERE id = ? AND chat_id = ?")
         .get(String(req.body?.message_id ?? ""), parentId) as { id: string; from_user_id: string; text: string } | undefined;
       if (!source) return reply.code(404).send({ error: "Сообщение не найдено в этом чате" });
@@ -1959,6 +1987,13 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
           return reply.code(403).send({ error: "удалить можно свои сообщения" });
       }
 
+      const remote=remoteThreadState()?.placement(req.params.id);
+      const remoteRole=remote?roleAccountId("secretary"):null;
+      if(remote&&targets.length){
+        if(!remoteRole||!isRemoteThreadOwner(req.params.id,req.userId))
+          return reply.code(403).send({error:"Контекст удалённого треда меняет владелец"});
+        await stopRoomRuns(req.params.id,"owner_remote_context_delete",remoteRole);
+      }
       const remove = db.prepare("DELETE FROM chat_messages WHERE id = ?");
       const detach = db.prepare(
         "UPDATE attachments SET chat_message_id = NULL WHERE chat_message_id = ?",
@@ -1967,6 +2002,15 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
         for (const message of targets) {
           detach.run(message.id);
           remove.run(message.id);
+        }
+        if(remoteRole&&targets.length){
+          // Do not invoke the local JSONL context editor on a Mac session.
+          // Fence any racing queued turn, discard its old session reference,
+          // and build the next model input from surviving chat messages only.
+          const {generation}=bumpChatGeneration({chatId:req.params.id,roleId:remoteRole,reason:"owner_remote_context_delete"});
+          fencePairDeliveries({chatId:req.params.id,roleId:remoteRole,generation});
+          db.prepare("DELETE FROM chat_sessions WHERE chat_id=? AND role_id=?").run(req.params.id,remoteRole);
+          db.prepare("DELETE FROM chat_checkpoint_transfers WHERE root_chat_id=? AND role_id=?").run(rootChatIdOf(req.params.id),remoteRole);
         }
         db.prepare(
           `UPDATE chats SET updated_at = COALESCE(
@@ -1977,6 +2021,11 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
         ).run(req.params.id, req.params.id);
       });
       txn();
+      if(remoteRole&&targets.length){
+        await cancelChatRunsFor(req.params.id,remoteRole);
+        resetChatContext(req.params.id,remoteRole);
+        return {deleted:targets.length,remote_context_reset:true};
+      }
 
       // Удалённый текст уходит и из контекста роли (владелец 19.11.2026):
       // журнал сессии append-only, правки `context_edit` пишет эта очередь.
@@ -3250,6 +3299,18 @@ async function postChatMessage(req: any, reply: any, opts: PostMessageOpts = {})
         )
         .get(chatId);
       if (!chat) return reply.code(404).send({ error: "Чат не найден" });
+      const remoteState=remoteThreadState();
+      const remoteDraft=remoteState?.getDraft(chatId)??null;
+      const remotePlacement=remoteState?.placement(chatId)??null;
+      if(remoteDraft||remotePlacement){
+        if(!remoteThreadPilotEnabled())return reply.code(409).send({error:"Удалённый тред недоступен. Запуск на ВМ запрещён.",draft_kept:true});
+        // The normal chat modes stay on the selected environment; legacy
+        // task cards and local-only demos are not valid remote execution.
+        if(req.body?.task_id||text.startsWith("/openui-demo"))
+          return reply.code(409).send({error:"Этот режим для удалённого треда пока не поддержан.",draft_kept:true});
+        if(remoteDraft&&!isRemoteThreadOwner(chatId,req.userId))
+          return reply.code(403).send({error:"Первое сообщение удалённого треда отправляет владелец."});
+      }
       // Предпросмотр по явной команде владельца: одна запись, без вызова роли.
       if (text === "/openui-demo" || text === "/openui-demo f1" || text === "/openui-demo crypto" || text === "/openui-demo swift") {
         if (!isOwner(req.userId) || isRoleAuthor(req.userId))
@@ -3407,6 +3468,7 @@ async function postChatMessage(req: any, reply: any, opts: PostMessageOpts = {})
       }
       let acceptedGoal: ReturnType<typeof createChatGoal>|undefined;
       try { db.transaction(()=>{
+      if(remoteDraft)remoteState!.bindFirst(chatId,req.userId,id);
       db.prepare(
         `INSERT INTO chat_messages (id, from_user_id, text, channel, chat_id, task_id, work_mode, chat_mode, model,message_type,reply_to_message_id,subtask_id,recipient_subtask_id,quick_replies)
          VALUES (?, ?, ?, 'chat', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -3421,6 +3483,7 @@ async function postChatMessage(req: any, reply: any, opts: PostMessageOpts = {})
         db.prepare("UPDATE slot_topic_inbox SET delivered_at=datetime('now') WHERE message_id=? AND subtask_id IN (SELECT id FROM subtasks WHERE agent_id=?)").run(replyTo,req.userId);
       }
       })(); } catch(error) {
+        if(error instanceof RemoteThreadConflict)return reply.code(409).send({error:error.message,draft_kept:true});
         if(error instanceof ChatGoalConflict)return reply.code(409).send({code:resumeId?"goal_not_resumable":"goal_active",error:error.message,goal:chatGoalView(latestChatGoal(chatId))});
         throw error;
       }

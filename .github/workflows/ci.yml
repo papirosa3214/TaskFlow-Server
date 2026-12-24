@@ -64,6 +64,16 @@ jobs:
         run: |
           cd server && npx tsc -p tsconfig.json --noEmit
           cd ../host && npm run typecheck
+      - name: Verify native host test prerequisites
+        run: |
+          set -e
+          if [ ! -x /usr/bin/rg ] && [ ! -x /usr/local/bin/rg ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ripgrep
+          fi
+          test -x /usr/bin/git
+          test -x /usr/bin/rg || test -x /usr/local/bin/rg
+          rg --version
       - name: Compare critical regression suite with exact main base
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -81,6 +91,9 @@ jobs:
           fi
           python3 .github/ci/run-regressions.py "$base_root" "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
           node .github/ci/pr-regression-gate.mjs "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json" "$base_root/server" "$GITHUB_WORKSPACE/server"
+      - name: Reject high and critical host runtime dependency vulnerabilities
+        working-directory: host
+        run: npm audit --omit=dev --audit-level=high
       - name: Host regression tests
         working-directory: host
         run: npm test -- --maxWorkers=2

@@ -4,9 +4,11 @@
 // переподключающую логику держит HostClient, здесь только конфиг, ключ и
 // корректное завершение по сигналу.
 import { describeConfig, ConfigError, configPath, loadConfig } from "./config.js";
-import { HostClient, HOST_VERSION } from "./client.js";
+import { HostClient, HOST_VERSION, type HostClientOptions } from "./client.js";
 import { KeychainError, resolveKeyReader } from "./keychain.js";
 import { createLog } from "./log.js";
+import path from "node:path";
+import os from "node:os";
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
@@ -31,7 +33,18 @@ async function main(): Promise<void> {
   const key = await reader.read();
   log.info("запускаюсь", { version: HOST_VERSION, platform: process.platform, keychain: reader.source, roots: config.roots.join(",") });
 
-  const client = new HostClient({ config, key, log });
+  // Explicit opt-in; legacy read/bash hosts keep their old footprint.
+  // Never negotiate the capability merely because the machine is online.
+  const threadWorkerFactory:HostClientOptions["threadWorkerFactory"]=process.platform==="darwin"&&process.env.TASKFLOW_HOST_REMOTE_THREADS==="1"
+    ? await (async()=>{
+      const {createRemoteThreadWorker}=await import("./remoteThreadWorker.js");
+      const {createRemoteSdkRunner}=await import("./remoteSdkSession.js");
+      const state=path.join(os.homedir(),".local","state","taskflow-host","remote-threads");
+      const runner=createRemoteSdkRunner(path.join(state,"sessions"));
+      return (binding:Omit<Parameters<typeof createRemoteThreadWorker>[0],"journalDir"|"run"|"allowChanges">)=>
+        createRemoteThreadWorker({...binding,journalDir:path.join(state,"journal"),run:runner,allowChanges:true});
+    })():undefined;
+  const client = new HostClient({ config, key, log, threadWorkerFactory });
   client.on("phase", (phase: string) => log.debug("состояние", { phase }));
 
   let stopping = false;

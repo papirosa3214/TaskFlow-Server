@@ -1,3 +1,6 @@
+import {withChatModelRequestScope} from "./chatModelRequests.js";
+import {remoteThreadState,remoteThreadPilotEnabled} from "./remoteThreadAccess.js";
+import {runRemoteAssistantTurn} from "./remoteThreadRuntime.js";
 import {ordinaryRoleThread} from "../lib/threadRoleAccess.js";
 import {operationConfirmation} from "./operationConfirmation.js";
 import {createScopedAssistantTask,isScopedRoleResult} from "./scopedAssistantTask.js";
@@ -1695,6 +1698,13 @@ async function startChatRunOnce(
     ...(planAtStart ? { currentItemId: chatPlanViewOf(planAtStart).current_item_id } : {}),
   };
   const role: RoleName = input.role;
+  const remoteState=remoteThreadState();
+  const remotePlacement=remoteState?.placement(input.chatId)??null;
+  if(remoteState?.getDraft(input.chatId))throw Error("Первое сообщение удалённого треда пока не принято.");
+  if(remotePlacement&&(!remoteThreadPilotEnabled()||role!=="secretary"||!ordinaryRoleThread(input.chatId,input.roleId)||
+     input.roleCallChild||input.transientFormatRetry||input.saveSessionId||
+     input.hermesNativeText!==undefined||externalRuntime(role)))
+    throw Error("Действие не поддерживается выбранной удалённой средой. Запуск на ВМ запрещён.");
   // Журнал смысла (владелец 02.12.2026): раз в 3–5 ходов — один вызов
   // локальной модели по новым сообщениям. Фоном: ход роли его не ждёт.
   void maybeDistillEssence({ chatId: input.chatId, role: String(role) });
@@ -1908,6 +1918,55 @@ async function startChatRunOnce(
     }
     const resolvedProvider = match.provider;
     const resolvedModel = match.id;
+
+    if(remotePlacement){
+      const deliveryId=closeFence.deliveryId??(input.compactOnly?"remote-compact:"+runId:undefined);
+      const messageId=input.messageId??(input.compactOnly?deliveryId:undefined);
+      if(!messageId||!deliveryId)throw Error("Нет долговечной доставки удалённого сообщения.");
+      const runtime=await preparation.wait(getModelRuntime());
+      const piModel=runtime.getModel(resolvedProvider,resolvedModel);
+      if(!piModel)throw new ModelNotAvailableError(model,provider);
+      const rawRoleFiles=requireRoleFilePrompt(role);
+      const preamble=projectPiGoalPreamble(rawRoleFiles.sections.preamble,Boolean(goalRun));
+      const roleFiles={...rawRoleFiles,sections:{...rawRoleFiles.sections,preamble}};
+      const behaviorPrompt=enabledWorkflowPrompt(input.chatId);
+      const systemPrompt=Object.values(roleFiles.sections).filter(Boolean).join("\n\n")+(behaviorPrompt?"\n\n"+behaviorPrompt:"");
+      const controller=new AbortController();
+      const run:ActiveChatRun={runId,chatId:input.chatId,role,roleId:input.roleId,
+        abort:async()=>{controller.abort();},waitIdle:async()=>{},finished:runFinished,startedAt:new Date().toISOString(),cancelled:false};
+      activeChatRuns.set(runId,run);
+      const ceiling=setTimeout(()=>controller.abort(),input.timeoutMs??30*60*1000);ceiling.unref?.();
+      try{
+        const thinking=(await validateChatThinking(piModel,input.thinkingLevel))??resolveThinkingLevel(piModel,role);
+        const rulesInFile=piGoalRulesInSystem(roleFiles.sections.preamble);
+        let remotePrompt=input.prompt;
+        if(goalRun){
+          if(!goalRun.begin())throw chatRunCancelledError();
+          remotePrompt+="\n\n"+goalRun.prompt(rulesInFile);
+        }
+        const goal=goalRun?{tool:goalRun.tool,next:(answer:string)=>{
+          const text=stripGoalMark(answer.trim());
+          if(!goalRun!.finish(text))return null;
+          if(text)input.onGoalProgress?.(text);
+          return goalRun!.begin()?goalRun!.prompt(rulesInFile,true):null;
+        }}:undefined;
+        const remoteRun=()=>runRemoteAssistantTurn({placement:remotePlacement,chatId:input.chatId,roleId:input.roleId,
+          messageId,deliveryId,generation:generationAtStart,runId,
+          sessionId:input.sessionId??null,prompt:remotePrompt,systemPrompt,model:piModel,runtime,mode:input.mode??"work",goal,manualCompact:!!input.compactOnly,
+          thinking:thinking==="off"?undefined:thinking??undefined,
+          signal:controller.signal,onEvent:emitEvent,onStep:input.onStep,onSession:id=>{
+            if(currentChatGeneration(input.chatId,input.roleId)!==generationAtStart)throw chatRunCancelledError();
+            persistChatRunSession(input,id);
+          }});
+        const result=await (input.compactOnly?withChatModelRequestScope({chatId:input.chatId,messageId,role},remoteRun):remoteRun());
+        if(run.cancelled||controller.signal.aborted)throw chatRunCancelledError();
+        const backgroundPending=backgroundJobs().list({role}).some(job=>job.chatId===input.chatId&&
+          (job.state==="queued"||job.state==="running"||Boolean(db.prepare("SELECT 1 FROM chat_message_queue WHERE chat_id=? AND role_id=? AND delivery_id=? AND status IN ('pending','picked')").get(input.chatId,input.roleId,"bg:"+job.id))));
+        if(!input.compactOnly&&input.mode!=="plan"&&!goalRun&&!input.goalFormatRetryOnly&&!backgroundPending)ensurePlanItemClosed(input.chatId,input.roleId,closeFence);
+        return {runId,sessionId:result.sessionId,text:result.text,freshAnswer:!input.compactOnly};
+      }catch(error){if(run.cancelled||controller.signal.aborted)throw chatRunCancelledError();throw error;}
+      finally{clearTimeout(ceiling);activeChatRuns.delete(runId);}
+    }
 
     // Ход чата — внутри сервера (владелец 02.10.2026: «у нас всё должно быть
     // на сервере»). Раньше здесь поднимался отдельный процесс Pi с

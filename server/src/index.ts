@@ -55,12 +55,12 @@ import { resolveUserId, resolveUserIdFromToken, authOrApiToken, isRevokedDeviceT
 import { addClient, handleDeviceOpResult, removeClient, resetAllOffline } from "./ws.js";
 import {
   attachHostSocket,
+  noteRoleTurnHostReady,
   detachHostSocket,
   handleHostMessage,
   isMachineOnline,
   resetHostGatewaysForTests,
   runOperation,
-  sendToHost,
   startHostHeartbeat,
 } from "./host/gateway.js";
 import {
@@ -81,6 +81,7 @@ import { registerAuthRoutes } from "./routes/auth.js";
 import { registerPairingRoutes } from "./routes/pairing.js";
 import { registerDeviceRoutes } from "./routes/devices.js";
 import { registerHostRoutes } from "./routes/hosts.js";
+import {remoteThreadTransport} from "./runtime/remoteThreadTransport.js";
 import { startDeviceEventCleanup } from "./lib/deviceEvents.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
 import { registerSyncRoutes } from "./routes/sync.js";
@@ -998,24 +999,33 @@ export async function buildApp(): Promise<FastifyInstance> {
         socket.close();
         return;
       }
-      socket.on("close", () => detachHostSocket(machine.id, socket as any));
+      socket.on("close", () => {remoteThreadTransport.disconnect(socket as any);detachHostSocket(machine.id, socket as any);});
       socket.on("message", (msg: Buffer) => {
+        if (remoteThreadTransport.receive(socket as any,msg)) return;
         if (!handleHostMessage(machine.id, msg, socket as any)) return;
         // hello несёт корни и версию: ответить пересечением корней, чтобы хост
         // знал, где ему разрешено работать, и не пытался за пределами.
         const сообщение = parseHostMessage(msg);
         if (сообщение?.type === "hello") {
           const машина = getMachine(machine.id);
-          sendToHost(machine.id, {
+          const allowedRoots = intersectRoots(машина?.allowed_roots ?? [], сообщение.roots);
+          // The second welcome grants scope to this connection only. Never
+          // borrow readiness from another socket with the same machine key.
+          socket.send(JSON.stringify({
             type: "welcome",
             protocolVersion: HOST_PROTOCOL_VERSION,
             machineId: machine.id,
             machineName: machine.name,
-            allowedRoots: intersectRoots(машина?.allowed_roots ?? [], сообщение.roots),
+            allowedRoots,
             pingMs: HOST_PING_MS,
             maxOutputBytes: HOST_MAX_OUTPUT_BYTES,
             defaultTimeoutMs: HOST_DEFAULT_TIMEOUT_MS,
-          });
+          }));
+          if (машина && !машина.revoked_at && сообщение.roots?.length) {
+            noteRoleTurnHostReady(machine.id,socket as any,сообщение.roleTurnVersion,сообщение.platform,allowedRoots);
+          } else {
+            noteRoleTurnHostReady(machine.id,socket as any,undefined,undefined,[]);
+          }
           startHostHeartbeat();
         }
       });

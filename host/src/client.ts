@@ -5,6 +5,7 @@ import WebSocket from "ws";
 import type { HostConfig } from "./config.js";
 import type { Logger } from "./log.js";
 import { OPERATIONS, isKnownOperation } from "./operations/index.js";
+import {parseRemoteThreadFrame,type RemoteThreadFrame} from "./remoteThreadWire.js";
 import type { Operation, OperationContext } from "./operations/types.js";
 import {
   type ConnectionKind,
@@ -44,6 +45,8 @@ export interface HostClientOptions {
   now?: () => number;
   /** Операции хоста; по умолчанию полный набор. */
   operations?: Record<string, Operation>;
+  /** Opt-in executor; the ordinary production host does not advertise a role runner. */
+  threadWorkerFactory?: (binding:{machineId:()=>string|null;roots:()=>readonly string[];send:(frame:RemoteThreadFrame)=>void})=>{receive(raw:unknown):boolean;disconnect():void};
 }
 
 function defaultSocketFactory(url: string): SocketLike {
@@ -201,6 +204,8 @@ export class HostClient extends EventEmitter {
   private machineName = "";
   /** Корни, которые шлюз реально разрешил (D4). Пусто — ещё не согласованы. */
   private acceptedRoots: string[] = [];
+  private readonly threadWorkerFactory?:HostClientOptions["threadWorkerFactory"];
+  private threadWorker?:{receive(raw:unknown):boolean;disconnect():void};
   private pingMs = 20_000;
   private lastGatewayFrameAt = 0;
   private readyPromise: Promise<void> | undefined;
@@ -220,6 +225,7 @@ export class HostClient extends EventEmitter {
     this.hostname = options.hostname ?? os.hostname();
     this.platform = options.platform ?? process.platform;
     this.now = options.now ?? Date.now;
+    this.threadWorkerFactory=options.threadWorkerFactory;
   }
 
   get currentPhase(): ClientPhase {
@@ -262,6 +268,7 @@ export class HostClient extends EventEmitter {
     this.phase = "stopped";
     this.clearTimers();
     this.abortInflight("хост останавливается");
+    this.threadWorker?.disconnect();this.threadWorker=undefined;
     const socket = this.socket;
     this.socket = undefined;
     try {
@@ -318,8 +325,9 @@ export class HostClient extends EventEmitter {
     }
     this.socket = socket;
 
-    socket.on("open", () => void this.onOpen());
+    socket.on("open", () => {if(this.socket===socket)void this.onOpen();});
     socket.on("message", (...args: never[]) => {
+      if(this.socket!==socket)return;
       const raw = args[0] as unknown;
       this.onMessage(typeof raw === "string" ? raw : String(raw));
     });
@@ -329,6 +337,7 @@ export class HostClient extends EventEmitter {
       this.log.debug("ошибка сокета", { error: error instanceof Error ? error.message : String(error) });
     });
     socket.on("close", (...args: never[]) => {
+      if(this.socket!==socket)return;
       const code = typeof args[0] === "number" ? args[0] : 0;
       const reason = args.length > 1 ? String(args[1]) : "";
       this.onClose(code, reason);
@@ -363,6 +372,7 @@ export class HostClient extends EventEmitter {
         protocolVersion: PROTOCOL_VERSION,
         hostVersion: HOST_VERSION,
         platform: this.platform,
+        ...(this.threadWorkerFactory?{roleTurnVersion:1 as const}:{}),
         connectionIp,
         connectionKind,
         roots: this.config.roots,
@@ -381,6 +391,16 @@ export class HostClient extends EventEmitter {
         return;
       }
 
+      if(this.threadWorkerFactory){
+        this.threadWorker=this.threadWorkerFactory({
+          machineId:()=>this.socket===openingSocket?this.machineId:null,
+          roots:()=>this.socket===openingSocket?this.acceptedRoots:[],
+          send:frame=>{
+           if(this.socket!==openingSocket||this.phase!=="ready"||!parseRemoteThreadFrame(frame))throw Error("Канал исполнения треда недоступен.");
+           openingSocket?.send(JSON.stringify(frame));
+          }
+        });
+      }
       this.attempts = 0;
       this.setPhase("ready");
       this.startHeartbeat();
@@ -424,6 +444,7 @@ export class HostClient extends EventEmitter {
     if (this.stopped) return;
     this.clearTimers();
     this.abortInflight("соединение с шлюзом оборвалось");
+    this.threadWorker?.disconnect();this.threadWorker=undefined;
     this.socket = undefined;
     this.acceptedRoots = [];
     this.setPhase("connecting");
@@ -502,6 +523,11 @@ export class HostClient extends EventEmitter {
   }
 
   private onMessage(raw: string): void {
+    const remote=parseRemoteThreadFrame(raw);
+    if(remote){
+      if(this.phase==="ready"&&this.threadWorker){this.lastGatewayFrameAt=this.now();this.threadWorker.receive(remote);}
+      return;
+    }
     const parsed = parseGatewayMessage(raw);
     if (!parsed.ok) {
       this.log.warn("шлюз прислал нечитаемый кадр", { error: parsed.error, raw: raw.slice(0, 200) });

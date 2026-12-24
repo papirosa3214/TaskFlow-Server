@@ -1,3 +1,5 @@
+import {remoteWorkspaceOf,isRemoteThreadOwner} from "../runtime/remoteThreadAccess.js";
+import type {FileTarget} from "../lib/fileTargetResolve.js";
 // Файл по пути из ответа роли (владелец 01.12.2026: «сделаем как положено»).
 //
 // Путь приходит из текста ответа роли, то есть от модели: здесь он не
@@ -54,11 +56,23 @@ function requested(raw: unknown): string | null {
   return pathAndLine(text).path || null;
 }
 
+// Remote links resolve exclusively against the thread environment. A
+// same-named local project cannot shadow a Mac file.
+function threadFileTarget(target:string,userId:string,chatId:unknown):FileTarget|null {
+  const remote=typeof chatId==="string"?remoteWorkspaceOf(chatId):null;
+  if(!remote)return resolveFileTarget(target,rootsFor(userId),chatHint(userId,chatId));
+  if(!isRemoteThreadOwner(String(chatId),userId)||target.split("/").some(part=>part===".."||part.startsWith(".")&&part!=="."))return null;
+  const absolute=path.posix.resolve(remote.workspaceRoot,target);
+  const relative=relativeInside(remote.workspaceRoot,absolute);
+  if(!relative||relative.split("/").some(part=>part.startsWith(".")||part==="node_modules"||/^credentials(?:\.|$)|\.(?:pem|p12|pfx|key|age)$/i.test(part)))return null;
+  return {kind:"host",machineId:remote.environmentId,machineName:remote.name,absolute,root:remote.workspaceRoot};
+}
+
 export function registerFileRoutes(app: FastifyInstance): void {
   app.get<{ Querystring: { path?: string; chat_id?: string } }>("/api/files/resolve", { preHandler: authOrApiToken }, async (req: any, reply) => {
     const target = requested(req.query?.path);
     if (!target || target.includes("\0")) return reply.code(400).send({ error: "Нужен путь к файлу" });
-    const resolved = resolveFileTarget(target, rootsFor(req.userId), chatHint(req.userId, req.query?.chat_id));
+    const resolved = threadFileTarget(target,req.userId,req.query?.chat_id);
     if (!resolved) return reply.code(404).send({ error: "Файл не найден по известным папкам", path: target });
     if (resolved.kind === "project") {
       const project = db.prepare("SELECT name FROM projects WHERE id = ?").get(resolved.projectId) as { name: string } | undefined;
@@ -97,7 +111,7 @@ export function registerFileRoutes(app: FastifyInstance): void {
   app.get<{ Querystring: { path?: string; chat_id?: string } }>("/api/files/text", { preHandler: authOrApiToken }, async (req: any, reply) => {
     const target = requested(req.query?.path);
     if (!target || target.includes("\0")) return reply.code(400).send({ error: "Нужен путь к файлу" });
-    const resolved = resolveFileTarget(target, rootsFor(req.userId), chatHint(req.userId, req.query?.chat_id));
+    const resolved = threadFileTarget(target,req.userId,req.query?.chat_id);
     if (!resolved) return reply.code(404).send({ error: "Файл не найден по известным папкам", path: target });
     if (resolved.kind === "project") {
       return reply.code(409).send({ error: "Файл внутри проекта — читайте маршрутом проекта", project_id: resolved.projectId, path: resolved.relative });

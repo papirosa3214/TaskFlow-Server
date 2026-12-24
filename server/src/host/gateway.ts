@@ -17,6 +17,7 @@
 import { isIP } from "node:net";
 import { networkInterfaces } from "node:os";
 import crypto from "node:crypto";
+import { posix } from "node:path";
 import {
   HOST_DEFAULT_TIMEOUT_MS,
   HOST_MAX_OUTPUT_BYTES,
@@ -84,6 +85,35 @@ export function getMachineConnectionKind(machineId: string): string | null {
   if (!sockets) return null;
   for (const socket of [...sockets].reverse()) {
     if (socket.readyState === 1 && connectionIps.has(socket)) return connectionKinds.get(socket) ?? null;
+  }
+  return null;
+}
+
+const roleReadyRoots = new WeakMap<HostSocket, readonly string[]>();
+
+/** This preparation path is opt-in. Ordinary bash hosts remain unaffected. */
+export function noteRoleTurnHostReady(
+  machineId: string, socket: HostSocket, version: 1 | undefined,
+  platform: string | undefined, agreedRoots: readonly string[],
+): void {
+  if (!hostSockets.get(machineId)?.has(socket)) return;
+  roleReadyRoots.delete(socket);
+  if (version !== 1 || platform !== "darwin") return;
+  const roots = agreedRoots.filter(root => posix.isAbsolute(root) && root !== "/" &&
+    posix.normalize(root) === root && !root.includes("\0"));
+  if (roots.length) roleReadyRoots.set(socket,roots);
+}
+
+/** Return the very connection that negotiated role support, never a generic
+ * machine-level 'online' flag (old and new connections can coexist). */
+export function roleTurnSocketForWorkspace(machineId: string, workspace: string): HostSocket | null {
+  const machine = getMachine(machineId);
+  if (!machine || machine.revoked_at || !posix.isAbsolute(workspace) ||
+      posix.normalize(workspace) !== workspace || workspace.includes("\0")) return null;
+  if (!machine.allowed_roots.some(root => root !== "/" && posix.isAbsolute(root) && posix.normalize(root) === root && (workspace === root || workspace.startsWith(root + "/")))) return null;
+  for (const socket of hostSockets.get(machineId) ?? []) {
+    if (socket.readyState !== 1) continue;
+    if (roleReadyRoots.get(socket)?.some(root => workspace === root || workspace.startsWith(root + "/"))) return socket;
   }
   return null;
 }
@@ -169,6 +199,7 @@ export function detachHostSocket(machineId: string, socket: HostSocket): void {
   const сокеты = hostSockets.get(machineId);
   if (!сокеты) return;
   сокеты.delete(socket);
+  roleReadyRoots.delete(socket);
   if (сокеты.size > 0) return; // ещё один сокет жив — машина на связи
   hostSockets.delete(machineId);
   markMachineOffline(machineId);

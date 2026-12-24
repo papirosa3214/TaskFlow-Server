@@ -254,15 +254,15 @@ export function createOnDemandMcp(services:Service[],policy:Policy,directOnly=fa
   }};
 }
 
-export function chatMcpOnDemand(input:{role:string;mode:string;chatId:string;cwd?:string;restricted:boolean;directOnly?:boolean},policy:Policy){
+export function chatMcpOnDemand(input:{role:string;mode:string;chatId:string;cwd?:string;restricted:boolean;directOnly?:boolean;remoteWorkspace?:boolean},policy:Policy){
   const {role,mode,chatId,cwd,restricted}=input;
-  const services:Service[]=[{id:"graft",purpose:"Поиск по графу исходного кода",connect:()=>connectGraft(cwd)}];
+  const services:Service[]=input.remoteWorkspace?[]:[{id:"graft",purpose:"Поиск по графу исходного кода",connect:()=>connectGraft(cwd)}];
   if(!restricted){
     if(wealthfolioRoleAllowed(role))services.push({id:"wealthfolio",purpose:"Финансы и портфель",connect:()=>connectWealthfolio(role)});
     if(changedetectionRoleAllowed(role))services.push({id:"changedetection",purpose:"Наблюдение за страницами",connect:()=>connectChangedetection(role)});
     if(reaRoleAllowed(role))services.push({id:"rea",purpose:"Разбор бинарных файлов",connect:()=>connectRea(role)});
     if(dev21stRoleAllowed(role))services.push({id:"21st",purpose:"Библиотека компонентов интерфейса",connect:()=>connectDev21st(role)});
-    services.push({id:"gortex",purpose:"Граф кода Gortex",connect:()=>connectGortex(role)});
+    if(!input.remoteWorkspace)services.push({id:"gortex",purpose:"Граф кода Gortex",connect:()=>connectGortex(role)});
     if(roleComposioPolicy(role).enabled)services.push({id:"composio",purpose:"Подключённые сервисы, например Todoist",connect:()=>connectRoleComposio(role,mode,chatId)});
   }
   return createOnDemandMcp(services,policy,input.directOnly);

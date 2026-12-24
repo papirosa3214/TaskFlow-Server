@@ -30,6 +30,18 @@ export function withModelPurpose<T>(purpose:ModelPurpose, run:()=>T):T {
 
 export const currentModelRequestScope=()=>scopes.getStore();
 
+/** A worker callback runs from its WebSocket, not from the owner's turn's
+ * async chain. Restore only this exact turn, never accept a worker's budget
+ * or start a fresh allowance when it calls back. */
+export function bindChatModelRequestBudget(turn:Turn) {
+  const active = scopes.getStore();
+  if (!active || active.chatId !== turn.chatId || active.messageId !== turn.messageId ||
+      active.role !== turn.role || active.purpose !== "role") {
+    throw new Error("Missing matching chat model budget scope");
+  }
+  return <T>(run:()=>T):T => scopes.run(active, run);
+}
+
 function safeLabel(value:unknown):string|null {
   return typeof value==="string" && /^[a-zA-Z0-9._:/-]{1,160}$/.test(value) ? value : null;
 }

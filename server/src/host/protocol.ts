@@ -87,6 +87,7 @@ export type HelloMessage = {
   /** Версия самого хоста (сборка программы), для разбора «хост старый». */
   hostVersion?: string;
   platform?: string;
+  roleTurnVersion?: 1;
   /** Локальный IP подключения, переданный аутентифицированным хостом. */
   connectionIp?: string;
   connectionKind?: ConnectionKind;
@@ -228,6 +229,7 @@ export function parseHostMessage(raw: unknown): HostToServer | null {
           typeof сообщение.platform === "string"
             ? сообщение.platform
             : undefined,
+        roleTurnVersion: сообщение.roleTurnVersion === 1 ? 1 : undefined,
         connectionIp: typeof сообщение.connectionIp === "string" ? сообщение.connectionIp : undefined,
         connectionKind: ["local", "tailscale", "vpn", "direct"].includes(сообщение.connectionKind) ? сообщение.connectionKind : undefined,
         roots: Array.isArray(сообщение.roots)

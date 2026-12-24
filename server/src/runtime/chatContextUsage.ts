@@ -1,3 +1,5 @@
+import {remoteThreadState} from "./remoteThreadAccess.js";
+import {currentChatGeneration} from "./chatQueue.js";
 import {currentWindowContext} from "./contextHygiene.js";
 import {readSessionCompaction} from "./tokenCompaction.js";
 // Актуальное окно контекста живой сессии чата (карточка e11eae7a, пункт 4).
@@ -223,6 +225,12 @@ function hermesProvenance(row: NativeContextRow, chatId: string): NativeContextP
 
 /** Последний замер контекста сессии для строки в списке чатов. */
 export function readChatListContext(chatId: string): ContextRow | null {
+  const remote=remoteThreadState();
+  if(remote?.placement(chatId)){
+    const role=db.prepare("SELECT u.id FROM users u JOIN chat_members m ON m.member_id=u.id WHERE m.chat_id=? AND u.role_key='secretary'").get(chatId) as {id:string}|undefined;
+    const row=role?remote.context(chatId,role.id,currentChatGeneration(chatId,role.id)):null;
+    return row&&row.tokens!==null?{tokens:row.tokens,context_window:row.contextWindow,measured_at:row.measuredAt}:null;
+  }
   const row = db.prepare(`
     SELECT tokens,context_window,measured_at,hermes_context,role_id,pi_estimate FROM chat_context_usage
     WHERE chat_id=? ORDER BY julianday(measured_at) DESC, rowid DESC LIMIT 1
@@ -361,6 +369,12 @@ function persistedPiContext(chatId: string, roleId: string): ChatContextSnapshot
 }
 
 export function readChatContext(chatId: string, roleId: string): ChatContextSnapshot {
+  const remote=remoteThreadState();
+  if(remote?.placement(chatId)){
+    const row=remote.context(chatId,roleId,currentChatGeneration(chatId,roleId));
+    return row?{roleID:roleId,...row,isEstimate:false,breakdown:null}
+      :{roleID:roleId,sessionID:null,model:null,provider:null,tokens:null,contextWindow:null,measuredAt:null,status:"no_session",isEstimate:false,breakdown:null};
+  }
   if (roleId === "role_hermes" && hermesPilotEnabled(chatId,"hermes")) {
     const row = db.prepare(`
       SELECT tokens,context_window,measured_at,hermes_context FROM chat_context_usage

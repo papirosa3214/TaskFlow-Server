@@ -1,3 +1,5 @@
+import {roleTurnSocketForWorkspace} from "../host/gateway.js";
+import {remoteWorkspaceOf,remoteWorkspaceListing,isRemoteThreadOwner,remoteThreadState,remoteThreadPilotEnabled} from "../runtime/remoteThreadAccess.js";
 // Рабочая папка чата (LOCK-CHAT-WORKSPACE-20261027): что выбрано и из чего
 // выбирать; выбор действует со следующего хода роли.
 import type { FastifyInstance } from "fastify";
@@ -9,7 +11,10 @@ import { authOrApiToken } from "../auth.js";
 import { isOwner } from "../access.js";
 import { readChatWorkspaceDir, browseChatWorkspace, chatIdOfCopy, chatWorkspaceName, listChatWorkspaces, selectedWorkspaceUsesCopy, validChatWorkspace } from "../lib/chatWorkspace.js";
 
-function state(chatId: string) {
+export function readWorkspaceState(chatId: string) {
+  const remote=remoteWorkspaceOf(chatId);
+  if(remote)return {selected:remote.workspaceRoot,branch:null,options:[{name:remote.workspaceRoot,git:false,copy:false}],
+    environment_id:remote.environmentId,environment_name:remote.name,environment_locked:remote.locked};
   const selected = chatWorkspaceName(chatId);
   const options = listChatWorkspaces();
   const copy = selectedWorkspaceUsesCopy(selected,options);
@@ -19,6 +24,8 @@ function state(chatId: string) {
 export function registerChatWorkspaceRoutes(app: FastifyInstance): void {
   // The switch is stored by the owner, not inferred from a message or model.
   const confirmationState=async(id:string,ownerId:string)=>{
+    const remote=remoteWorkspaceOf(id);
+    if(remote&&isRemoteThreadOwner(id,ownerId))return {confirm_operations:operationConfirmation(id),available:true,scope_active:remoteThreadPilotEnabled()&&!!roleTurnSocketForWorkspace(remote.environmentId,remote.workspaceRoot)};
     const selected=readChatWorkspaceDir(id);
     const assistant=ordinaryRoleThread(id,"u-secretary",ownerId);
     // Visibility and saved preference must not depend on the current folder.
@@ -46,7 +53,7 @@ export function registerChatWorkspaceRoutes(app: FastifyInstance): void {
   app.get<{ Params: { id: string } }>("/api/threads/:id/workspace", { preHandler: authOrApiToken }, async (req: any, reply) => {
     if (!isOwner(req.userId)) return reply.code(403).send({ error: "только владелец" });
     if (!db.prepare("SELECT id FROM chats WHERE id = ?").get(req.params.id)) return reply.code(404).send({ error: "Not found" });
-    return state(req.params.id);
+    return readWorkspaceState(req.params.id);
   });
 
   // Обзор папок для шторки выбора: заходить внутрь и выходить наверх.
@@ -56,6 +63,12 @@ export function registerChatWorkspaceRoutes(app: FastifyInstance): void {
     async (req: any, reply) => {
       if (!isOwner(req.userId)) return reply.code(403).send({ error: "только владелец" });
       if (!db.prepare("SELECT id FROM chats WHERE id = ?").get(req.params.id)) return reply.code(404).send({ error: "Чат не найден" });
+      const remote=remoteWorkspaceOf(req.params.id);
+      if(remote){
+        if(!isRemoteThreadOwner(req.params.id,req.userId))return reply.code(404).send({error:"Тред не найден"});
+        try{return await remoteWorkspaceListing(remote.environmentId,typeof req.query?.path==="string"?req.query.path:"",false,remote.locked?remote.workspaceRoot:undefined);}
+        catch{return reply.code(409).send({error:"Папка Mac недоступна"});}
+      }
       const listing = browseChatWorkspace(typeof req.query?.path === "string" ? req.query.path : "");
       if (!listing) return reply.code(404).send({ error: "такой папки нет" });
       return listing;
@@ -68,10 +81,21 @@ export function registerChatWorkspaceRoutes(app: FastifyInstance): void {
     async (req: any, reply) => {
       if (!isOwner(req.userId)) return reply.code(403).send({ error: "только владелец" });
       if (!db.prepare("SELECT id FROM chats WHERE id = ?").get(req.params.id)) return reply.code(404).send({ error: "Not found" });
+      const remote=remoteWorkspaceOf(req.params.id);
+      if(remote){
+        if(remote.locked||!isRemoteThreadOwner(req.params.id,req.userId))return reply.code(409).send({error:"Папка закреплена за этим тредом"});
+        const name=typeof req.body?.name==="string"?req.body.name.trim():"";
+        if(!name)return reply.code(400).send({error:"Выбери папку Mac"});
+        try{
+          await remoteWorkspaceListing(remote.environmentId,name);
+          remoteThreadState()!.select({chatId:req.params.id,ownerId:req.userId,environmentId:remote.environmentId,workspaceRoot:name});
+          return readWorkspaceState(req.params.id);
+        }catch(error){return reply.code(409).send({error:(error as Error).message});}
+      }
       const name = typeof req.body?.name === "string" && req.body.name.trim() ? req.body.name.trim() : null;
       if (name && !validChatWorkspace(name)) return reply.code(400).send({ error: name.startsWith("/") ? "Эту папку ВМ нельзя назначить рабочей. Выбери вложенную доступную папку." : "такой папки нет среди проектов" });
       db.prepare("UPDATE chats SET workspace = ? WHERE id = ?").run(name, req.params.id);
-      return state(req.params.id);
+      return readWorkspaceState(req.params.id);
     },
   );
 }

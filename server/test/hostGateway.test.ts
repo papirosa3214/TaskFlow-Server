@@ -306,3 +306,47 @@ describe("Шлюз хостов: подключение, операции, от�
     expect(повтор.error).toBe("unauthorized");
   });
 });
+it("role readiness belongs to the negotiated socket and scoped project, not to an online machine", async () => {
+  const { roleTurnSocketForWorkspace } = await import("../src/host/gateway.js");
+  const app = await buildApp();
+  const sockets: WebSocket[] = [];
+  try {
+    await app.listen({port:0,host:"127.0.0.1"});
+    const addr=app.server.address() as {port:number};
+    const root="/Users/taskflow/Project";
+    const {machine,token}=issueMachineKey({name:"mac-role-socket",allowedRoots:[root]});
+    const connect=async()=>{
+      const ws=new WebSocket(`ws://127.0.0.1:${addr.port}/host-ws?key=${token}`);
+      sockets.push(ws);
+      await new Promise<void>((resolve,reject)=>{ws.once("message",()=>resolve());ws.once("error",reject);});
+      return ws;
+    };
+    const hello=(ws:WebSocket, data:object)=>new Promise<void>(resolve=>{
+      ws.once("message",()=>resolve());ws.send(JSON.stringify({type:"hello",...data}));
+    });
+    const old=await connect();
+    await hello(old,{platform:"darwin",roots:[root]});
+    expect(isMachineOnline(machine.id)).toBe(true);
+    expect(roleTurnSocketForWorkspace(machine.id,root)).toBeNull();
+    const runner=await connect();
+    await hello(runner,{platform:"darwin",roots:[root],roleTurnVersion:"1"});
+    expect(roleTurnSocketForWorkspace(machine.id,root)).toBeNull();
+    await hello(runner,{platform:"darwin",roots:["/Users/taskflow/Other"],roleTurnVersion:1});
+    expect(roleTurnSocketForWorkspace(machine.id,root)).toBeNull();
+    await hello(runner,{platform:"darwin",roots:[root],roleTurnVersion:1});
+    expect(roleTurnSocketForWorkspace(machine.id,root+"/src")).not.toBeNull();
+    expect(roleTurnSocketForWorkspace(machine.id,root+"-other")).toBeNull();
+    expect(roleTurnSocketForWorkspace(machine.id,root+"/../Private")).toBeNull();
+    const db=(await import("../src/db.js")).default;
+    db.prepare("UPDATE machines SET allowed_roots=? WHERE id=?").run(JSON.stringify([root+"/src"]),machine.id);
+    expect(roleTurnSocketForWorkspace(machine.id,root)).toBeNull();
+    expect(roleTurnSocketForWorkspace(machine.id,root+"/src")).not.toBeNull();
+    db.prepare("UPDATE machines SET allowed_roots=? WHERE id=?").run(JSON.stringify([root]),machine.id);
+    await new Promise<void>(resolve=>{runner.once("close",()=>resolve());runner.close();});
+    await expect.poll(()=>roleTurnSocketForWorkspace(machine.id,root)).toBeNull();
+    expect(isMachineOnline(machine.id)).toBe(true);
+  } finally {
+    for(const ws of sockets)ws.terminate();
+    resetHostGatewaysForTests();await app.close();
+  }
+});

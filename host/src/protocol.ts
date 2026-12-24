@@ -92,6 +92,7 @@ export interface HelloMessage {
   /** Версия самого хоста (сборка программы), чтобы отличать старый хост. */
   hostVersion?: string;
   platform?: string;
+  roleTurnVersion?: 1;
   /** Локальный IP именно этого TCP-подключения к шлюзу. */
   connectionIp?: string;
   connectionKind?: ConnectionKind;

@@ -1,3 +1,4 @@
+import {REMOTE_THREAD_STATE_SCHEMA} from "./runtime/remoteThreadState.js";
 import { OPENUI_STATE_SCHEMA } from "./lib/openUIState.js";
 import { CLEAN_THREADS_SCHEMA, PURE_THREAD_TURNS_SCHEMA } from "./lib/cleanThreads.js";
 import { INTEGRATION_ACTION_SCHEMA } from "./lib/integrationActionStore.js";
@@ -8293,6 +8294,16 @@ const migrations: Migration[] = [
       }
     },
   },
+  { id: "287_remote_thread_state", description: "Изолированное размещение треда и долговечные итоги удалённого исполнения", up: () => {
+    db.exec(REMOTE_THREAD_STATE_SCHEMA);
+    db.exec(`CREATE TRIGGER IF NOT EXISTS remote_thread_purge AFTER DELETE ON chats BEGIN
+      DELETE FROM remote_thread_drafts WHERE chat_id=OLD.id;
+      DELETE FROM remote_thread_placements WHERE chat_id=OLD.id;
+      DELETE FROM remote_thread_receipts WHERE chat_id=OLD.id;
+      DELETE FROM remote_role_turn_leases WHERE chat_id=OLD.id;
+      DELETE FROM remote_thread_context WHERE chat_id=OLD.id;
+    END;`);
+  } },
 ];
 /**
  * Опции прогона миграций.

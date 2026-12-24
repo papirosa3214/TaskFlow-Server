@@ -1,3 +1,4 @@
+import {remoteWorkspaceOf,remoteWorkspaceListing,isRemoteThreadOwner} from "../runtime/remoteThreadAccess.js";
 import { activeSessionIdOf, sessionWorkspaceKey } from "../lib/chatSessionModel.js";
 import type {FastifyInstance} from "fastify";
 import {mkdir,readdir,realpath,stat} from "node:fs/promises";
@@ -151,6 +152,13 @@ export function registerChatThreadResourcesRoutes(app:FastifyInstance){
   const chat=chatOf(req.params.id);if(!chat)return reply.code(404).send({error:"Чат не найден"});
   if(!canRead(req.userId,chat))return reply.code(403).send({error:"Нет доступа"});
   try{
+   const remote=remoteWorkspaceOf(chat.id);
+   if(remote){
+    if(!isRemoteThreadOwner(chat.id,req.userId))return reply.code(403).send({error:"Нет доступа"});
+    const requested=typeof req.query?.path==="string"&&req.query.path?req.query.path:remote.workspaceRoot;
+    try{return await remoteWorkspaceListing(remote.environmentId,requested,true,remote.workspaceRoot);}
+    catch{return reply.code(409).send({error:"Рабочая папка Mac недоступна."});}
+   }
    const files=filesRoot(chat);
    if(!files)return reply.code(409).send({error:"Рабочая папка чата ещё не создана или недоступна"});
    await mkdir(files.root,{recursive:true});

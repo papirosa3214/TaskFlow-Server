@@ -139,7 +139,8 @@ describe("makeMessageEvent v1 — шесть видов событий", () => {
     expect(event.payload.block_id).toBe("b-1");
     expect(event.payload.revision).toBe(1);
     expect(event.payload.append_text).toBe("ещё ");
-    expect(Object.keys(event.payload).sort()).toEqual(["append_text", "block_id", "revision"]);
+    expect(event.payload.block_type).toBe("text");
+    expect(Object.keys(event.payload).sort()).toEqual(["append_text", "block_id", "block_type", "revision"]);
     expect(event.payload).not.toHaveProperty("message");
     expect(event.payload).not.toHaveProperty("content");
     expect(event.payload).not.toHaveProperty("render_blocks");
@@ -160,7 +161,7 @@ describe("makeMessageEvent v1 — шесть видов событий", () => {
     );
 
     expect(event.payload.append_text).toBe("");
-    expect(Object.keys(event.payload).sort()).toEqual(["append_text", "block_id", "revision"]);
+    expect(Object.keys(event.payload).sort()).toEqual(["append_text", "block_id", "block_type", "revision"]);
     expect(event.payload).not.toHaveProperty("render_blocks");
     expectNoRenderBlocks(event, "block.delta с чужим флагом");
   });

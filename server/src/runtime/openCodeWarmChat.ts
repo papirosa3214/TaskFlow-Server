@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { CliAgentSession } from "./cliAgentSession.js";
-import { registerRunTools, runToolsInFlight, type RunTool } from "./runToolRegistry.js";
+import { registerRunTools, runToolsInFlight, EXTERNAL_BRIDGE_TOKEN_PREFIX, type RunTool } from "./runToolRegistry.js";
 
 type Idle = {
   session: CliAgentSession;
-  bridgeId: string;
   userId: string;
   signature: string;
   bornAt: number;
@@ -17,13 +16,14 @@ type Request = {
   runId: string;
   userId: string;
   tools: RunTool[];
-  create: (bridgeId: string) => Promise<CliAgentSession>;
+  create: (token: string) => Promise<CliAgentSession>;
+  rebind: (session: CliAgentSession, token: string) => Promise<void>;
 };
 
-/** Keep only a few recently used sessions alive. A random bridge address is
- * stable for a single ACP process, but the live registry entry is scoped to
- * the actual turn, removed immediately at settlement and unavailable when idle.
- * Reuse is never shared across chats, generations, models or tool catalogs. */
+/** Keep only a few recently used native sessions alive. Each turn gets new
+ * MCP credentials and unique run ID. session/load rotates injected bridges
+ * without restarting the native process or its global MCP connections.
+ * An old bridge remains denied even while a subsequent turn is active. */
 export class OpenCodeWarmChatPool {
   private readonly idle = new Map<string, Idle>();
   private readonly latest = new Map<string, symbol>();
@@ -78,16 +78,36 @@ export class OpenCodeWarmChatPool {
         entry = undefined;
       }
     }
-    const reused = Boolean(entry);
-    const bridgeId = entry?.bridgeId ?? "chat-bridge-" + randomUUID();
-    // Always install this turn's closures and actual run ID, never the tools of
-    // the previous turn. No MCP access while idle or waiting for delivery.
-    const unregister = registerRunTools(bridgeId, request.userId, request.tools, request.runId);
+    const newToken = () => EXTERNAL_BRIDGE_TOKEN_PREFIX + randomUUID() + randomUUID();
+    let token = newToken();
+    let unregister = registerRunTools(request.runId, request.userId, request.tools, token);
+    let reused = false;
     try {
+      if (entry) {
+        try {
+          await request.rebind(entry.session, token);
+          reused = true;
+        } catch (error) {
+          // Native reload may have already installed this token before failing.
+          // Revoke it BEFORE closing the old process; never let a late call
+          // from that process authenticate against a newly started process.
+          const hasInFlight = runToolsInFlight(request.runId) !== 0;
+          unregister();
+          this.discard(entry);
+          entry = undefined;
+          if (hasInFlight) throw error;
+          token = newToken();
+          unregister = registerRunTools(request.runId, request.userId, request.tools, token);
+        }
+      }
       if (!entry) {
-        const session = await request.create(bridgeId);
+        const session = await request.create(token);
         if (this.closed) { session.dispose(); throw new Error("OpenCode chat pool is closed"); }
-        entry = { session, bridgeId, userId: request.userId, signature: request.signature, bornAt: Date.now() };
+        entry = { session, userId: request.userId, signature: request.signature, bornAt: Date.now() };
+      }
+      if (this.closed) {
+        this.discard(entry);
+        throw new Error("OpenCode chat pool is closed");
       }
     } catch (error) {
       unregister();
@@ -102,7 +122,7 @@ export class OpenCodeWarmChatPool {
       release: (success: boolean, deliveryOutcome?: Promise<boolean>) => {
         if (released) return;
         released = true;
-        const hasInFlight = runToolsInFlight(bridgeId) !== 0;
+        const hasInFlight = runToolsInFlight(request.runId) !== 0;
         unregister();
         if (this.latest.get(request.key) !== leaseId || !success || hasInFlight || !held.session.isReusable?.() || !held.session.sessionId || this.closed) {
           forget();

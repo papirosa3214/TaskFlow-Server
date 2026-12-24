@@ -112,7 +112,7 @@ import {
 } from "./roleHome.js";
 import { homedir } from "node:os";
 import type { CliAgentSession } from "./cliAgentSession.js";
-import { createExternalAgentSession } from "./externalAgentSession.js";
+import { createExternalAgentSession, externalRunMcpServers } from "./externalAgentSession.js";
 import { openCodeWarmChats } from "./openCodeWarmChat.js";
 import { mcpToolOf } from "./runToolRegistry.js";
 import { presentHermesApproval } from "./hermesApprovalQuestions.js";
@@ -2815,21 +2815,27 @@ async function runExternalChat(
   try {
     if (runtimeKey === "opencode" && token) {
       // The ACP process is pinned to this exact conversation generation,
-      // model/effort, work mode and exposed schema. Tool execution receives
-      // new per-run closures and credentials; the bridge is closed when idle.
-      // A token freshly signed per turn is equivalent for this role; its
-      // previous 12h JWT is only retained for the short bounded process life.
+      // model/effort, work mode and exposed schema. Native session/load
+      // rotates the run-specific bridges, retaining only global MCPs.
+      // Do not export the ordinary long-lived role JWT into the warm process.
       const key = JSON.stringify([input.chatId, input.roleId, currentChatGeneration(input.chatId,input.roleId), activeSessionIdOf(input.chatId)]);
       const signature = crypto.createHash("sha256").update(JSON.stringify([
         command, cwd, role, input.roleId, input.model ?? null, input.thinkingLevel ?? null, mode,
         Boolean(input.roleCallChild), systemPrompt, operations.map(mcpToolOf),
       ])).digest("hex");
+      const bridgeRun = (bridgeToken: string) => ({
+        runId, userId: roleUserId(role), token: bridgeToken, tools: operations, leaseManaged: true,
+      });
       warmLease = await preparation.wait(openCodeWarmChats.acquire({
         key, signature, sessionId: input.sessionId ?? null, runId,
         userId: roleUserId(role), tools: operations,
-        create: bridgeId => createExternalAgentSession(runtimeKey, {
-          ...sessionInput, runTools: { runId, userId: roleUserId(role), token, tools: operations, bridgeId },
+        create: bridgeToken => createExternalAgentSession(runtimeKey, {
+          ...sessionInput, env: {TASKFLOW_TOKEN: ""}, runTools: bridgeRun(bridgeToken),
         }),
+        rebind: async (native,bridgeToken) => {
+          if (!native.reloadAcpRun) throw new Error("ACP reload unavailable");
+          await native.reloadAcpRun(externalRunMcpServers(bridgeRun(bridgeToken)));
+        },
       }), lease => lease.release(false));
       session = warmLease.session;
     } else {

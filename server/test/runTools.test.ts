@@ -5,7 +5,7 @@ import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/index.js";
 import db from "../src/db.js";
 import { seedRoleAccounts } from "./helpers/seedOwner.js";
-import { registerRunTools } from "../src/runtime/runToolRegistry.js";
+import { registerRunTools, EXTERNAL_BRIDGE_TOKEN_PREFIX } from "../src/runtime/runToolRegistry.js";
 
 const BRIDGE = path.resolve(__dirname, "../scripts/run-mcp-bridge.mjs");
 let app: FastifyInstance;
@@ -67,6 +67,23 @@ describe("операции запуска для внешнего агента: 
     off();
     const gone = await app.inject({ method: "GET", url: "/api/runs/run-a/tools", headers: token("role_builder") });
     expect(gone.statusCode).toBe(404);
+  });
+
+  it("a scoped MCP bearer works only for its current exact run", async () => {
+    const oldToken=EXTERNAL_BRIDGE_TOKEN_PREFIX+"old", newToken=EXTERNAL_BRIDGE_TOKEN_PREFIX+"new";
+    const revoke=registerRunTools("scope-old","role_builder",tools as any,oldToken);
+    const get=(token:string,id:string)=>app.inject({method:"GET",url:"/api/runs/"+id+"/tools",headers:{authorization:"Bearer "+token}});
+    expect((await get(oldToken,"scope-old")).statusCode).toBe(200);
+    revoke();
+    const next=registerRunTools("scope-new","role_builder",tools as any,newToken);
+    try {
+      expect((await get(oldToken,"scope-old")).statusCode).toBe(401);
+      expect((await get(oldToken,"scope-new")).statusCode).toBe(401);
+      expect((await get(newToken,"scope-new")).statusCode).toBe(200);
+      expect((await app.inject({method:"GET",url:"/api/runs/scope-new/tools",headers:token("role_builder")})).statusCode).toBe(401);
+      expect((await app.inject({method:"POST",url:"/api/runs/scope-new/tools/taskflow_subtask_done",headers:token("role_builder"),payload:{arguments:{subtask_id:"x"}}})).statusCode).toBe(401);
+      expect((await get(newToken,"scope-old")).statusCode).toBe(401);
+    } finally { next(); }
   });
 
   it("stdio-мост отвечает агенту по MCP: initialize, tools/list, tools/call", async () => {

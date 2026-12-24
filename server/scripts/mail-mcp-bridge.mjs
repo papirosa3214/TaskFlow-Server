@@ -6,7 +6,8 @@ import readline from "node:readline";
 
 const API = (process.env.TASKFLOW_API || "http://127.0.0.1:3001").replace(/\/$/, "");
 const TOKEN = process.env.TASKFLOW_TOKEN || "";
-const headers = { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" };
+const headers = { authorization: `Bearer ${TOKEN}`, "content-type": "application/json",
+  ...(TOKEN.startsWith("tf-mcp-run-") && process.env.TASKFLOW_RUN_ID ? { "x-taskflow-run-id": process.env.TASKFLOW_RUN_ID } : {}) };
 
 const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
 const log = (text) => process.stderr.write(`[taskflow_mail] ${text}\n`);

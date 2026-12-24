@@ -573,5 +573,31 @@ export async function createAcpAgentSession(input: AcpSessionInput): Promise<Cli
   session.isReusable = () => settledSuccessfully && !disposed && !running && !aborted
     && steerQueue.length === 0 && Boolean(sessionId && conn && proc && proc.exitCode === null
       && proc.signalCode === null && !proc.killed && !proc.stdin.destroyed && !proc.stdout.destroyed);
+  session.reloadAcpRun = async servers => {
+    if (!session.isReusable?.() || !conn || !sessionId) throw new Error("ACP session is not idle");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      // OpenCode 2.4.5: native session/load keeps global MCP connections,
+      // closes the old injected bridges and opens this turn's new bridges.
+      const loaded = await Promise.race([
+        conn.agent.request(methods.agent.session.load, {sessionId, cwd:input.cwd, mcpServers:servers}),
+        new Promise<never>((_, reject)=>{timer=setTimeout(()=>reject(new Error("ACP reload timeout")),10_000);}),
+      ]) as {configOptions?:unknown} | null;
+      if (!loaded || typeof loaded !== "object" || Object.keys(loaded).length === 0)
+        throw new Error("ACP could not reload the native session");
+      const model = modelConfigOption(loaded.configOptions);
+      const effort = thinkingConfigOption(loaded.configOptions);
+      // A changed/missing model config is not silently accepted. Cold path
+      // already knows how to restore the requested settings safely.
+      if ((input.model && model?.current !== input.model) ||
+          (input.thinkingLevel && effort?.current !== acpEffortValue(input.thinkingLevel)))
+        throw new Error("ACP model or thinking setting changed during reload");
+      const current = input.model ?? model?.current;
+      if (current) { activeModel = current; input.onModel?.(current); }
+    } catch (error) {
+      settledSuccessfully = false;
+      throw error;
+    } finally { clearTimeout(timer); }
+  };
   return session;
 }

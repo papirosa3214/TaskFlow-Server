@@ -12,6 +12,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
+import type { McpServer } from "@agentclientprotocol/sdk";
 
 /** Встроенные инструменты Claude Code → имена Pi (их понимают live-ход и журнал активности). */
 const BUILTIN_NAMES: Record<string, string> = {
@@ -89,6 +90,8 @@ export interface CliAgentSession {
   dispose(): void;
   /** Only a fully settled, living ACP session may be borrowed again. */
   isReusable?(): boolean;
+  /** Native ACP reload rotates only the injected run MCP servers. */
+  reloadAcpRun?(servers: McpServer[]): Promise<void>;
 }
 
 /** Переводчик одной строки stream-json в события Pi. Отдельно — чтобы проверять без процесса. */

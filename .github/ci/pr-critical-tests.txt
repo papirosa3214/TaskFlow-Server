@@ -52,3 +52,4 @@ test/essenceFreeModel.test.ts
 test/openCodeWarmChat.test.ts
 test/acpAgentSession.test.ts
 test/runTools.test.ts
+test/agentMail.test.ts

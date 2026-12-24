@@ -18,7 +18,7 @@ export interface RunTool {
 interface Entry {
   userId: string;
   tools: RunTool[];
-  runId: string;
+  bridgeToken?: string;
   inFlight: number;
 }
 
@@ -26,8 +26,8 @@ const runs = new Map<string, Entry>();
 let callCounter = 0;
 
 /** Зарегистрировать операции запуска. Возвращает снятие регистрации. */
-export function registerRunTools(runId: string, userId: string, tools: RunTool[], actualRunId = runId): () => void {
-  const entry: Entry = { userId, tools, runId: actualRunId, inFlight: 0 };
+export function registerRunTools(runId: string, userId: string, tools: RunTool[], bridgeToken?: string): () => void {
+  const entry: Entry = { userId, tools, bridgeToken, inFlight: 0 };
   runs.set(runId, entry);
   return () => {
     if (runs.get(runId) === entry) runs.delete(runId);
@@ -40,9 +40,15 @@ export function runToolsFor(runId: string, userId: string): RunTool[] | null {
   return entry && entry.userId === userId ? entry.tools : null;
 }
 
-// A warm ACP bridge is only registered during its current authorized turn.
-export function runToolsInFlight(bridgeId: string): number {
-  return runs.get(bridgeId)?.inFlight ?? 0;
+export const EXTERNAL_BRIDGE_TOKEN_PREFIX = "tf-mcp-run-";
+export function runRequiresBridgeToken(runId: string): boolean { return Boolean(runs.get(runId)?.bridgeToken); }
+export function bridgeUserFor(runId: string, token: string): string | null {
+  const entry = runs.get(runId);
+  return entry?.bridgeToken && entry.bridgeToken === token ? entry.userId : null;
+}
+
+export function runToolsInFlight(runId: string): number {
+  return runs.get(runId)?.inFlight ?? 0;
 }
 
 export async function callRegisteredRunTool(bridgeId: string, userId: string, name: string, args: Record<string, unknown>) {
@@ -50,7 +56,7 @@ export async function callRegisteredRunTool(bridgeId: string, userId: string, na
   if (!entry || entry.userId !== userId) return null;
   entry.inFlight++;
   try {
-    return await callRunTool(entry.tools, entry.runId, name, args);
+    return await callRunTool(entry.tools, bridgeId, name, args);
   } finally {
     entry.inFlight--;
   }

@@ -3,6 +3,7 @@ import {mkdtemp,mkdir,readFile,writeFile,rm,realpath} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {execFileSync} from "node:child_process";
+import {createServer} from "node:http";
 import db from "../src/db.js";
 import {buildApp} from "../src/index.js";
 import {questionsOfChat} from "../src/lib/chatQuestions.js";
@@ -54,6 +55,33 @@ it.skipIf(process.platform!=="linux")("один настоящий ответ в
    expect(out(await call("taskflow_change_scope",{action:"cancel"}))).toMatchObject({status:"applied",terminal:true});
    expect(await readFile(join(work,"a.ts"),"utf8")).toBe("one\nnew\nlast\n");
    expect(questionsOfChat(chatId).filter(x=>x.id===q.id)).toHaveLength(1);
+   const outside=join(dir,"machine-result.txt");
+   const script="printf host-approved > "+JSON.stringify(outside);
+   const server=createServer((_req,res)=>res.end("real-network"));
+   await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));
+   const port=(server.address() as {port:number}).port;
+   try{
+    const machineScript="curl --fail --silent http://127.0.0.1:"+port+" && "+script;
+    const rejected=call("bash",{target:"machine",command:machineScript});
+    const pendingQuestion=()=>vi.waitFor(()=>{
+     const row=questionsOfChat(chatId).find(q=>q.status==="open"&&isWaiting(q.id));
+     expect(row).toBeDefined();return row!;
+    },{timeout:3000,interval:10});
+    const deny=await pendingQuestion();
+    expect(deny.payload_json).toContain("machine-result.txt");
+    await expect(readFile(outside)).rejects.toThrow();
+    const denyUrl="/api/threads/"+chatId+"/questions/"+deny.id+"/answer";
+    const fake=await app.inject({method:"POST",url:denyUrl,headers:{authorization:"Bearer "+app.jwt.sign({id:roleId})},payload:{answers:[{questionIndex:0,selected:["Разрешить команду"]}]}});
+    expect(fake.statusCode).not.toBe(200);
+    expect((await app.inject({method:"POST",url:denyUrl,headers:{authorization:"Bearer "+app.jwt.sign({id:"u1"})},payload:{answers:[{questionIndex:0,selected:["Отклонить"]}]}})).statusCode).toBe(200);
+    expect(out(await rejected).status).toBe("not_approved");await expect(readFile(outside)).rejects.toThrow();
+    const permitted=call("bash",{target:"machine",command:machineScript});
+    const approve=await pendingQuestion();expect(approve.id).not.toBe(deny.id);
+    const ok=await app.inject({method:"POST",url:"/api/threads/"+chatId+"/questions/"+approve.id+"/answer",headers:{authorization:"Bearer "+app.jwt.sign({id:"u1"})},payload:{answers:[{questionIndex:0,selected:["Разрешить команду"]}]}});
+    expect(ok.statusCode,ok.body).toBe(200);
+    expect((await permitted).content[0].text).toContain("real-network");
+    expect(await readFile(outside,"utf8")).toBe("host-approved");
+   }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));}
    const settingsUrl="/api/threads/"+chatId+"/operation-confirmation";
    vi.stubEnv("TASKFLOW_SCOPED_ASSISTANT_CHAT_ID","*");
    db.prepare("UPDATE chats SET workspace=NULL,kind='group' WHERE id=?").run(chatId);
@@ -78,8 +106,16 @@ it.skipIf(process.platform!=="linux")("один настоящий ответ в
    try{
      const invoke=(name:string,args:any)=>free.tools.find(t=>t.name===name)!.execute("fixture-off",args);
      expect(out(await invoke("taskflow_change_scope",{action:"propose"})).status).toBe("confirmation_disabled");
+     expect(free.cwd).toBe(work);
      await invoke("bash",{command:"sed -i s/other/direct/ b.ts"});
+     expect(await readFile(join(work,"b.ts"),"utf8")).toBe("direct\n");
+     await invoke("write",{path:join(dir,"ordinary-direct.txt"),content:"immediate"});
+     expect(await readFile(join(dir,"ordinary-direct.txt"),"utf8")).toBe("immediate");
      expect(out(await invoke("taskflow_change_scope",{action:"apply"})).status).toBe("applied");
+     expect((await app.inject({method:"PUT",url:settingsUrl,headers,payload:{enabled:true}})).statusCode).toBe(200);
+     await expect(invoke("bash",{command:"printf bypass > b.ts"})).rejects.toThrow("включил подтверждения");
+     expect(await readFile(join(work,"b.ts"),"utf8")).toBe("direct\n");
+     expect((await app.inject({method:"PUT",url:settingsUrl,headers,payload:{enabled:false}})).statusCode).toBe(200);
      expect(await readFile(join(work,"b.ts"),"utf8")).toBe("direct\n");
      expect(judge).not.toHaveBeenCalled();
      expect(questionsOfChat(chatId).filter(x=>x.status==="open")).toHaveLength(0);
@@ -129,4 +165,33 @@ it.skipIf(process.platform!=="linux")("free document proposal has no question; a
    expect(await readFile(join(root,"run.ts"),"utf8")).toBe("code");
   }finally{await task.dispose();}
  }finally{await app.close();vi.unstubAllGlobals();await rm(root,{recursive:true,force:true});}
+},30000);
+
+it.skipIf(process.platform!=="linux")("non-copyable folder still permits real read and one approved machine command",async()=>{
+ const app=await buildApp();
+ const root=await realpath(await mkdtemp(join(tmpdir(),"tf-machine-fallback-")));
+ try{
+  const chatId="chat-secretary",roleId="u-secretary",requestId="non-copyable-machine-request";
+  db.prepare("INSERT INTO chat_messages(id,from_user_id,channel,chat_id,text) VALUES(?, 'u1','chat',?,?)").run(requestId,chatId,"Работай в этой папке");
+  const {setOperationConfirmation}=await import("../src/runtime/operationConfirmation.js");setOperationConfirmation(chatId,true);
+  execFileSync("/usr/bin/mkfifo",[join(root,"special")]);
+  await writeFile(join(root,"note.txt"),"real file");
+  const {selectedScopeRevision}=await import("../src/runtime/scopedGitStage.js");
+  const task=await createScopedAssistantTask({chatId,roleId,requestId,machineId:"server-110",root,baseRevision:await selectedScopeRevision(root)},vi.fn());
+  try{
+   expect(task.stage.machineOnly).toBe(true);
+   const call=(name:string,args:any)=>task.tools.find(t=>t.name===name)!.execute("fixture-fallback",args);
+   expect((await call("read",{path:"note.txt"})).content[0].text).toContain("real file");
+   const action=call("bash",{command:"printf approved > result.txt"});
+   const q=await vi.waitFor(()=>{
+    const row=questionsOfChat(chatId).find(q=>q.status==="open"&&isWaiting(q.id));
+    expect(row).toBeDefined();return row!;
+   },{timeout:3000,interval:10});
+   await expect(readFile(join(root,"result.txt"))).rejects.toThrow();
+   const reply=await app.inject({method:"POST",url:"/api/threads/"+chatId+"/questions/"+q.id+"/answer",headers:{authorization:"Bearer "+app.jwt.sign({id:"u1"})},payload:{answers:[{questionIndex:0,selected:["Разрешить команду"]}]}});
+   expect(reply.statusCode,reply.body).toBe(200);
+   await action;
+   expect(await readFile(join(root,"result.txt"),"utf8")).toBe("approved");
+  }finally{await task.dispose();}
+ }finally{await app.close();await rm(root,{recursive:true,force:true});}
 },30000);

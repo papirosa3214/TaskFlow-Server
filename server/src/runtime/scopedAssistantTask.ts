@@ -5,11 +5,14 @@
 import {Type} from "typebox";
 import db from "../db.js";
 import {operationConfirmation} from "./operationConfirmation.js";
-import {ScopedGitStage} from "./scopedGitStage.js";
+import {ScopedGitStage,machineShellOptions,selectedScopeRevision} from "./scopedGitStage.js";
+import {createBashTool} from "@earendil-works/pi-coding-agent";
+import {randomUUID} from "node:crypto";
+import {realpath} from "node:fs/promises";
 import {ScopeVerifier,type ScopeContext,type FileRule,type ExtensionJudge} from "./changeScopePolicy.js";
 import {judgeChangeScope} from "./changeScopeArbiter.js";
 import {approvedScopeFor,requestScopeApproval,revokeScope,assertScopeOwnerRequest,revokeOtherScopes} from "./changeScopeApprovalStore.js";
-import {questionById,payloadOf} from "../lib/chatQuestions.js";
+import {questionById,payloadOf,createQuestionRow,cancelQuestionRowIfOpen,type QuestionPayload} from "../lib/chatQuestions.js";
 import {broadcastToUsers} from "../ws.js";
 import {roomAudience} from "../lib/chatAudience.js";
 import {waitForAnswer,deliverAnswer,liveInterruptEvent,liveResumeEvent} from "../lib/questionWait.js";
@@ -32,9 +35,17 @@ export async function createScopedAssistantTask(ctx:ScopeContext,judge:Extension
   assertScopeOwnerRequest(ctx);
   revokeOtherScopes(ctx);
  }
- const stage=resume
+ const stage=!readOnlyContinuation&&!resume&&!operationConfirmation(ctx.chatId)
+  ? await ScopedGitStage.direct(ctx,()=>operationConfirmation(ctx.chatId))
+  : resume
   ? await ScopedGitStage.reopen(ctx,resume.stageDir,resume.baselineHash,()=>approvedScopeFor(ctx),()=>operationConfirmation(ctx.chatId))
-  : await ScopedGitStage.prepare(ctx,()=>{if(readOnlyContinuation)throw Error("Это результат роли, не новое поручение владельца на изменение файлов.");return approvedScopeFor(ctx);},()=>readOnlyContinuation||operationConfirmation(ctx.chatId),readOnlyContinuation);
+  : await ScopedGitStage.prepare(ctx,()=>{if(readOnlyContinuation)throw Error("Это результат роли, не новое поручение владельца на изменение файлов.");return approvedScopeFor(ctx);},()=>readOnlyContinuation||operationConfirmation(ctx.chatId),readOnlyContinuation)
+    .catch(async error=>{
+     // Do not turn a large or non-copyable project into a prison. Native read
+     // plus a separately approved real Bash script is still available.
+     if(readOnlyContinuation||!(/Слишком много файлов|Проект превышает предел|Специальный файл|Необычный тип файла|Чувствительный путь|EACCES|EPERM/.test(String(error))))throw error;
+     return ScopedGitStage.machineFallback(ctx,()=>operationConfirmation(ctx.chatId));
+    });
  const verifier=new ScopeVerifier(judge);
  let closed=false;
  let terminal:"cancelled"|"applied"|"closed"="closed";
@@ -81,6 +92,12 @@ export async function createScopedAssistantTask(ctx:ScopeContext,judge:Extension
    if(busy)throw Error("Дождись завершения текущего действия над пакетом.");
    signal?.throwIfAborted();busy=true;
    try{
+    if(stage.directMode){
+     if(operationConfirmation(ctx.chatId)&&args.action!=="cancel")throw Error("Владелец включил подтверждения. Следующие изменения требуют нового согласования.");
+     if(args.action==="cancel"){terminal="cancelled";await dispose();return response({status:terminal,terminal:true});}
+     if(args.action==="apply")return response({status:"applied",hint:"Инструменты уже выполнили изменения на реальной машине, копии для применения нет."});
+     return response({status:"confirmation_disabled",hint:"Работай напрямую; согласование и apply не нужны."});
+    }
     if(args.action==="propose"){
      if(stage.writeBlockReason)return response({status:"workspace_read_only",hint:stage.writeBlockReason});
      if(!operationConfirmation(ctx.chatId))return response({status:"confirmation_disabled",hint:"Работай в текущей изолированной копии; Qwen и вопрос владельцу отключены."});
@@ -135,7 +152,73 @@ export async function createScopedAssistantTask(ctx:ScopeContext,judge:Extension
    }finally{busy=false;}
   },
  };
- return {tools:readOnlyContinuation?stage.tools().filter(t=>["read","grep","bash"].includes(t.name)):[...stage.tools(),control],cwd:stage.cwd,dispose,stage,readOnlyContinuation,isClosed:()=>closed,
+ // The existing Bash tool also has a real-machine target. An exact script is
+ // presented through the same owner-only question UI; no agent-generated
+ // answer, inferred approval or workspace grant can authorize it.
+ const machine=createBashTool(ctx.root,machineShellOptions());
+ let machineBusy=false,approvalBusy=false;
+ // All owner-approved arbitrary operations use this one question transport.
+ // Existing file-range approval remains the verified patch path, while exact
+ // machine and external commands share the same owner decision and opt-out.
+ const approveOperation=async(header:string,questionText:string,label:string,note:string,signal?:AbortSignal)=>{
+  assertScopeOwnerRequest(ctx);signal?.throwIfAborted();
+  if(!operationConfirmation(ctx.chatId))return true;
+  if(approvalBusy||busy)throw Error("Уже ожидается решение владельца; объединяй связанные действия в одно поручение.");
+  approvalBusy=true;
+  try{
+   const payload:QuestionPayload={presentation:"composer",ownerOperation:true,questions:[{
+    header,question:questionText,options:[{label,description:"Выполнить ровно указанное действие."},{label:"Отклонить",description:"Не выполнять."}],multiSelect:false}],note};
+   const question=createQuestionRow({chatId:ctx.chatId,roleId:ctx.roleId,messageId:randomUUID(),payload});
+   const wait=waitForAnswer(question.id,{signal});
+   const latest=questionById(question.id);
+   if(latest?.status==="answered"&&latest.answer_json)deliverAnswer(question.id,JSON.parse(latest.answer_json));
+   broadcastToUsers(roomAudience(ctx.chatId),liveInterruptEvent({chatId:ctx.chatId,userId:ctx.roleId,questionId:question.id,messageId:question.message_id!,payload}));
+   const answer=await wait;
+   broadcastToUsers(roomAudience(ctx.chatId),liveResumeEvent({chatId:ctx.chatId,userId:ctx.roleId,questionId:question.id,outcome:answer?"answered":"expired"}));
+   if(!answer)cancelQuestionRowIfOpen(question.id);
+   assertScopeOwnerRequest(ctx);signal?.throwIfAborted();
+   if(!operationConfirmation(ctx.chatId))return true;
+   const row=questionById(question.id),selected=answer?.answers?.[0];
+   return !!row&&row.status==="answered"&&row.chat_id===ctx.chatId&&row.role_id===ctx.roleId&&
+    row.payload_json===JSON.stringify(payload)&&!!row.answer_json&&JSON.stringify(answer)===row.answer_json&&
+    answer?.answers?.length===1&&selected?.questionIndex===0&&selected?.selected?.length===1&&selected.selected[0]===label&&!selected.custom&&!answer.note;
+  }finally{approvalBusy=false;}
+ };
+ const authorizeExternalOperation=readOnlyContinuation?undefined:async(service:string,tool:string,args:Record<string,unknown>,signal?:AbortSignal)=>{
+  return approveOperation("Команда MCP","Выполнить "+service+" / "+tool+"?\n"+JSON.stringify(args,null,2),
+   "Разрешить команду","Точная команда подключённого MCP и её аргументы.",signal);
+ };
+ const machineTools=stage.tools().map(tool=>{
+  if(tool.name!=="bash"||readOnlyContinuation)return tool;
+  return {...tool,description:stage.directMode?
+   "Bash на реальной Linux-ВМ с обычными правами пользователя. Подтверждения отключены владельцем. Работает сеть, cwd — выбранная реальная папка; команды выполняются сразу.":
+   tool.description+" target=workspace (по умолчанию) — проверяемая рабочая копия для точных правок. target=machine — реальная Linux-ВМ, сеть и файловая система с правами пользователя. Сервер покажет владельцу весь точный скрипт одним вопросом и выполнит только после согласия. Объединяй связанные команды в один скрипт; заранее не спрашивай вторым вопросом.",
+   parameters:Type.Object({...((tool.parameters as any).properties),target:Type.Optional(Type.Union([Type.Literal("workspace"),Type.Literal("machine")]))}),
+   async execute(id:string,args:any,signal?:AbortSignal,onUpdate?:any){
+    if(stage.directMode||(!stage.machineOnly&&args?.target!=="machine")){
+     const {target:_,...native}=args;
+     return tool.execute(id,native,signal,onUpdate);
+    }
+    if(machineBusy||busy||(closed&&terminal!=="applied"))throw Error("Дождись завершения текущего действия.");
+    if(typeof args.command!=="string"||!args.command.trim())throw Error("Передай command — точный скрипт Bash.");
+    machineBusy=true;
+    const command=args.command,timeout=args.timeout;
+    try{
+     assertScopeOwnerRequest(ctx);
+     signal?.throwIfAborted();
+     if(await realpath(ctx.root)!==ctx.root)throw Error("Рабочая папка изменилась.");
+     const revision=await selectedScopeRevision(ctx.root);
+     const approved=await approveOperation("Команда Linux","Выполнить скрипт на "+ctx.machineId+" в "+ctx.root+"?\n"+command,
+      "Разрешить команду","Точный скрипт; ревизия: "+revision+(timeout===undefined?"":"\nТаймаут: "+timeout+" с."),signal);
+     if(!approved)return response({status:"not_approved",hint:"Команда не выполнена: владелец не подтвердил точный скрипт."});
+     if(await selectedScopeRevision(ctx.root)!==revision)throw Error("Рабочая папка или ревизия изменилась после согласования.");
+     assertScopeOwnerRequest(ctx);signal?.throwIfAborted();
+     if(await realpath(ctx.root)!==ctx.root)throw Error("Рабочая папка изменилась до исполнения.");
+     return await machine.execute(id,{command,...(timeout===undefined?{}:{timeout})},signal,onUpdate);
+    }finally{machineBusy=false;}
+   }};
+ });
+ return {tools:readOnlyContinuation?stage.tools().filter(t=>["read","grep","bash"].includes(t.name)):[...machineTools,control],cwd:stage.cwd,dispose,stage,readOnlyContinuation,authorizeExternalOperation,isClosed:()=>closed,
   finishTurn:async(cancelled:boolean)=>{if(!closed&&(cancelled||!waitingId))await dispose();},
  };
 }

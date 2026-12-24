@@ -59,7 +59,7 @@ export type QuestionItem = {
   options: QuestionOption[];
   multiSelect?: boolean;
 };
-export type QuestionPayload = { questions: QuestionItem[]; note?: string; info?: string; presentation?: "composer"; externalApproval?: "hermes" };
+export type QuestionPayload = { questions: QuestionItem[]; note?: string; info?: string; presentation?: "composer"; externalApproval?: "hermes"; ownerOperation?: true };
 export type AnswerEntry = { questionIndex: number; selected: string[]; custom?: string };
 export type AnswerPayload = { answers: AnswerEntry[]; note?: string };
 

@@ -33,6 +33,13 @@ const grepSchema=Type.Object({
  context:Type.Optional(Type.Integer({minimum:0,maximum:GREP_CONTEXT_MAX,default:GREP_CONTEXT,description:`Строки до и после совпадения: по умолчанию ${GREP_CONTEXT}, максимум ${GREP_CONTEXT_MAX}.`})),
  limit:Type.Optional(Type.Integer({minimum:1,maximum:GREP_MAX,default:GREP_DEFAULT,description:`Число совпадений, по умолчанию ${GREP_DEFAULT}, максимум ${GREP_MAX}. Уточни шаблон вместо большого вывода.`})),
 });
+export function machineShellOptions(){
+ return {shellPath:"/bin/bash",exposeSessionEnvironment:false,spawnHook:(ctx:{command:string;cwd:string;env:NodeJS.ProcessEnv})=>{
+  const env:NodeJS.ProcessEnv={};
+  for(const [key,value] of Object.entries(ctx.env))if(/^(?:HOME|USER|LOGNAME|PATH|SHELL|TERM|LANG|LC_[A-Z_]+|XDG_(?:CONFIG|DATA|STATE|CACHE|RUNTIME)_HOME|XDG_RUNTIME_DIR|SSH_AUTH_SOCK|DISPLAY|WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS|TMPDIR)$/.test(key))env[key]=value;
+  return {...ctx,env};
+ }};
+}
 const exec=promisify(execFile);
 const gitEnv={PATH:"/usr/bin:/bin",LC_ALL:"C",GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:"/dev/null",GIT_TERMINAL_PROMPT:"0"};
 const git=async(root:string,args:string[],signal?:AbortSignal)=>(await exec("/usr/bin/git",["-c","core.hooksPath=/dev/null",...args],
@@ -164,8 +171,26 @@ const localPath=(stage:string,p:string)=>{
 
 export class ScopedGitStage {
  private active=0;private toolBusy=false;private sealed=false;private applied=false;
- private constructor(readonly context:ScopeContext,readonly dir:string,readonly baseline:TreeSnapshot,private readonly approval:()=>ApprovedScope,private readonly confirmation:()=>boolean,readonly writeBlockReason:string|null=null,private readonly readOnly=false){}
- get cwd(){return join(this.dir,"stage");}
+ private constructor(readonly context:ScopeContext,readonly dir:string,readonly baseline:TreeSnapshot,private readonly approval:()=>ApprovedScope,private readonly confirmation:()=>boolean,readonly writeBlockReason:string|null=null,private readonly readOnly=false,readonly directMode=false,readonly machineOnly=false){}
+ private get realWorkspace(){return this.directMode||this.machineOnly;}
+ get cwd(){return this.realWorkspace?this.context.root:join(this.dir,"stage");}
+ /** Explicit owner opt-out: use the same SDK tools against actual files.
+  * No copy, size limit, apply or Qwen review is involved. Rechecking the
+  * setting at each mutating call fences subsequent operations after revocation. */
+ static async direct(context:ScopeContext,confirmation:()=>boolean){
+  if(confirmation()||context.machineId!=="server-110"||process.platform!=="linux")throw Error("Нет разрешения владельца на прямое выполнение.");
+  if(await selectedScopeRevision(context.root)!==context.baseRevision)throw Error("Рабочая папка изменилась.");
+  return new ScopedGitStage(context,context.root,new Map(),()=>{throw Error("Подтверждения отключены.");},confirmation,null,false,true);
+ }
+ /** A large, special or unavailable snapshot must not disable actual
+  * machine operations. Read real files and ask for an exact machine script.
+  * Never pretend that we can validate a whole-project patch without a copy. */
+ static async machineFallback(context:ScopeContext,confirmation:()=>boolean){
+  if(context.machineId!=="server-110"||process.platform!=="linux"||
+    await selectedScopeRevision(context.root)!==context.baseRevision)throw Error("Рабочая папка изменилась.");
+  return new ScopedGitStage(context,context.root,new Map(),()=>{throw Error("Для этой папки согласуй точную команду Bash.");},confirmation,
+   "Полный снимок этой папки недоступен. Читай файлы напрямую; для изменений вызови bash с target=machine, сервер запросит разрешение на точный скрипт.",false,false,true);
+ }
  private get baselineDir(){return join(this.dir,"base");}
  static async prepare(context:ScopeContext,approval:()=>ApprovedScope,confirmation:()=>boolean=()=>true,readOnly=false){
   if(process.platform!=="linux"||context.machineId!=="server-110")throw Error("Локальная изоляция доступна только на Linux .110.");
@@ -220,8 +245,9 @@ export class ScopedGitStage {
   return new ScopedGitStage(context,dir,baseline,approval,confirmation);
  }
  private assertStageMutable(){
+  if(this.realWorkspace&&this.confirmation())throw Error(this.machineOnly?this.writeBlockReason!:"Владелец включил подтверждения. Новые изменения не выполнялись; начни следующий ход с согласованием.");
   if(this.readOnly||this.sealed||this.applied)throw Error("Копия только для чтения, проверяется или уже применена.");
-  if(this.writeBlockReason)throw Error(this.writeBlockReason);
+  if(this.writeBlockReason&&!(this.machineOnly&&!this.confirmation()))throw Error(this.writeBlockReason);
  }
  private assertGrant(){
   const grant=this.approval();
@@ -289,7 +315,7 @@ export class ScopedGitStage {
   }};
  }
  tools(){
-  const R=async(p:string)=>safeFile(this.cwd,localPath(this.cwd,p));
+  const R=async(p:string)=>this.realWorkspace?resolve(this.cwd,p):safeFile(this.cwd,localPath(this.cwd,p));
   const W=async(p:string)=>safeFile(this.cwd,localPath(this.cwd,p),true);
   const read:ReadOperations={access:async p=>{await fs.promises.access(await R(p),fs.constants.R_OK);},readFile:async p=>readFile(await R(p))};
   const write:WriteOperations={mkdir:async p=>{if(p===this.cwd||p==="/workspace")return;await this.writeOp(async()=>{await mkdir(await W(p),{recursive:true});});},
@@ -310,11 +336,13 @@ export class ScopedGitStage {
    }
    return false;
   };
-  const options={bash:{operations:this.bashOperations(),exposeSessionEnvironment:false},read:{operations:read},write:{operations:write},edit:{operations:edit},grep:{operations:grep}};
+  const options=this.realWorkspace?{bash:machineShellOptions()}:
+   {bash:{operations:this.bashOperations(),exposeSessionEnvironment:false},read:{operations:read},write:{operations:write},edit:{operations:edit},grep:{operations:grep}};
   return [...new Map([...createCodingTools(this.cwd,options),...createReadOnlyTools(this.cwd,options)].map(tool=>[tool.name,tool])).values()]
    .filter(tool=>["read","write","edit","grep","bash"].includes(tool.name)).map(tool=>({...tool,
-    description:tool.name==="read"?`Читать конкретный диапазон файла в /workspace. Если знаешь файл и строки, сразу передай offset и limit; grep не нужен. Если место неизвестно, найди его через grep. По умолчанию ${READ_DEFAULT} строк, максимум ${READ_MAX}. Повтор уже полученного диапазона не загружает текст. Для усечённого результата используй taskflow_tool_result, не перечитывай файл.`:tool.name==="grep"?`Найти точное место в /workspace: путь, номер строки и контекст. По умолчанию ${GREP_DEFAULT} совпадений и ${GREP_CONTEXT} строки вокруг; максимум ${GREP_MAX} совпадений и ${GREP_CONTEXT_MAX} строк контекста. Если вывод уже отвечает на вопрос, read не вызывай; иначе передай в read конкретный диапазон.`:tool.description,
-    parameters:tool.name==="read"?readSchema:tool.name==="grep"?grepSchema:tool.parameters,
+    description:tool.name==="read"?`Читать конкретный диапазон файла в ${this.realWorkspace?"реальной рабочей папке (абсолютные пути доступны) ":"/workspace"}. Если знаешь файл и строки, сразу передай offset и limit; grep не нужен. Если место неизвестно, найди его через grep. По умолчанию ${READ_DEFAULT} строк, максимум ${READ_MAX}. Повтор уже полученного диапазона не загружает текст. Для усечённого результата используй taskflow_tool_result, не перечитывай файл.`:tool.name==="grep"?`Найти точное место в ${this.realWorkspace?"реальной файловой системе":"/workspace"}: путь, номер строки и контекст. По умолчанию ${GREP_DEFAULT} совпадений и ${GREP_CONTEXT} строки вокруг; максимум ${GREP_MAX} совпадений и ${GREP_CONTEXT_MAX} строк контекста. Если вывод уже отвечает на вопрос, read не вызывай; иначе передай в read конкретный диапазон.`:tool.description,
+    parameters:tool.name==="read"?(this.realWorkspace?Type.Object({...readSchema.properties,path:Type.String({description:"Реальный путь, абсолютный либо относительно выбранной папки."})}):readSchema):
+     tool.name==="grep"?(this.realWorkspace?Type.Object({...grepSchema.properties,path:Type.Optional(Type.String({description:"Реальная папка или файл; по умолчанию выбранная папка."}))}):grepSchema):tool.parameters,
     execute:async(id:string,args:any,signal?:AbortSignal,onUpdate?:any)=>{
      if(this.toolBusy||this.sealed||this.applied)throw Error("Дождись завершения текущего инструмента копии.");
      this.toolBusy=true;
@@ -350,12 +378,15 @@ export class ScopedGitStage {
        if(!Number.isSafeInteger(limit)||limit<1||limit>GREP_MAX||!Number.isSafeInteger(context)||context<0||context>GREP_CONTEXT_MAX)
         throw Error(`grep: limit 1–${GREP_MAX}, context 0–${GREP_CONTEXT_MAX}. Пример: {"pattern":"имя_функции","path":".","limit":8,"context":3}.`);
        const raw=args?.path;
-       const root=raw===undefined||raw==="."||raw===this.cwd||raw==="/workspace";
+       const root=raw===undefined||raw==="."||raw===this.cwd||(!this.realWorkspace&&raw==="/workspace");
        const search=root?this.cwd:await R(raw);
        return await tool.execute(id,{...args,path:search,limit,context},signal,onUpdate);
       }
       // Shell may modify files too. Any potentially mutating call invalidates previous page receipts.
-      if(["write","edit","bash"].includes(tool.name)){pages.clear();covered.clear();}
+      if(["write","edit","bash"].includes(tool.name)){
+       if(this.realWorkspace)this.assertStageMutable();
+       pages.clear();covered.clear();
+      }
       return await tool.execute(id,args,signal,onUpdate);
      }finally{this.toolBusy=false;}
     },
@@ -441,5 +472,5 @@ export class ScopedGitStage {
    return result;
   }finally{this.sealed=false;}
  }
- async dispose(){if(this.active||this.toolBusy)throw Error("Копия ещё используется.");await rm(this.dir,{recursive:true,force:true});}
+ async dispose(){if(this.active||this.toolBusy)throw Error("Копия ещё используется.");if(!this.realWorkspace)await rm(this.dir,{recursive:true,force:true});}
 }

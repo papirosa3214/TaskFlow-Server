@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import db from "../db.js";
+import {reconcileProjectWorkspaces} from "../runtime/workspaceDispatcher.js";
 import { getSetting } from "./serverSettings.js";
 import { incidentRaisedRecently } from "./incidents.js";
 import { raiseAlert, resolveAlert } from "./systemAlerts.js";
@@ -242,7 +243,16 @@ function raise(problems: string[]) {
 export function startWorktreeMergeWatcher(): void {
   if (process.env.WORKTREE_MERGE_WATCHER_DISABLED === "1") return;
   if (pollHandle) return;
+  let legacyCheckedAt=0,workspaceChecking=false;
   const tick = () => {
+    // Same watcher; the old card queue keeps its original half-hour rate.
+    // Idle ordinary-thread leases are reconciled cheaply; no lease, no host call.
+    if(!workspaceChecking){
+      workspaceChecking=true;
+      void reconcileProjectWorkspaces().catch(e=>console.warn("[workspace] reconcile",String(e))).finally(()=>{workspaceChecking=false;});
+    }
+    if(Date.now()-legacyCheckedAt<INTERVAL_MS)return;
+    legacyCheckedAt=Date.now();
     try {
       const result = checkWorktreeMerge();
       if (!result.ok) raise(result.problems);
@@ -252,6 +262,6 @@ export function startWorktreeMergeWatcher(): void {
     }
   };
   tick();
-  pollHandle = setInterval(tick, INTERVAL_MS);
+  pollHandle = setInterval(tick, 60_000);
   pollHandle.unref?.();
 }

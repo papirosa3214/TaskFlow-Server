@@ -1,6 +1,7 @@
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
-import { resolveCwd } from "../pathSafety.js";
+import { resolveCwd,resolveWithin } from "../pathSafety.js";
 import { естьПесочница, командаЗапуска, подготовитьПрофиль } from "../sandbox.js";
 import {
   BadArgsError,
@@ -47,7 +48,23 @@ function killGroup(pid: number | undefined, signal: NodeJS.Signals): void {
 
 export const bash: Operation = async (args, context) => {
   const command = requireString(args, "command");
-  const cwd = resolveCwd(context.roots, optionalString(args, "cwd"));
+  const ownerExecution=args.ownerExecution===true;
+  // This flag is emitted only by the authenticated server after its owner
+  // gate. The generic HTTP operation endpoint and legacy tools cannot set it.
+  let roots=context.roots;
+  if(ownerExecution&&args.workspaceLease){
+    const l=args.workspaceLease as {id?:unknown;repo?:unknown;branch?:unknown;mode?:unknown};
+    if(typeof l.id!=="string"||!/^[A-Za-z0-9._-]{1,64}$/.test(l.id)||typeof l.repo!=="string"||
+       l.branch!=="taskflow/"+l.id||(l.mode!=="primary"&&l.mode!=="worktree"))throw new BadArgsError("Некорректное назначение рабочей папки.");
+    const repo=resolveWithin(context.roots,l.repo,{label:"workspace.repo"});
+    const dir=l.mode==="primary"?repo:resolveWithin([context.worktreesBase],path.join(context.worktreesBase,l.id),{label:"workspace.path"});
+    const git=(cwd:string,...argv:string[])=>execFileSync("git",["-C",cwd,...argv],{encoding:"utf8",timeout:10000}).trim();
+    if(git(dir,"branch","--show-current")!==l.branch||
+       fs.realpathSync(git(dir,"rev-parse","--path-format=absolute","--git-common-dir"))!==fs.realpathSync(git(repo,"rev-parse","--path-format=absolute","--git-common-dir")))
+     throw new BadArgsError("Назначенная рабочая папка или ветка изменилась.");
+    roots=[dir];
+  }
+  const cwd = resolveCwd(roots, optionalString(args, "cwd"));
   // Потолок жёсткий: роль не может выпросить себе лимит больше лимита хоста.
   const timeoutMs = Math.min(
     optionalNumber(args, "timeoutMs", context.limits.bashTimeoutMs, { min: 1 }),
@@ -67,7 +84,7 @@ export const bash: Operation = async (args, context) => {
     // На macOS песочница обязательна: если sandbox-exec пропал, роль не
     // должна получить `bash` без ограничений — лучше явный отказ. На других
     // платформах её нет по устройству, и там команда идёт как раньше.
-    const нужнаПесочница = process.platform === "darwin";
+    const нужнаПесочница = process.platform === "darwin" && !ownerExecution;
     if (нужнаПесочница && !естьПесочница()) {
       reject(new BadArgsError(`нет /usr/bin/sandbox-exec — команда не выполнена, песочница обязательна`));
       return;
@@ -85,7 +102,9 @@ export const bash: Operation = async (args, context) => {
         cwd,
         detached: true,
         stdio: ["ignore", "pipe", "pipe"],
-        env: { ...process.env, TASKFLOW_HOST: "1" },
+        env: ownerExecution
+          ? {...Object.fromEntries(Object.entries(process.env).filter(([key])=>/^(?:HOME|USER|LOGNAME|PATH|SHELL|TERM|LANG|LC_[A-Z_]+|XDG_(?:CONFIG|DATA|STATE|CACHE|RUNTIME)_HOME|XDG_RUNTIME_DIR|SSH_AUTH_SOCK|DISPLAY|WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS|TMPDIR)$/.test(key))),TASKFLOW_HOST:"1"}
+          : { ...process.env, TASKFLOW_HOST: "1" },
       });
     } catch (error) {
       reject(new BadArgsError(`не запустилась оболочка ${shell}: ${error instanceof Error ? error.message : String(error)}`));

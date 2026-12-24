@@ -177,6 +177,12 @@ export function registerHostRoutes(app: FastifyInstance): void {
     if (!машина || машина.revoked_at) {
       return reply.code(404).send({ error: "машины нет" });
     }
+    // Machine execution and managed workspace leases are server-internal.
+    // Generic owner/role HTTP operations cannot impersonate an approved tool.
+    const hostArgs=req.body?.args as Record<string,unknown>|undefined;
+    if((req.body?.op==="bash"&&(hostArgs?.ownerExecution!==undefined||hostArgs?.workspaceLease!==undefined))||
+      (req.body?.op==="git_worktree"&&["acquire","release"].includes(String(hostArgs?.action))))
+      return reply.code(403).send({error:"Эта операция доступна только через диспетчер и согласование владельца."});
     if (!isHostOperation(req.body?.op)) {
       return reply.code(400).send({ error: `операция «${req.body?.op}» хосту не положена` });
     }

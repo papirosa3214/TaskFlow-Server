@@ -36,13 +36,13 @@ async function startHost(
 
 describe("тип реального сетевого интерфейса", () => {
   it("различает локальную сеть, Tailscale, VPN и прямое подключение без догадки по CGNAT", () => {
-    expect(classifyConnection("192.0.2.128", "en0")).toBe("local");
-    expect(classifyConnection("192.0.2.41", "eth0")).toBe("local");
-    expect(classifyConnection("192.0.2.113", "utun1", ["192.0.2.113"])).toBe("tailscale");
-    expect(classifyConnection("192.0.2.113", "utun1")).toBe("vpn");
+    expect(classifyConnection("192.168.77.42", "en0")).toBe("local");
+    expect(classifyConnection("172.24.77.42", "eth0")).toBe("local");
+    expect(classifyConnection("100.100.77.42", "utun1", ["100.100.77.42"])).toBe("tailscale");
+    expect(classifyConnection("100.100.77.42", "utun1")).toBe("vpn");
     expect(classifyConnection("10.8.0.2", "tun0")).toBe("vpn");
     expect(classifyConnection("203.0.113.12", "eth0")).toBe("direct");
-    expect(classifyConnection("192.0.2.113", undefined)).toBeUndefined();
+    expect(classifyConnection("100.100.77.42", undefined)).toBeUndefined();
   });
 });
 

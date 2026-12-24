@@ -27,8 +27,12 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          base="${BASE_SHA:-$(git rev-parse HEAD^ 2>/dev/null || git rev-parse HEAD)}"
-          python3 scripts/git-hooks/check-private-files.py --range "$base" HEAD
+          base="${BASE_SHA:-$(git rev-parse --verify HEAD^ 2>/dev/null || git rev-parse HEAD)}"
+          if [ "$base" = "$(git rev-parse HEAD)" ]; then
+            python3 scripts/git-hooks/check-private-files.py --tree HEAD
+          else
+            python3 scripts/git-hooks/check-private-files.py --range "$base" HEAD
+          fi
           archive=gitleaks_8.30.1_linux_x64.tar.gz
           checksums=gitleaks_8.30.1_checksums.txt
           dir="$(mktemp -d)"
@@ -38,7 +42,11 @@ jobs:
           grep " $archive$" "$checksums" | sha256sum -c -
           tar -xzf "$archive" gitleaks
           cd "$GITHUB_WORKSPACE"
-          "$dir/gitleaks" git --log-opts "$base..HEAD" --redact=100 --no-banner
+          if [ "$base" = "$(git rev-parse HEAD)" ]; then
+            "$dir/gitleaks" dir . --redact=100 --no-banner
+          else
+            "$dir/gitleaks" git --log-opts "$base..HEAD" --redact=100 --no-banner
+          fi
       - name: Backup and deployment guard tests
         run: |
           python3 -m unittest discover -s server/test -p 'test_prune_backups.py'
@@ -59,42 +67,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          base="${BASE_SHA:-$(git rev-parse HEAD^ 2>/dev/null || git rev-parse HEAD)}"
-          git worktree add --detach "$RUNNER_TEMP/base" "$base"
-          npm ci --prefix "$RUNNER_TEMP/base/server"
-          npm ci --prefix "$RUNNER_TEMP/base/host"
-          npm ci --prefix "$RUNNER_TEMP/base"
-          export TF_CI_BASE="$RUNNER_TEMP/base" TF_CI_HEAD="$GITHUB_WORKSPACE"
-          python3 - <<'PY'
-          import os, pathlib, subprocess
-          base=pathlib.Path(os.environ["TF_CI_BASE"])
-          head=pathlib.Path(os.environ["TF_CI_HEAD"])
-          manifest=head/".github/ci/pr-critical-tests.txt"
-          names=set(manifest.read_text().splitlines())
-          diff=subprocess.check_output(["git","diff","--name-only","--diff-filter=ACMR","-z",subprocess.check_output(["git","-C",str(base),"rev-parse","HEAD"],text=True).strip(),"HEAD"]).decode().split("\0")
-          names.update(n.removeprefix("server/") for n in diff if n.startswith("server/test/") and n.endswith(".test.ts"))
-          for label, root in (("base",base),("head",head)):
-              files=sorted(n for n in names if (root/"server"/n).is_file())
-              if not files: raise RuntimeError("empty critical regression suite")
-              report=pathlib.Path(os.environ["RUNNER_TEMP"])/f"{label}.json"
-              command=["npx","vitest","run",*files,"--maxWorkers=2","--reporter=json","--outputFile",str(report)]
-              code=subprocess.run(command,cwd=root/"server").returncode
-              if code not in (0,1) or not report.is_file(): raise RuntimeError(f"Vitest infrastructure failure: {label}: {code}")
-              import json
-              data=json.loads(report.read_text())
-              if code and data.get("success") is not False: raise RuntimeError(f"unexpected failed command: {label}")
-          PY
-          node .github/ci/pr-regression-gate.mjs "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json" "$RUNNER_TEMP/base/server" "$GITHUB_WORKSPACE/server"
+          base="${BASE_SHA:-$(git rev-parse --verify HEAD^ 2>/dev/null || git rev-parse HEAD)}"
+          if [ "$base" = "$(git rev-parse HEAD)" ]; then
+            base_root="$GITHUB_WORKSPACE"
+          else
+            base_root="$RUNNER_TEMP/base"
+            git worktree add --detach "$base_root" "$base"
+            npm ci --prefix "$base_root/server"
+            npm ci --prefix "$base_root"
+          fi
+          python3 .github/ci/run-regressions.py "$base_root" "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          node .github/ci/pr-regression-gate.mjs "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json" "$base_root/server" "$GITHUB_WORKSPACE/server"
       - name: Host regression tests
         working-directory: host
         run: npm test -- --maxWorkers=2
-      - name: Reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: regression-reports
-          path: |
-            ${{ runner.temp }}/base.json
-            ${{ runner.temp }}/head.json
-          retention-days: 7
-          if-no-files-found: warn

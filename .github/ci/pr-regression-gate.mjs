@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 // Compare exact failures against the actual PR base, not an old file allowlist.
 // A broken invocation/report is not equivalent to a passing run.
 function readReport(file, root) {
@@ -8,7 +9,7 @@ function readReport(file, root) {
       !Number.isInteger(report.numTotalTests) || !Number.isInteger(report.numFailedTests) ||
       !Number.isInteger(report.numFailedTestSuites)) throw new Error('Incomplete Vitest report: ' + file);
   const failures = new Set();
-  const firstLine = value => String(value ?? '').split('\n').map(s => s.trim()).find(Boolean)?.replaceAll(root, '<root>') ?? '';
+  const firstLine = value => createHash("sha256").update(String(value ?? "").split("\n").map(s => s.trim()).find(Boolean)?.replaceAll(root, "<root>") ?? "").digest("hex").slice(0,16);
   for (const suite of report.testResults) {
     const name = path.relative(root, suite.name);
     const failed = (suite.assertionResults ?? []).filter(a => a.status === 'failed');

@@ -8,7 +8,7 @@ import {createHash} from "node:crypto";
 import {spawn,execFile} from "node:child_process";
 import {promisify} from "node:util";
 import {join,resolve,relative,isAbsolute,sep,basename,dirname} from "node:path";
-import {tmpdir} from "node:os";
+import {homedir,tmpdir} from "node:os";
 import {createCodingTools,createReadOnlyTools,type BashOperations,type ReadOperations,type WriteOperations,type EditOperations,type GrepOperations} from "@earendil-works/pi-coding-agent";
 import {roleBashKillError} from "./roleBashGuard.js";
 import {ScopeVerifier,validScopePath,scopeSnapshotHash,scopeEntryHash,SCOPE_MAX_FILES,SCOPE_TOTAL_BYTES,SCOPE_TEXT_BYTES,type ScopeContext,type TreeSnapshot,type SnapshotEntry,type ApprovedScope,protectedScopePath,verifyWithoutConfirmation,verifySelectiveWithoutGrant} from "./changeScopePolicy.js";
@@ -43,8 +43,22 @@ const privateGitApply=async(root:string,args:string[])=>(await exec("/bin/sh",["
  {cwd:root,env:gitEnv,encoding:"utf8",timeout:10000,maxBuffer:16*1024*1024})).stdout;
 
 async function gitRoot(root:string):Promise<string|null>{
- try{return (await git(root,["rev-parse","--show-toplevel"])).trim();}
- catch{return null;}
+ try{
+  const top=(await git(root,["rev-parse","--show-toplevel"])).trim();
+  // The roles repository tracks role instructions, NOT the runtime thread files.
+  // Git finds its ancestor even for ignored session files, which formerly made
+  // a new chat's ordinary documents require a code-change grant and made Bash
+  // mount its own working directory read-only. Exempt only the exact managed
+  // session-files layout and only that role-config ancestor. A real nested
+  // repository (including one in session files) keeps normal Git protection.
+  const roles=resolve(process.env.TASKFLOW_ROLES_DIR||join(homedir(),"taskflow","roles"));
+  const parts=relative(roles,root).split(sep);
+  if(parts.length===7 && /^[a-z][a-z0-9_-]{1,31}$/.test(parts[0]) &&
+     parts[1]==="workspace" && parts[2]==="threads" && parts[3].startsWith("thread-") &&
+     parts[4]==="sessions" && parts[5]!=="" && parts[6]==="files" &&
+     (top===roles||top===join(roles,parts[0])))return null;
+  return top;
+ }catch{return null;}
 }
 export async function selectedScopeRevision(root:string){
  const actual=await realpath(root),st=await lstat(actual);

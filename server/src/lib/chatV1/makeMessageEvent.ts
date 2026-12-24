@@ -123,6 +123,7 @@ function deltaPayload(
   textTail: unknown,
 ): {
   block_id: string;
+  block_type: "text" | "thinking";
   revision: number;
   append_text: string;
   text_blocks?: ChatBlock[];
@@ -142,6 +143,7 @@ function deltaPayload(
   const markup = requireTextBlocks(textBlocks);
   return {
     block_id: block.block_id,
+    block_type: block.type,
     revision: block.revision,
     append_text: appendText,
     ...(markup === undefined ? {} : { text_blocks: copy(markup) }),

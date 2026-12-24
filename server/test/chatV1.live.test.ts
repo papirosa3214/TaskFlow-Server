@@ -95,7 +95,7 @@ describe("провод v1", () => {
     expect(start.payload.block).toMatchObject({ block_id: "text-1", type: "text", status: "streaming" });
     expect(start.payload.block).not.toHaveProperty("render_blocks");
     expect(delta.payload).toMatchObject({ block_id: "text-1", append_text: "Привет, " });
-    expect(Object.keys(delta.payload).sort()).toEqual(["append_text", "block_id", "revision", "text_blocks", "text_tail"]);
+    expect(Object.keys(delta.payload).sort()).toEqual(["append_text", "block_id", "block_type", "revision", "text_blocks", "text_tail"]);
     expect(delta.payload.text_tail).toBe("");
     expectNoRenderBlocks(all, "поток дельт");
   });

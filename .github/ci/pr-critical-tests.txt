@@ -39,3 +39,8 @@ test/tokenCompaction.test.ts
 test/toolResultArtifact.test.ts
 
 test/workspaceDispatcher.test.ts
+test/chatV1.makeMessageEvent.test.ts
+test/chatV1.liveThinking.test.ts
+test/chatV1.live.test.ts
+test/chatV1.thinkingBlock.test.ts
+test/chatV1.textMessageStream.test.ts

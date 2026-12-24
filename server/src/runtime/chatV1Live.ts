@@ -645,6 +645,9 @@ export class ChatV1LivePublisher {
     return `${kind}-${this.blockSeq}`;
   }
 
+  /** Authoritative typed snapshot for a late subscriber, from the same stream. */
+  snapshot() { return this.stream.snapshot(); }
+
   /** Рассылка событий по порядку отдачи: по одному кадру на событие. */
   private emit(events: MessageEventV1[]): void {
     for (const event of events) {

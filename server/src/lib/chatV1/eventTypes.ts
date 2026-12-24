@@ -44,6 +44,8 @@ export interface BlockStartPayloadV1 {
 /** Нагрузка block.delta: кусок текста блока и, на пороге, его разметка. */
 export interface BlockDeltaPayloadV1 {
   block_id: string;
+  /** Explicit type, also when the consumer missed block.start. */
+  block_type: "text" | "thinking";
   /** Ревизия блока, к которому относится кусок. */
   revision: number;
   /** Добавленный текст; пустая строка допустима. */

@@ -202,6 +202,12 @@ export function liveTurnsOfChat(chatId: string): LiveTurnSnapshot[] {
     .map((t) => { t.syncSent(); return t.snapshot(); });
 }
 
+/** Active v1 snapshots, never legacy text concatenation or another chat's turn. */
+export function liveV1MessagesOfChat(chatId: string) {
+  return [...liveTurns.values()].filter(turn => turn.chatId === chatId)
+    .flatMap(turn => { const snapshot = turn.v1Snapshot(); return snapshot?.status === "streaming" ? [snapshot] : []; });
+}
+
 /** Return at most one action for the authenticated chat and preassigned reply ID. */
 export function liveStepOfChat(chatId: string, messageId: string, stepId: string): LiveItem | undefined {
   for (const turn of liveTurns.values()) {
@@ -1093,6 +1099,8 @@ export class LiveTurn {
     this.schedule(true);
     return true;
   }
+
+  v1Snapshot() { return this.v1?.snapshot(); }
 
   snapshot(): LiveTurnSnapshot {
     const items: LiveItem[] = [];

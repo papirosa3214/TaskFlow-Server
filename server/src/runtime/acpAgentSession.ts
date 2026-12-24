@@ -52,6 +52,7 @@ export class AcpUpdateTranslator {
   text = "";
   private thinking = false;
   private openTools = new Set<string>();
+  get hasOpenTools(): boolean { return this.openTools.size > 0; }
 
   private readonly publicLabels = new Map<string, ReturnType<typeof piActionLabel>>();
 
@@ -325,6 +326,7 @@ export async function createAcpAgentSession(input: AcpSessionInput): Promise<Cli
   let errTail = "";
   let agentName = "";
   let cumulativeUsage: AcpTokenCounts | undefined;
+  let settledSuccessfully = false;
 
   const emit = (event: any) => {
     for (const l of listeners) {
@@ -359,7 +361,7 @@ export async function createAcpAgentSession(input: AcpSessionInput): Promise<Cli
         if (params.sessionId === sessionId) translator?.update(params.update);
       })
       .onRequest(methods.client.session.requestPermission, async ({ params }) => {
-        if (aborted) return { outcome: { outcome: "cancelled" } };
+        if (aborted || !running || params.sessionId !== sessionId) return { outcome: { outcome: "cancelled" } };
         const optionId = pickAllowOption(params.options);
         return optionId ? { outcome: { outcome: "selected", optionId } } : { outcome: { outcome: "cancelled" } };
       });
@@ -471,6 +473,7 @@ export async function createAcpAgentSession(input: AcpSessionInput): Promise<Cli
     if (running) throw new Error("внешний агент уже выполняет ход");
     running = true;
     aborted = false;
+    settledSuccessfully = false;
     messages.push({ role: "user", content: [{ type: "text", text }] });
     emit({ type: "message_start", message: { role: "user", content: [{ type: "text", text }] } });
     const turn = new AcpUpdateTranslator(emit,input.publicPiActions);
@@ -495,6 +498,7 @@ export async function createAcpAgentSession(input: AcpSessionInput): Promise<Cli
       // ACP кладёт причину в data.details — без неё «Internal error» пустой.
       if (details && !failure.includes(String(details))) failure = `${failure} [${details}]`;
     } finally {
+      settledSuccessfully = !failure && stopReason === "end_turn" && !aborted && !turn.hasOpenTools;
       turn.finish();
       translator = null;
       running = false;
@@ -536,7 +540,7 @@ export async function createAcpAgentSession(input: AcpSessionInput): Promise<Cli
     if (failure && !wasAborted) throw new Error(acpFailureMessage(failure, activeModel).slice(0, 600));
   }
 
-  return cliSessionScaffold({
+  const session = cliSessionScaffold({
     systemPrompt: input.systemPrompt,
     messages,
     listeners,
@@ -566,4 +570,8 @@ export async function createAcpAgentSession(input: AcpSessionInput): Promise<Cli
       listeners.clear();
     },
   });
+  session.isReusable = () => settledSuccessfully && !disposed && !running && !aborted
+    && steerQueue.length === 0 && Boolean(sessionId && conn && proc && proc.exitCode === null
+      && proc.signalCode === null && !proc.killed && !proc.stdin.destroyed && !proc.stdout.destroyed);
+  return session;
 }

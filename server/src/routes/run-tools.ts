@@ -3,7 +3,7 @@
 // этот запуск выдан; чужой или закрытый запуск отвечает 404.
 import type { FastifyInstance } from "fastify";
 import { authOrApiToken } from "../auth.js";
-import { callRunTool, mcpToolOf, runToolsFor } from "../runtime/runToolRegistry.js";
+import { callRegisteredRunTool, mcpToolOf, runToolsFor } from "../runtime/runToolRegistry.js";
 
 export function registerRunToolsRoutes(app: FastifyInstance): void {
   app.get<{ Params: { runId: string } }>("/api/runs/:runId/tools", { preHandler: authOrApiToken }, async (req, reply) => {
@@ -16,10 +16,9 @@ export function registerRunToolsRoutes(app: FastifyInstance): void {
     "/api/runs/:runId/tools/:name",
     { preHandler: authOrApiToken },
     async (req, reply) => {
-      const tools = runToolsFor(req.params.runId, (req as any).userId);
-      if (!tools) return reply.code(404).send({ error: "запуск не найден" });
       const args = req.body?.arguments && typeof req.body.arguments === "object" ? req.body.arguments : {};
-      return callRunTool(tools, req.params.runId, req.params.name, args);
+      const result = await callRegisteredRunTool(req.params.runId, (req as any).userId, req.params.name, args);
+      return result ?? reply.code(404).send({ error: "запуск не найден" });
     },
   );
 }

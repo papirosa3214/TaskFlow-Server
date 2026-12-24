@@ -113,6 +113,8 @@ import {
 import { homedir } from "node:os";
 import type { CliAgentSession } from "./cliAgentSession.js";
 import { createExternalAgentSession } from "./externalAgentSession.js";
+import { openCodeWarmChats } from "./openCodeWarmChat.js";
+import { mcpToolOf } from "./runToolRegistry.js";
 import { presentHermesApproval } from "./hermesApprovalQuestions.js";
 import { hermesPilotEnabled, hermesPilotKey, nativeHermesTurn } from "./hermesNativeChat.js";
 import { resolveHermesModelSelection } from "./hermesModelCatalog.js";
@@ -2787,27 +2789,58 @@ async function runExternalChat(
   const token = roleRunToken(role);
   const preparation = new ChatPreparationDeadline();
   let session: CliAgentSession;
-  try {
-  session = await preparation.wait(createExternalAgentSession(runtimeKey, {
+  let warmLease: Awaited<ReturnType<typeof openCodeWarmChats.acquire>> | undefined;
+  let completed = false;
+  const systemPrompt = externalAgentBoost(roleTitle(role), operations, "chat");
+  const sessionInput = {
     cwd,
     command,
     env: token ? { TASKFLOW_TOKEN: token } : undefined,
     resumeSessionId: input.sessionId ?? null,
     model: input.model,
     thinkingLevel: input.thinkingLevel,
-    onModel: (model) => {
-      db.prepare("UPDATE roles SET last_model = ? WHERE key = ?").run(
-        model,
-        role,
-      );
+    onModel: (model: string) => {
+      db.prepare("UPDATE roles SET last_model = ? WHERE key = ?").run(model, role);
     },
-    // Только буст: правила внутренних ролей (песочница, назначение, host-инструменты) внешнему агенту не передаются.
-    systemPrompt: externalAgentBoost(roleTitle(role), operations, "chat"),
-    // Операции чата — инструментами MCP-сервера taskflow_run от имени участника.
-    runTools: token ? { runId, userId: roleUserId(role), token, tools: operations } : undefined,
-  }), resource => resource.dispose());
-  preparation.transfer();
+    systemPrompt,
+  };
+  const started = performance.now();
+  const metrics = (stage: string) => {
+    if (runtimeKey === "opencode") console.info("[external-chat-latency]", JSON.stringify({
+      timestamp: new Date().toISOString(), chat_id: input.chatId, message_id: input.messageId,
+      run_id: runId, runtime: runtimeKey, reused: warmLease?.reused ?? false,
+      stage, elapsed_ms: Math.round(performance.now()-started),
+    }));
+  };
+  try {
+    if (runtimeKey === "opencode" && token) {
+      // The ACP process is pinned to this exact conversation generation,
+      // model/effort, work mode and exposed schema. Tool execution receives
+      // new per-run closures and credentials; the bridge is closed when idle.
+      // A token freshly signed per turn is equivalent for this role; its
+      // previous 12h JWT is only retained for the short bounded process life.
+      const key = JSON.stringify([input.chatId, input.roleId, currentChatGeneration(input.chatId,input.roleId), activeSessionIdOf(input.chatId)]);
+      const signature = crypto.createHash("sha256").update(JSON.stringify([
+        command, cwd, role, input.roleId, input.model ?? null, input.thinkingLevel ?? null, mode,
+        Boolean(input.roleCallChild), systemPrompt, operations.map(mcpToolOf),
+      ])).digest("hex");
+      warmLease = await preparation.wait(openCodeWarmChats.acquire({
+        key, signature, sessionId: input.sessionId ?? null, runId,
+        userId: roleUserId(role), tools: operations,
+        create: bridgeId => createExternalAgentSession(runtimeKey, {
+          ...sessionInput, runTools: { runId, userId: roleUserId(role), token, tools: operations, bridgeId },
+        }),
+      }), lease => lease.release(false));
+      session = warmLease.session;
+    } else {
+      session = await preparation.wait(createExternalAgentSession(runtimeKey, {
+        ...sessionInput,
+        runTools: token ? { runId, userId: roleUserId(role), token, tools: operations } : undefined,
+      }), resource => resource.dispose());
+    }
+    preparation.transfer();
   } finally { preparation.dispose(); }
+  metrics("adapter_acquired");
   const run: ActiveChatRun = {
     runId,
     chatId: input.chatId,
@@ -2830,7 +2863,13 @@ async function runExternalChat(
   // Рабочая папка роли — живому ходу: относительные пути правок файлов
   // считаются от неё («Изменения кода» под ответом, 27.10.2026).
   try { input.onEvent?.({ type: "taskflow_workspace", cwd }); } catch { /* украшение */ }
+  let firstChunk = false;
   const unsubscribe = session.subscribe((event: any) => {
+    const delta = event?.assistantMessageEvent;
+    if (!firstChunk && (delta?.type === "thinking_delta" || delta?.type === "text_delta") && typeof delta.delta === "string" && delta.delta.length) {
+      firstChunk = true;
+      metrics("first_content_chunk");
+    }
     steering?.observe(event);
     { const stepLabel = chatStepLabel(event); if (stepLabel) input.onStep?.(stepLabel); }
     try {
@@ -2847,6 +2886,7 @@ async function runExternalChat(
     return active ? sessionWorkspaceKey(input.chatId, active) : input.chatId;
   })();
   try {
+    metrics("prompt_start");
     await Promise.race([
       session.prompt(
         input.prompt,
@@ -2872,13 +2912,16 @@ async function runExternalChat(
     );
     if (session.sessionId)
       persistChatRunSession(input, session.sessionId);
+    completed = true;
     return { runId, sessionId: session.sessionId, text };
   } finally {
     steering?.close();
     clearTimeout(ceilingTimer);
     unsubscribe();
     const piSessionId = session.sessionId ?? null;
-    session.dispose();
+    if (warmLease) warmLease.release(completed && !run.cancelled, input.deliveryOutcome);
+    else session.dispose();
+    metrics("turn_end");
     if (runtimeKey === "pi-acp") adoptPiSessionFile(role, piSessionKey, piSessionId, { chatId: input.chatId });
     activeChatRuns.delete(runId);
   }

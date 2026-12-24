@@ -26,12 +26,14 @@ export interface ExternalRunTools {
   /** Пропуск участника (JWT) — им мост ходит на сервер. */
   token: string;
   tools: RunTool[];
+  /** Warm OpenCode chat: bridge lifetime belongs to its leased turn registry. */
+  bridgeId?: string;
 }
 
 function bridgeEnv(run: ExternalRunTools): Record<string, string> {
   return {
     TASKFLOW_API: process.env.TASKFLOW_API || `http://127.0.0.1:${process.env.PORT || 3001}`,
-    TASKFLOW_RUN_ID: run.runId,
+    TASKFLOW_RUN_ID: run.bridgeId ?? run.runId,
     TASKFLOW_TOKEN: run.token,
   };
 }
@@ -203,7 +205,7 @@ export async function createExternalAgentSession(
       rest.thinkingLevel = undefined;
     }
   }
-  const unregister = runTools ? registerRunTools(runTools.runId, runTools.userId, runTools.tools) : () => {};
+  const unregister = runTools && !runTools.bridgeId ? registerRunTools(runTools.runId, runTools.userId, runTools.tools) : () => {};
   try {
     const env = runTools ? bridgeEnv(runTools) : null;
     const mergedEnv = { ...(rest.env ?? {}), ...(agent.env ?? {}) };

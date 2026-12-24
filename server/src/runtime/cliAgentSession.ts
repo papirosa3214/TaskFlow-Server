@@ -87,6 +87,8 @@ export interface CliAgentSession {
   steer(text: string): Promise<void>;
   abort(): Promise<void>;
   dispose(): void;
+  /** Only a fully settled, living ACP session may be borrowed again. */
+  isReusable?(): boolean;
 }
 
 /** Переводчик одной строки stream-json в события Pi. Отдельно — чтобы проверять без процесса. */

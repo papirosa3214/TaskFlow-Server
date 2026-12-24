@@ -18,14 +18,16 @@ export interface RunTool {
 interface Entry {
   userId: string;
   tools: RunTool[];
+  runId: string;
+  inFlight: number;
 }
 
 const runs = new Map<string, Entry>();
 let callCounter = 0;
 
 /** Зарегистрировать операции запуска. Возвращает снятие регистрации. */
-export function registerRunTools(runId: string, userId: string, tools: RunTool[]): () => void {
-  const entry = { userId, tools };
+export function registerRunTools(runId: string, userId: string, tools: RunTool[], actualRunId = runId): () => void {
+  const entry: Entry = { userId, tools, runId: actualRunId, inFlight: 0 };
   runs.set(runId, entry);
   return () => {
     if (runs.get(runId) === entry) runs.delete(runId);
@@ -36,6 +38,22 @@ export function registerRunTools(runId: string, userId: string, tools: RunTool[]
 export function runToolsFor(runId: string, userId: string): RunTool[] | null {
   const entry = runs.get(runId);
   return entry && entry.userId === userId ? entry.tools : null;
+}
+
+// A warm ACP bridge is only registered during its current authorized turn.
+export function runToolsInFlight(bridgeId: string): number {
+  return runs.get(bridgeId)?.inFlight ?? 0;
+}
+
+export async function callRegisteredRunTool(bridgeId: string, userId: string, name: string, args: Record<string, unknown>) {
+  const entry = runs.get(bridgeId);
+  if (!entry || entry.userId !== userId) return null;
+  entry.inFlight++;
+  try {
+    return await callRunTool(entry.tools, entry.runId, name, args);
+  } finally {
+    entry.inFlight--;
+  }
 }
 
 /** Описание операции в виде инструмента MCP. */

@@ -1,3 +1,4 @@
+test/authDevicesRecheck.test.ts
 test/changeScopeApprovalStore.test.ts
 test/changeScopePolicy.test.ts
 test/chatContextBreakdown.test.ts
@@ -20,12 +21,19 @@ test/chatWorkspace.test.ts
 test/compactionFallback.test.ts
 test/compactionPolicy.test.ts
 test/compactionTransaction.test.ts
+test/devicePairing.test.ts
 test/factory-standalone.test.ts
 test/hermesApprovalQuestions.test.ts
 test/hermesNativeChat.test.ts
+test/hostGateway.test.ts
 test/legacyTaskPolicy.test.ts
+test/mcp-manifest.test.ts
+test/providerDiagnostics.test.ts
 test/scopedAssistantServiceTools.test.ts
 test/scopedAssistantTask.test.ts
 test/scopedGitStage.test.ts
+test/secretsRoutes.test.ts
+test/serverAuditAuth.test.ts
+test/serverToolGateway.test.ts
 test/tokenCompaction.test.ts
 test/toolResultArtifact.test.ts

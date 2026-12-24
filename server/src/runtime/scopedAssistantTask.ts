@@ -19,6 +19,7 @@ import {questionById,payloadOf,createQuestionRow,cancelQuestionRowIfOpen,type Qu
 import {broadcastToUsers} from "../ws.js";
 import {roomAudience} from "../lib/chatAudience.js";
 import {waitForAnswer,deliverAnswer,liveInterruptEvent,liveResumeEvent} from "../lib/questionWait.js";
+import {currentToolIntent} from "./toolIntent.js";
 import type {Tool} from "./universalTaskflow.js";
 
 const response=(value:unknown)=>({content:[{type:"text",text:JSON.stringify(value)}]});
@@ -173,8 +174,9 @@ export async function createScopedAssistantTask(ctx:ScopeContext,judge:Extension
   if(approvalBusy||busy)throw Error("Уже ожидается решение владельца; объединяй связанные действия в одно поручение.");
   approvalBusy=true;
   try{
+   const intent=currentToolIntent();
    const payload:QuestionPayload={presentation:"composer",ownerOperation:true,questions:[{
-    header,question:questionText,options:[{label,description:"Выполнить ровно указанное действие."},{label:"Отклонить",description:"Не выполнять."}],multiSelect:false}],note};
+    header,question:(intent?intent+"\n\n":"")+questionText,options:[{label,description:"Выполнить ровно указанное действие."},{label:"Отклонить",description:"Не выполнять."}],multiSelect:false}],note};
    const question=createQuestionRow({chatId:ctx.chatId,roleId:ctx.roleId,messageId:randomUUID(),payload});
    const wait=waitForAnswer(question.id,{signal});
    const latest=questionById(question.id);

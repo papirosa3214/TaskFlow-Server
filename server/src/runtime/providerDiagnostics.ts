@@ -1,3 +1,4 @@
+import {assertModelNotRetired,noteModelRetirement} from "./modelRetirement.js";
 import { admitModelRequest, ChatModelRequestBudgetError, currentModelRequestScope, denyUncontrolledModel, isModelInferencePost, recordModelCoverageGap, recordModelRequest } from "./chatModelRequests.js";
 import {recordPromptAudit} from "./promptAudit.js";
 import {archiveProviderErrorBody, type ProviderErrorArchive} from "./providerErrorArchive.js";
@@ -146,6 +147,7 @@ export function installProviderDiagnostics(runtime: Runtime, dependencies: Optio
     if (typeof runtime[method] !== "function") continue;
     const original = runtime[method].bind(runtime);
     runtime[method] = (model: any, context: any, options: any = {}) => {
+      assertModelNotRetired(model?.provider,model?.id);
       const callId = randomUUID();
       const session = sessions.get(options.sessionId);
       const sessionContext = {...session?.context};
@@ -200,7 +202,9 @@ export function installProviderDiagnostics(runtime: Runtime, dependencies: Optio
         const fields = {request_id:id, attempt:n, endpoint:safeUrl(request?.url ?? input), method:init?.method ?? request?.method ?? "GET"};
         const event = (name: string, more: Entry = {}) => log(name, {...fields, attempt_elapsed_ms:Date.now()-t, ...more});
         lastErrorArchive = {};
-        if (modelScope && !signal?.aborted && isModelInferencePost(fields.method,fields.endpoint)) {
+        const isInference = isModelInferencePost(fields.method,fields.endpoint);
+        if (isInference) assertModelNotRetired(model?.provider,model?.id);
+        if (modelScope && !signal?.aborted && isInference) {
           inferenceObserved=true;
           admitModelRequest(modelScope,id,modelLabel,"http");
         }
@@ -228,9 +232,17 @@ export function installProviderDiagnostics(runtime: Runtime, dependencies: Optio
           category:response.ok ? undefined : classify(undefined,response.status)});
         if (!response.ok) {
           // Only consume a bounded clone. The SDK retains the original error body.
-          try { void readErrorEnvelope(response.clone(), clean).then(providerError => {
-            if (providerError) event("http_error_detail", {...responseInfo,...errorArchive,provider_error:providerError});
-          }).catch(()=>{}); } catch {}
+          try {
+            const inspect = readErrorEnvelope(response.clone(), clean).then(providerError => {
+              if (providerError) {
+                if (isInference) noteModelRetirement(model?.provider,model?.id,response.status,providerError);
+                event("http_error_detail", {...responseInfo,...errorArchive,provider_error:providerError});
+              }
+            }).catch(()=>{});
+            // A confirmed permanent verdict must be persisted before the SDK
+            // can retry or another background caller can select the same model.
+            if (isInference && response.status===410) await inspect;
+          } catch {}
         }
         if (!response.body) return response;
         const reader=response.body.getReader();
@@ -402,6 +414,7 @@ export function installProviderDiagnostics(runtime: Runtime, dependencies: Optio
             log("sdk_diagnostic",{diagnostic_type:clean(diagnostic.type),error:serializeError(diagnostic.error,clean),details});
           }
           const reason=message?.stopReason;
+          if(reason==="error" && lastStatus===410) noteModelRetirement(model?.provider,model?.id,lastStatus,message?.errorMessage);
           const content=Array.isArray(message?.content) ? message.content : [];
           const hasOutput=content.some((c:any)=>c.type==="toolCall" || (c.type==="text" && c.text?.trim()));
           log("model_result",{

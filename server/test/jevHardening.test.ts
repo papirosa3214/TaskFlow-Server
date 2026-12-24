@@ -58,3 +58,15 @@ it("does not spend a request when every skill is mandatory",async()=>{
  expect(await selectSkillsByJev({title:"work",description:null},skills,skills.map(s=>s.name))).toBeNull();
  expect(fetch).not.toHaveBeenCalled();
 });
+it("does not disable JEV on an ambiguous 404 but stops after ModelDeprecated",async()=>{
+ saveJevSettings({model:"fixture-retired-jev"});
+ const io=vi.fn().mockResolvedValueOnce(new Response("not found",{status:404}))
+  .mockResolvedValueOnce(new Response(JSON.stringify({type:"ModelDeprecated"}),{status:410}));
+ vi.stubGlobal("fetch",io);
+ expect(await evaluateJev("x",q)).toBeNull();
+ expect(await evaluateJev("x",q)).toBeNull();
+ expect(await evaluateJev("x",q)).toBeNull();
+ expect(io).toHaveBeenCalledTimes(2);
+ const row=db.prepare("SELECT status,reason FROM context_operations WHERE kind='jev' ORDER BY rowid DESC LIMIT 1").get();
+ expect(row).toMatchObject({status:"skipped",reason:"model_retired"});
+});

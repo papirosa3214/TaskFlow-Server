@@ -37,3 +37,5 @@ test/serverAuditAuth.test.ts
 test/serverToolGateway.test.ts
 test/tokenCompaction.test.ts
 test/toolResultArtifact.test.ts
+
+test/workspaceDispatcher.test.ts

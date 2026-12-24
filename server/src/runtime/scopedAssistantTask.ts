@@ -9,6 +9,9 @@ import {ScopedGitStage,machineShellOptions,selectedScopeRevision} from "./scoped
 import {createBashTool} from "@earendil-works/pi-coding-agent";
 import {randomUUID} from "node:crypto";
 import {realpath} from "node:fs/promises";
+import {posix} from "node:path";
+import {runOperation} from "../host/gateway.js";
+import {resolveWorkspaceMachine,acquireProjectWorkspace,settleProjectWorkspace,type WorkspaceLease} from "./workspaceDispatcher.js";
 import {ScopeVerifier,type ScopeContext,type FileRule,type ExtensionJudge} from "./changeScopePolicy.js";
 import {judgeChangeScope} from "./changeScopeArbiter.js";
 import {approvedScopeFor,requestScopeApproval,revokeScope,assertScopeOwnerRequest,revokeOtherScopes} from "./changeScopeApprovalStore.js";
@@ -157,6 +160,10 @@ export async function createScopedAssistantTask(ctx:ScopeContext,judge:Extension
  // answer, inferred approval or workspace grant can authorize it.
  const machine=createBashTool(ctx.root,machineShellOptions());
  let machineBusy=false,approvalBusy=false;
+ const machineLeases=new Map<string,WorkspaceLease>();
+ // Exact, read-only status commands on an attached host need neither a
+ // branch nor a permission question. Arbitrary scripts use the owner gate.
+ const readOnlyMachineCommand=(command:string)=>/^(?:pwd|whoami|hostname|uname -[a-zA-Z]+|git status(?: --short| --porcelain)?|git rev-parse(?: --short)? HEAD|git branch --show-current)$/.test(command.trim());
  // All owner-approved arbitrary operations use this one question transport.
  // Existing file-range approval remains the verified patch path, while exact
  // machine and external commands share the same owner decision and opt-out.
@@ -191,12 +198,47 @@ export async function createScopedAssistantTask(ctx:ScopeContext,judge:Extension
  const machineTools=stage.tools().map(tool=>{
   if(tool.name!=="bash"||readOnlyContinuation)return tool;
   return {...tool,description:stage.directMode?
-   "Bash на реальной Linux-ВМ с обычными правами пользователя. Подтверждения отключены владельцем. Работает сеть, cwd — выбранная реальная папка; команды выполняются сразу.":
-   tool.description+" target=workspace (по умолчанию) — проверяемая рабочая копия для точных правок. target=machine — реальная Linux-ВМ, сеть и файловая система с правами пользователя. Сервер покажет владельцу весь точный скрипт одним вопросом и выполнит только после согласия. Объединяй связанные команды в один скрипт; заранее не спрашивай вторым вопросом.",
-   parameters:Type.Object({...((tool.parameters as any).properties),target:Type.Optional(Type.Union([Type.Literal("workspace"),Type.Literal("machine")]))}),
+   "Bash на реальной Linux-ВМ с обычными правами пользователя. Подтверждения отключены владельцем. Работает сеть, cwd — выбранная реальная папка; команды выполняются сразу. Для Mac укажи machine=mac, сервер назначит каталог и ветку.":
+   tool.description+" target=workspace (по умолчанию) — проверяемая рабочая копия для точных правок. target=machine — реальная Linux-ВМ, сеть и файловая система с правами пользователя. Сервер покажет владельцу весь точный скрипт одним вопросом и выполнит только после согласия. Объединяй связанные команды в один скрипт; заранее не спрашивай вторым вопросом." + " Для подключённого Mac передай machine=mac: сервер сам назначит рабочую ветку и каталог; не создавай worktree вручную.",
+   parameters:Type.Object({...((tool.parameters as any).properties),target:Type.Optional(Type.Union([Type.Literal("workspace"),Type.Literal("machine")])),
+    machine:Type.Optional(Type.String({description:"Имя или id подключённой машины, например mac. Без него Linux-ВМ."})),
+    cwd:Type.Optional(Type.String({description:"Каноническая папка подключённой машины, если корней несколько."}))}),
    async execute(id:string,args:any,signal?:AbortSignal,onUpdate?:any){
-    if(stage.directMode||(!stage.machineOnly&&args?.target!=="machine")){
-     const {target:_,...native}=args;
+    if(args?.machine&&args.machine!=="server-110"&&args.machine!==".110"){
+     if(readOnlyContinuation||machineBusy||busy||(closed&&terminal!=="applied"))throw Error("Дождись завершения текущего действия.");
+     if(typeof args.command!=="string"||!args.command.trim())throw Error("Передай точный скрипт Bash.");
+     machineBusy=true;
+     try{
+      assertScopeOwnerRequest(ctx);signal?.throwIfAborted();
+      const selected=resolveWorkspaceMachine(args.machine,args.cwd);
+      const command=args.command,timeout=args.timeout;
+      let path=posix.join(selected.root,selected.relative),lease:WorkspaceLease|undefined;
+      const readOnly=readOnlyMachineCommand(command);
+      if(!readOnly){
+       if(!selected.machine.host_version||selected.machine.host_version==="0.1.0")throw Error("Подключённый хост ещё не обновлён до серверного диспетчера рабочих папок. Обычная диагностика доступна.");
+       lease=await acquireProjectWorkspace({machineId:selected.machine.id,repo:selected.root,holder:ctx.chatId},signal);
+       machineLeases.set(lease.id,lease);
+       if(!lease.path)throw Error("Диспетчер не назначил рабочую папку.");
+       path=posix.join(lease.path,selected.relative);
+       const allowed=await approveOperation("Команда Mac","Выполнить скрипт на "+selected.machine.name+" в "+path+"?\n"+command,
+        "Разрешить команду","Рабочая ветка: "+lease.branch+(timeout===undefined?"":"\nТаймаут: "+timeout+" с."),signal);
+       if(!allowed)return response({status:"not_approved",hint:"Команда не выполнена: владелец не подтвердил точный скрипт."});
+      }
+      assertScopeOwnerRequest(ctx);signal?.throwIfAborted();
+      let output="",stderr="";
+      const r=await runOperation(selected.machine.id,"bash",{command,cwd:path,shell:"/bin/bash",
+       ...(timeout===undefined?{}:{timeoutMs:Math.ceil(timeout*1000)}),
+       ...(!readOnly&&lease?{ownerExecution:true,workspaceLease:{id:lease.id,repo:lease.repo,branch:lease.branch,mode:lease.mode}}:{})
+      },{signal,timeoutMs:timeout===undefined?600_000:Math.max(5000,Math.ceil(timeout*1000)+5000),onChunk:c=>{
+       if(c.stream==="stdout")output+=c.data;else stderr+=c.data;
+      }});
+      if(!r.ok)throw Error(r.error);
+      const data=r.data as {exitCode?:number|null}|undefined;
+      return {content:[{type:"text",text:"Машина: "+selected.machine.name+"\nРабочая папка: "+path+(lease?"\nВетка: "+lease.branch:"")+"\n"+output+(stderr?"\n"+stderr:"")+(data?.exitCode!==undefined?"\nКод выхода: "+data.exitCode:"")}],isError:data?.exitCode!==undefined&&data.exitCode!==0};
+     }finally{machineBusy=false;}
+    }
+    if(stage.directMode||(!stage.machineOnly&&args?.target!== "machine")){
+     const {target:_,machine:_machine,cwd:_cwd,...native}=args;
      return tool.execute(id,native,signal,onUpdate);
     }
     if(machineBusy||busy||(closed&&terminal!=="applied"))throw Error("Дождись завершения текущего действия.");
@@ -219,6 +261,9 @@ export async function createScopedAssistantTask(ctx:ScopeContext,judge:Extension
    }};
  });
  return {tools:readOnlyContinuation?stage.tools().filter(t=>["read","grep","bash"].includes(t.name)):[...machineTools,control],cwd:stage.cwd,dispose,stage,readOnlyContinuation,authorizeExternalOperation,isClosed:()=>closed,
-  finishTurn:async(cancelled:boolean)=>{if(!closed&&(cancelled||!waitingId))await dispose();},
+  finishTurn:async(cancelled:boolean)=>{
+   try{if(!closed&&(cancelled||!waitingId))await dispose();}
+   finally{for(const lease of machineLeases.values())await settleProjectWorkspace(lease.id).catch(error=>console.warn("[workspace] settlement pending",String(error)));}
+  },
  };
 }

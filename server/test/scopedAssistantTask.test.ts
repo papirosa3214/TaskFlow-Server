@@ -195,3 +195,56 @@ it.skipIf(process.platform!=="linux")("non-copyable folder still permits real re
   }finally{await task.dispose();}
  }finally{await app.close();await rm(root,{recursive:true,force:true});}
 },30000);
+
+it.skipIf(process.platform!=="linux")("ordinary Assistant uses a server-managed Mac lease and owner approval, not a local clone",async()=>{
+ const app=await buildApp();
+ const root=await realpath(await mkdtemp(join(tmpdir(),"tf-mac-lease-fixture-")));
+ const gateway=await import("../src/host/gateway.js");
+ const {setOperationConfirmation}=await import("../src/runtime/operationConfirmation.js");
+ const fakeMachine={id:"mac-lease-fixture",name:"mac-fixture",platform:"darwin",host_version:"0.1.1",allowed_roots:["/Mac/TaskFlowNativeBuild"],revoked_at:null};
+ const resolveSpy=vi.spyOn(gateway,"resolveMachine").mockImplementation(()=>fakeMachine as any);
+ const onlineSpy=vi.spyOn(gateway,"isMachineOnline").mockImplementation(()=>true);
+ const run=vi.spyOn(gateway,"runOperation").mockImplementation(async(_machine,op,args,opts)=>{
+  if(op==="git_worktree"&&args.action==="acquire")return {ok:true,data:{path:args.repo,branch:args.branch,mode:"primary",base:"a".repeat(40)}} as any;
+  if(op==="git_worktree"&&args.action==="release")return {ok:true,data:{branch:args.branch,state:"released"}} as any;
+  if(op==="bash"){opts?.onChunk?.({stream:"stdout",data:"Mac result"});return {ok:true,data:{exitCode:0}} as any;}
+  throw Error("Unexpected host call");
+ });
+ try{
+  const chatId="chat-secretary",roleId="u-secretary",requestId="mac-lease-owner-request";
+  db.prepare("INSERT INTO chat_messages(id,from_user_id,channel,chat_id,text) VALUES(?, 'u1','chat',?,?)").run(requestId,chatId,"Работай на Mac");
+  setOperationConfirmation(chatId,true);
+  const {selectedScopeRevision}=await import("../src/runtime/scopedGitStage.js");
+  const task=await createScopedAssistantTask({chatId,roleId,requestId,machineId:"server-110",root,baseRevision:await selectedScopeRevision(root)},vi.fn());
+  try{
+   const call=(args:any)=>task.tools.find(t=>t.name==="bash")!.execute("mac-fixture",args);
+   expect((await call({machine:"mac-fixture",command:"git status --short"})).content[0].text).toContain("Mac result");
+   expect(run.mock.calls.filter(c=>c[1]==="git_worktree")).toHaveLength(0);
+   const script="printf exact > file.txt";
+   const pending=call({machine:"mac-fixture",command:script});
+   const q=await vi.waitFor(()=>{
+    const row=questionsOfChat(chatId).find(q=>q.status==="open"&&isWaiting(q.id));
+    expect(row).toBeDefined();return row!;
+   },{timeout:3000,interval:10});
+   expect(q.payload_json).toContain(script);
+   expect(run.mock.calls.filter(c=>c[1]==="bash"&&c[2].ownerExecution===true)).toHaveLength(0);
+   const reply=await app.inject({method:"POST",url:"/api/threads/"+chatId+"/questions/"+q.id+"/answer",headers:{authorization:"Bearer "+app.jwt.sign({id:"u1"})},payload:{answers:[{questionIndex:0,selected:["Разрешить команду"]}]}});
+   expect(reply.statusCode,reply.body).toBe(200);
+   expect((await pending).content[0].text).toContain("Mac result");
+   const authorized=run.mock.calls.filter(c=>c[1]==="bash"&&c[2].ownerExecution===true);
+   expect(authorized).toHaveLength(1);expect(authorized[0]?.[2].command).toBe(script);
+   expect(authorized[0]?.[2].workspaceLease).toMatchObject({repo:fakeMachine.allowed_roots[0],mode:"primary"});
+  }finally{await task.finishTurn(false);}
+  expect(run.mock.calls.some(c=>c[1]==="git_worktree"&&c[2].action==="release")).toBe(true);
+  setOperationConfirmation(chatId,false);
+  const requestId2="mac-lease-free-owner-request";
+  db.prepare("INSERT INTO chat_messages(id,from_user_id,channel,chat_id,text) VALUES(?, 'u1','chat',?,?)").run(requestId2,chatId,"Ещё правка");
+  const direct=await createScopedAssistantTask({chatId,roleId,requestId:requestId2,machineId:"server-110",root,baseRevision:await selectedScopeRevision(root)},vi.fn());
+  try{
+   const result=await direct.tools.find(t=>t.name==="bash")!.execute("mac-free",{machine:"mac-fixture",command:"printf free > second.txt"});
+   expect(result.content[0].text).toContain("Mac result");
+   expect(questionsOfChat(chatId).filter(q=>q.status==="open")).toHaveLength(0);
+   expect(run.mock.calls.some(c=>c[1]==="bash"&&c[2].ownerExecution===true&&c[2].command==="printf free > second.txt")).toBe(true);
+  }finally{await direct.finishTurn(false);}
+ }finally{run.mockRestore();onlineSpy.mockRestore();resolveSpy.mockRestore();await app.close();await rm(root,{recursive:true,force:true});}
+},30000);

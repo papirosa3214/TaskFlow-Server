@@ -1,7 +1,7 @@
 {
   "name": "taskflow-host",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Демон TaskFlow на маке: сам подключается к шлюзу .110 по WebSocket и выполняет операции ролей",
   "type": "module",
   "engines": {

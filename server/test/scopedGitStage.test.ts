@@ -145,3 +145,45 @@ it.skipIf(process.platform!=="linux")("ordinary documents need no grant, code st
   }finally{await stage2.dispose();}
  }finally{await rm(root,{recursive:true,force:true});}
 },30000);
+
+it.skipIf(process.platform!=="linux")("managed chat files inside the roles Git repository are ordinary documents, not code",async()=>{
+ const dir=await realpath(await mkdtemp(join(tmpdir(),"tf-role-files-")));
+ const roles=join(dir,"roles"),root=join(roles,"secretary","workspace","threads","thread-chat","sessions","session","files");
+ const git=(cwd:string,...args:string[])=>execFileSync("/usr/bin/git",["-c","core.hooksPath=/dev/null",...args],{cwd,encoding:"utf8"}).trim();
+ const previous=process.env.TASKFLOW_ROLES_DIR;
+ try{
+  await mkdir(root,{recursive:true});
+  git(roles,"init","-q","-b","main");
+  await writeFile(join(roles,".gitignore"),"*/workspace/\n");
+  await writeFile(join(roles,"README.md"),"role source\n");
+  git(roles,"add",".gitignore","README.md");
+  git(roles,"-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","-qm","fixture");
+  process.env.TASKFLOW_ROLES_DIR=roles;
+  await writeFile(join(root,"existing.md"),"ordinary note\n");
+  const ctx={chatId:"chat",roleId:"u-secretary",requestId:"req",machineId:"server-110",root,baseRevision:await selectedScopeRevision(root)};
+  expect(ctx.baseRevision).toMatch(/^directory:/);
+  expect(await selectedScopeRevision(roles)).toBe(git(roles,"rev-parse","HEAD"));
+  const stage=await ScopedGitStage.prepare(ctx,()=>{throw Error("No grant");});
+  try{
+   const call=(name:string,args:any)=>stage.tools().find(t=>t.name===name)!.execute("fixture",args);
+   expect((await call("read",{path:"existing.md"})).content[0].text).toContain("ordinary note");
+   await call("write",{path:"REPORT.md",content:"report\n"});
+   await call("bash",{command:"printf 'shell note\\n' > shell.md"});
+   await expect(call("write",{path:"code.ts",content:"export const a=1;"})).rejects.toThrow("No grant");
+   expect((await stage.apply(new ScopeVerifier(vi.fn()),"")).allowed).toBe(true);
+   expect(await readFile(join(root,"REPORT.md"),"utf8")).toBe("report\n");
+   expect(await readFile(join(root,"shell.md"),"utf8")).toBe("shell note\n");
+   expect(await readFile(join(roles,"README.md"),"utf8")).toBe("role source\n");
+   expect(git(roles,"status","--porcelain")).toBe("");
+  }finally{await stage.dispose();}
+  // A real repository inside the same managed files folder is still code.
+  git(root,"init","-q","-b","main");
+  await writeFile(join(root,"source.ts"),"export const value=1;\n");
+  git(root,"add","source.ts");
+  git(root,"-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","-qm","nested code");
+  expect(await selectedScopeRevision(root)).toBe(git(root,"rev-parse","HEAD"));
+ }finally{
+  if(previous===undefined)delete process.env.TASKFLOW_ROLES_DIR;else process.env.TASKFLOW_ROLES_DIR=previous;
+  await rm(dir,{recursive:true,force:true});
+ }
+},30000);

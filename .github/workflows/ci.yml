@@ -88,6 +88,9 @@ jobs:
           fi
           python3 .github/ci/run-regressions.py "$base_root" "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
           node .github/ci/pr-regression-gate.mjs "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json" "$base_root/server" "$GITHUB_WORKSPACE/server"
+      - name: Reject high and critical host runtime dependency vulnerabilities
+        working-directory: host
+        run: npm audit --omit=dev --audit-level=high
       - name: Host regression tests
         working-directory: host
         run: npm test -- --maxWorkers=2

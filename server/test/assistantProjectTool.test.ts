@@ -1,11 +1,13 @@
 import { expect, it, vi } from "vitest";
+import { roleHomeInstruction } from "../src/runtime/roleHome.js";
+import { requestText } from "../src/runtime/requestTexts.js";
 import { assistantProjectTool } from "../src/runtime/assistantProjectTool.js";
 
 it("runs only fixed GitHub operations on the selected project",async()=>{
- const git=vi.fn(async()=> "https://github.com/papirosa3214/TaskFlow-Web.git");
+ const git=vi.fn(async()=> "https://github.com/example-org/example-web.git");
  const tool=assistantProjectTool({cwd:"/projects/Web",chatId:"owner"},git,async()=>{});
- await tool.execute("a",{action:"git_remote",repository:"papirosa3214/TaskFlow-Web"});
- expect(git).toHaveBeenLastCalledWith(["remote","set-url","origin","https://github.com/papirosa3214/TaskFlow-Web.git"],undefined);
+ await tool.execute("a",{action:"git_remote",repository:"example-org/example-web"});
+ expect(git).toHaveBeenLastCalledWith(["remote","set-url","origin","https://github.com/example-org/example-web.git"],undefined);
  await tool.execute("b",{action:"git_fetch"});
  expect(git).toHaveBeenLastCalledWith(["fetch","--no-tags","origin","refs/heads/main:refs/remotes/origin/main"],undefined);
  await expect(tool.execute("x",{action:"git_remote",repository:"file:///etc"})).rejects.toThrow();
@@ -21,10 +23,12 @@ it("checks for a clean tree and fast-forward before switching main",async()=>{
 });
 
 it("коммитит только перечисленные файлы и не даёт коммитить в ветке карточки",async()=>{
- const git=vi.fn(async()=> "main abc1234");
+ const git=vi.fn(async(args:string[])=>args[0]==="rev-parse" ? "fix/feature" : "commit abc1234");
  const tool=assistantProjectTool({cwd:"/projects/Web",chatId:"owner"},git,async()=>{});
  await tool.execute("a",{action:"git_commit",message:"  Правка  ",files:["server/a.ts","docs/b.md"]});
  expect(git.mock.calls.map(([args])=>args)).toEqual([
+  ["rev-parse","--abbrev-ref","HEAD"],
+  ["check-ref-format","--branch","fix/feature"],
   ["add","-A","--","server/a.ts","docs/b.md"],
   ["commit","-m","Правка","--","server/a.ts","docs/b.md"],
  ]);
@@ -37,26 +41,27 @@ it("коммитит только перечисленные файлы и не 
  await expect(branch.execute("x",{action:"git_commit",message:"x",files:["a.ts"]})).rejects.toThrow("обычная копия");
 });
 
-it("пушит только main в github origin",async()=>{
- const git=vi.fn(async(args:string[])=>{
-  if(args[0]==="remote") return "https://github.com/papirosa3214/New-Todoist.git";
-  if(args[0]==="rev-parse") return "main";
+it("публикует только текущую рабочую ветку в GitHub, main и detached HEAD отклоняет",async()=>{
+ const gitFor=(branch:string,origin="https://github.com/example-org/example-server.git")=>vi.fn(async(args:string[])=>{
+  if(args[0]==="remote") return origin;
+  if(args[0]==="rev-parse") return branch;
   return "";
  });
- const tool=assistantProjectTool({cwd:"/projects/Web",chatId:"owner"},git,async()=>{});
- const res=await tool.execute("a",{action:"git_push"});
- expect(git).toHaveBeenLastCalledWith(["push","origin","main"],undefined);
- expect(JSON.parse(res.content[0].text).result).toContain("main");
- const branch=vi.fn(async(args:string[])=>{
-  if(args[0]==="remote") return "https://github.com/papirosa3214/New-Todoist.git";
-  if(args[0]==="rev-parse") return "roles/MAK-1";
-  return "";
- });
- await expect(assistantProjectTool({cwd:"/projects/Web",chatId:"owner"},branch,async()=>{})
-  .execute("x",{action:"git_push"})).rejects.toThrow("только main");
- const foreign=vi.fn(async(args:string[])=>args[0]==="remote" ? "https://git.example.com/a/b.git" : "main");
- await expect(assistantProjectTool({cwd:"/projects/Web",chatId:"owner"},foreign,async()=>{})
-  .execute("x",{action:"git_push"})).rejects.toThrow("github.com");
+ const make=(git:ReturnType<typeof gitFor>)=>assistantProjectTool({cwd:"/projects/Web",chatId:"owner"},git,async()=>{});
+ const git=gitFor("fix/feature");
+ const res=await make(git).execute("a",{action:"git_push"});
+ expect(git).toHaveBeenLastCalledWith(["push","origin","HEAD:refs/heads/fix/feature"],undefined);
+ expect(JSON.parse(res.content[0].text).result).toContain("Pull Request");
+ for(const branch of ["main","master","HEAD","-danger"]){
+  const blocked=gitFor(branch);
+  await expect(make(blocked).execute("x",{action:"git_push"})).rejects.toThrow("рабочую ветку");
+  expect(blocked.mock.calls.map(([args])=>args[0])).not.toContain("push");
+ }
+ const foreign=gitFor("fix/feature","https://git.example.com/a/b.git");
+ await expect(make(foreign).execute("x",{action:"git_push"})).rejects.toThrow("github.com");
+ const blocked=gitFor("main");
+ await expect(make(blocked).execute("x",{action:"git_commit",message:"x",files:["a.ts"]})).rejects.toThrow("рабочую ветку");
+ expect(blocked.mock.calls.map(([args])=>args[0])).not.toContain("add");
 });
 
 it("отдаёт реестр операций и выполняет операции через list и run", async () => {
@@ -132,3 +137,13 @@ it.skipIf(process.platform!=="linux")("одним вызовом проверя�
    await rm(root,{recursive:true,force:true});
  }
 },10000);
+
+
+it("рабочие инструкции не предлагают прямой push или выдуманный абсолютный путь Mac",()=>{
+ for(const instruction of [roleHomeInstruction("builder"),requestText("tools:UNIVERSAL_INSTRUCTION")]){
+  expect(instruction).toContain("Pull Request");
+  expect(instruction.toLowerCase()).toContain("прямой push main запрещён");
+  expect(instruction).not.toContain("/Users/taskflow/Projects/TaskFlowNativeBuild");
+  expect(instruction).not.toContain("branch=main");
+ }
+});

@@ -86,6 +86,14 @@ function fieldSummary(field:FieldSpec) {
   };
 }
 
+// Only a named, non-protected feature branch may be changed or published.
+async function requireWorkingBranch(ctx:OperationContext):Promise<string> {
+  const branch=await ctx.git(["rev-parse","--abbrev-ref","HEAD"]);
+  if (!branch || /^(main|master|HEAD)$/iu.test(branch) || branch.startsWith("-") || /[\r\n]/u.test(branch))
+    throw Error("Сначала создай отдельную рабочую ветку от актуального main: git switch -c fix/<название>. Прямой коммит и push main запрещены; затем открой Pull Request.");
+  await ctx.git(["check-ref-format","--branch",branch]);
+  return branch;
+}
 function commitFiles(files: unknown): string[] {
   if (!Array.isArray(files) || !files.length || files.length > 100) throw Error("Укажи файлы для коммита (files).");
   return files.map(file => {
@@ -219,7 +227,7 @@ export function assistantProjectTool(workspace:Workspace, git?:Git, verify:Verif
     },
     {
       id:"git_commit",
-      description:"Закоммитить только перечисленные файлы (message и files) в обычной копии проекта.",
+      description:"Закоммитить только перечисленные файлы (message и files) в отдельной рабочей ветке проекта; main запрещён.",
       fields:[
         {name:"message",type:"string",required:true,maxLength:2000,description:"Сообщение коммита."},
         {name:"files",type:"string[]",required:true,maxLength:300,maxItems:100,description:"Пути файлов относительно корня проекта."},
@@ -230,21 +238,22 @@ export function assistantProjectTool(workspace:Workspace, git?:Git, verify:Verif
         const text=typeof message==="string" ? message.trim() : "";
         if (!text) throw Error("Укажи сообщение коммита (message).");
         const paths=commitFiles(files);
+        await requireWorkingBranch(ctx);
         await ctx.git(["add","-A","--",...paths]);
         return ctx.git(["commit","-m",text,"--",...paths]);
       },
     },
     {
       id:"git_push",
-      description:"Отправить main в origin на github.com.",
+      description:"Отправить текущую рабочую ветку в GitHub для Pull Request; прямой push main запрещён.",
       fields:[],
       async run(_args,ctx) {
         const origin=await ctx.git(["remote","get-url","origin"]);
         if (!/^https:\/\/github\.com\/[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+$/u.test(origin))
           throw Error("Для push нужен origin на github.com по HTTPS.");
-        const branch=await ctx.git(["rev-parse","--abbrev-ref","HEAD"]);
-        if (branch!=="main") throw Error("Отправлять можно только main; сейчас ветка "+branch+".");
-        return await ctx.git(["push","origin","main"]) || "main опубликован в origin";
+        const branch=await requireWorkingBranch(ctx);
+        const output=await ctx.git(["push","origin","HEAD:refs/heads/"+branch]);
+        return [output,"Ветка "+branch+" опубликована. Открой Pull Request в main и дождись CI и ревью."].filter(Boolean).join("\n");
       },
     },
     ...recipes.map((recipe):Operation=>({

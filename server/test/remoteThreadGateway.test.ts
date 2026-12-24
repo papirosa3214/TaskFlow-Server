@@ -72,6 +72,8 @@ describe("registered host gateway with opt-in SDK thread runner",()=>{
     return dispatchRemoteRoleTurn({turn:{deliveryId:"delivery",chatId:"chat",roleId:"u-secretary",machineId:machine.id,generation:1},payload:{workspaceRoot:root,sessionId:null,prompt:"read",model,systemPrompt:"fixture",readOnly:false,confirmOperations:true,services},signal:AbortSignal.timeout(6000)},
      {leases,resolveTarget:()=>target,persistFinal:()=>{}});
    });
+   // Only numeric/enum fixture diagnostics: CI never prints model or tool content.
+   if(output.state!=="completed") console.info("TF_GATEWAY_DIAGNOSTIC state="+output.state+" calls="+calls+" files="+files+" services="+servicesCalled+" asked="+asked);
    expect(output.state).toBe("completed");expect(calls).toBe(7);expect(files).toBe(1);expect(servicesCalled).toBe(1);expect(asked).toBe(1);expect(await fs.readFile(path.join(root,"probe.ts"),"utf8")).toBe("GATEWAY_APPROVED_CHANGE");
   }finally{await client?.stop();await app.close();db.close();await fs.rm(temp,{recursive:true,force:true});}
  });

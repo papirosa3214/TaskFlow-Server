@@ -61,6 +61,16 @@ jobs:
         run: |
           cd server && npx tsc -p tsconfig.json --noEmit
           cd ../host && npm run typecheck
+      - name: Verify native host test prerequisites
+        run: |
+          set -e
+          if [ ! -x /usr/bin/rg ] && [ ! -x /usr/local/bin/rg ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ripgrep
+          fi
+          test -x /usr/bin/git
+          test -x /usr/bin/rg || test -x /usr/local/bin/rg
+          rg --version
       - name: Compare critical regression suite with exact main base
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

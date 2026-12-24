@@ -2,7 +2,7 @@
 """Run each exact Vitest regression file in its own bounded process.
 No raw tool/model output is uploaded as a public CI artifact.
 """
-import hashlib, json, os, pathlib, signal, subprocess, sys
+import hashlib, json, os, pathlib, re, signal, subprocess, sys
 
 base, head, out = map(pathlib.Path, sys.argv[1:4])
 manifest = head / ".github/ci/pr-critical-tests.txt"
@@ -40,6 +40,10 @@ def run_suite(label, root):
             aggregate[key]+=data[key]
         aggregate["testResults"].extend(data["testResults"])
         aggregate["success"] = aggregate["success"] and data.get("success") is True
+        if test == "test/remoteThreadGateway.test.ts" and not data.get("success"):
+            # Emit only allowlisted synthetic counts, not arbitrary tool/model output.
+            for diag in re.findall(r"TF_GATEWAY_DIAGNOSTIC state=(?:offline|unsupported|already_claimed|stopped|uncertain) calls=\d+ files=\d+ services=\d+ asked=\d+", log.read_text(errors="replace")):
+                print(diag[:200], flush=True)
         report.unlink()
         log.unlink()
     return aggregate

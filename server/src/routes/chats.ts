@@ -227,6 +227,23 @@ import {
 
 const uid = () => crypto.randomUUID();
 
+// Operation approvals are control signals, not conversation turns. Keep an
+// auditable, hidden receipt for the existing API response shape (older iOS
+// clients decode message), but never broadcast it or start a separate role run.
+function closeOwnerOperation(questionId:string,chatId:string,ownerId:string,answer:AnswerPayload,text:string) {
+  const id=uid();
+  const committed=db.transaction(()=>{
+    if(!answerQuestionRowIfOpen(questionId,answer))return false;
+    db.prepare(`INSERT INTO chat_messages(id,from_user_id,text,channel,chat_id,message_type)
+      VALUES(?,?,?,'chat',?,'background_event')`).run(id,ownerId,text,chatId);
+    db.prepare("UPDATE chats SET updated_at=datetime('now') WHERE id=?").run(chatId);
+    return true;
+  })();
+  if(!committed)return null;
+  return {message:loadChatMessage(id),resumed:deliverAnswer(questionId,answer)};
+}
+
+
 /** Превью в списке чатов: без конверта, виджет и артефакт — словом, а не
  *  кодом. */
 function previewText(text: string): string {
@@ -1744,6 +1761,11 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
         notifyHermesAnswered=forwarded.notifyAnswered;
       }
       const текст = renderAnswerText(payload, answer);
+      if(payload.ownerOperation===true && payload.presentation==="composer" && !hermesApproval){
+        const result=closeOwnerOperation(вопрос.id,chatId,req.userId,answer,текст);
+        if(!result)return reply.code(400).send({error:"Вопрос уже отвечен",code:"question_closed"});
+        return result;
+      }
       const id = uid();
       db.transaction(() => {
         db.prepare(
@@ -1823,6 +1845,11 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
         notifyHermesAnswered=forwarded.notifyAnswered;
       }
       const текст = renderAnswerText(payload, answer);
+      if(chatId && payload.ownerOperation===true && payload.presentation==="composer" && !hermesApproval){
+        const result=closeOwnerOperation(вопрос.id,chatId,req.userId,answer,текст);
+        if(!result)return reply.code(400).send({error:"Вопрос уже отвечен",code:"question_closed"});
+        return {resumed:result.resumed,chat_id:chatId};
+      }
       const id = uid();
       let closed = false;
       db.transaction(() => {

@@ -75,10 +75,21 @@ it.skipIf(process.platform!=="linux")("один настоящий ответ в
     expect(fake.statusCode).not.toBe(200);
     expect((await app.inject({method:"POST",url:denyUrl,headers:{authorization:"Bearer "+app.jwt.sign({id:"u1"})},payload:{answers:[{questionIndex:0,selected:["Отклонить"]}]}})).statusCode).toBe(200);
     expect(out(await rejected).status).toBe("not_approved");await expect(readFile(outside)).rejects.toThrow();
-    const permitted=call("bash",{target:"machine",command:machineScript});
+    const {withToolIntent}=await import("../src/runtime/toolIntent.js");
+    const permitted=withToolIntent(task.tools.find(t=>t.name==="bash")!).execute("approved-intent",{target:"machine",command:machineScript,intent:"Проверяю локальную сеть и записываю контрольный файл"});
     const approve=await pendingQuestion();expect(approve.id).not.toBe(deny.id);
+    const approvalPayload=JSON.parse(approve.payload_json);
+    expect(approvalPayload).toMatchObject({presentation:"composer",ownerOperation:true});
+    expect(approvalPayload.questions[0].question).toMatch(/^Проверяю локальную сеть и записываю контрольный файл\n\n/);
+    expect(approvalPayload.questions[0].options.map((x:any)=>x.label)).toEqual(["Разрешить команду","Отклонить"]);
     const ok=await app.inject({method:"POST",url:"/api/threads/"+chatId+"/questions/"+approve.id+"/answer",headers:{authorization:"Bearer "+app.jwt.sign({id:"u1"})},payload:{answers:[{questionIndex:0,selected:["Разрешить команду"]}]}});
     expect(ok.statusCode,ok.body).toBe(200);
+    const receipt=ok.json().message;
+    expect(ok.json().resumed).toBe(true);
+    expect(db.prepare("SELECT message_type FROM chat_messages WHERE id=?").get(receipt.id)).toMatchObject({message_type:"background_event"});
+    const history=await app.inject({method:"GET",url:"/api/threads/"+chatId+"/messages",headers:{authorization:"Bearer "+app.jwt.sign({id:"u1"})}});
+    expect(history.statusCode).toBe(200);
+    expect(history.json().messages.some((x:any)=>x.id===receipt.id)).toBe(false);
     expect((await permitted).content[0].text).toContain("real-network");
     expect(await readFile(outside,"utf8")).toBe("host-approved");
    }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));}
@@ -188,9 +199,13 @@ it.skipIf(process.platform!=="linux")("non-copyable folder still permits real re
     expect(row).toBeDefined();return row!;
    },{timeout:3000,interval:10});
    await expect(readFile(join(root,"result.txt"))).rejects.toThrow();
-   const reply=await app.inject({method:"POST",url:"/api/threads/"+chatId+"/questions/"+q.id+"/answer",headers:{authorization:"Bearer "+app.jwt.sign({id:"u1"})},payload:{answers:[{questionIndex:0,selected:["Разрешить команду"]}]}});
+   const hiddenCount=()=> (db.prepare("SELECT COUNT(*) n FROM chat_messages WHERE chat_id=? AND message_type='background_event'").get(chatId) as {n:number}).n;
+   const before=hiddenCount();
+   const reply=await app.inject({method:"POST",url:"/api/questions/"+q.id+"/answer",headers:{authorization:"Bearer "+app.jwt.sign({id:"u1"})},payload:{answers:[{questionIndex:0,selected:["Разрешить команду"]}]}});
    expect(reply.statusCode,reply.body).toBe(200);
+   expect(reply.json().resumed).toBe(true);
    await action;
+   expect(hiddenCount()).toBe(before+1);
    expect(await readFile(join(root,"result.txt"),"utf8")).toBe("approved");
   }finally{await task.dispose();}
  }finally{await app.close();await rm(root,{recursive:true,force:true});}

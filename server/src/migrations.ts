@@ -1,3 +1,4 @@
+import {MODEL_RETIREMENT_SCHEMA} from "./runtime/modelRetirement.js";
 import {REMOTE_THREAD_STATE_SCHEMA} from "./runtime/remoteThreadState.js";
 import { OPENUI_STATE_SCHEMA } from "./lib/openUIState.js";
 import { CLEAN_THREADS_SCHEMA, PURE_THREAD_TURNS_SCHEMA } from "./lib/cleanThreads.js";
@@ -8303,6 +8304,9 @@ const migrations: Migration[] = [
       DELETE FROM remote_role_turn_leases WHERE chat_id=OLD.id;
       DELETE FROM remote_thread_context WHERE chat_id=OLD.id;
     END;`);
+  } },
+  { id: "288_model_retirements", description: "Подтверждённое отключение конкретной модели, без повторных вызовов", up: () => {
+    db.exec(MODEL_RETIREMENT_SCHEMA);
   } },
 ];
 /**

@@ -1,3 +1,4 @@
+import {isModelRetired} from "./modelRetirement.js";
 // Автопереключение провайдера при лимите (владелец 06.10.2026: «если слетели, сразу
 // переключились на запасные»). Цепочка берётся из role-routing.yaml: models[роль] — основной,
 // fallbacks[роль] — запасные по порядку. Упёрлись в лимит — провайдер помечается занятым
@@ -70,8 +71,9 @@ export function lastAssistantEmptyAnswer(session: any): string | null {
 export function pickStartModel(routing: RoleRouting, role: string, explicit?: string | null): string {
   if (explicit) return explicit;
   const chain = [routing.models[role as keyof typeof routing.models], ...(routing.fallbacks[role as keyof typeof routing.fallbacks] ?? [])].filter(Boolean) as string[];
-  const live = chain.find((m) => providerAvailable(parseModelRef(m).provider));
-  return live ?? chain[0];
+  const available = chain.filter(m=>{const ref=parseModelRef(m);return !isModelRetired(ref.provider,ref.id);});
+  const live = available.find(m=>providerAvailable(parseModelRef(m).provider));
+  return live ?? available[0] ?? chain[0];
 }
 
 /** Сколько минут работы провайдера до лимита считаем «работал, а не упёрся сразу». */
@@ -108,8 +110,8 @@ export function pickFailoverModel(routing: RoleRouting, role: string, currentRef
   if (!getFailoverSettings().autoSwitch) return null;
   const chain = [routing.models[role as keyof typeof routing.models], ...(routing.fallbacks[role as keyof typeof routing.fallbacks] ?? [])].filter(Boolean) as string[];
   return chain.find((m) => {
-    const p = parseModelRef(m).provider;
-    return p !== current.provider && providerAvailable(p);
+    const ref = parseModelRef(m);
+    return !isModelRetired(ref.provider,ref.id) && ref.provider !== current.provider && providerAvailable(ref.provider);
   }) ?? null;
 }
 

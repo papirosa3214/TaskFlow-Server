@@ -44,3 +44,7 @@ test/chatV1.liveThinking.test.ts
 test/chatV1.live.test.ts
 test/chatV1.thinkingBlock.test.ts
 test/chatV1.textMessageStream.test.ts
+test/modelRetirement.test.ts
+test/liveModelCatalog.test.ts
+test/jevHardening.test.ts
+test/essenceFreeModel.test.ts

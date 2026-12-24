@@ -1,0 +1,154 @@
+import fs from "node:fs";
+import path from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { commitRoleInstructions, ensureRoleHome, roleHome } from "./roleHome.js";
+import { openUIInstruction } from "../lib/openUI.js";
+import { ROLE_FILE_OPERATING_RULES } from "./roleFileDefaults.js";
+
+export type RoleFilePrompt = {
+  sections: {preamble:string;role_file:string;agents_file:string};
+  text: string;
+  voiceOnly?: string;
+  voiceWorkerSuffix?: string;
+};
+
+const ROLE_FILE_MAX=512*1024;
+export const ROLE_INSTRUCTION_NAMES=["ROLE.md","AGENTS.md","SYSTEM.md"] as const;
+export type RoleInstructionName=typeof ROLE_INSTRUCTION_NAMES[number];
+export function isRoleInstructionName(name:string):name is RoleInstructionName {
+  return (ROLE_INSTRUCTION_NAMES as readonly string[]).includes(name);
+}
+
+export function hasRoleInstructionFiles(role:string):boolean {
+  return fs.existsSync(roleHome(role).system);
+}
+
+function readFile(file:string):Buffer {
+  const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
+  try {
+    const stat=fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size>ROLE_FILE_MAX) throw new Error("Недопустимый файл инструкции: "+file);
+    const bytes=Buffer.alloc(stat.size);
+    let offset=0;
+    while(offset<bytes.length){
+      const size=fs.readSync(fd,bytes,offset,bytes.length-offset,null);
+      if(!size) throw new Error("Файл изменился во время чтения");
+      offset+=size;
+    }
+    const tail=Buffer.alloc(1);
+    if(fs.readSync(fd,tail,0,1,null)) throw new Error("Файл изменился во время чтения");
+    return bytes;
+  } finally { fs.closeSync(fd); }
+}
+
+export type RoleInstructionDocument={name:RoleInstructionName;text:string;revision:string};
+function document(file:string,name:RoleInstructionName):RoleInstructionDocument {
+  const bytes=readFile(file);
+  return {name,text:new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(bytes),revision:createHash("sha256").update(bytes).digest("hex")};
+}
+
+export function readRoleInstructionDocument(role:string,name:RoleInstructionName):RoleInstructionDocument|null {
+  if(!isRoleInstructionName(name) || !hasRoleInstructionFiles(role))return null;
+  return document(path.join(roleHome(role).dir,name),name);
+}
+
+function replaceRoleInstruction(file:string,text:string,beforeWrite:()=>void=()=>{},create=false){
+  const temp=path.join(path.dirname(file),".role-instruction-"+randomUUID());
+  try {
+    fs.writeFileSync(temp,text,{flag:"wx",mode:0o600});
+    beforeWrite();
+    if(create) fs.linkSync(temp,file);
+    else fs.renameSync(temp,file);
+  } finally { fs.rmSync(temp,{force:true}); }
+}
+
+export class RoleInstructionConflict extends Error {}
+export class RoleInstructionInvalid extends Error {}
+const voiceOpen="<!-- taskflow:voice-only -->";
+const voiceClose="<!-- /taskflow:voice-only -->";
+const workerSeparator="<!-- taskflow:voice-worker -->";
+function projectSecretarySystem(system:string):{preamble:string;voiceOnly?:string;voiceWorkerSuffix?:string} {
+  const opening=system.indexOf(voiceOpen), closing=system.indexOf(voiceClose);
+  if(opening===-1 && closing===-1) {
+    if(system.includes(workerSeparator)) throw new RoleInstructionInvalid("Секция воркера допустима только внутри голосовой секции.");
+    return {preamble:system};
+  }
+  const match=/\r?\n<!-- taskflow:voice-only -->\r?\n([\s\S]+?)\r?\n<!-- \/taskflow:voice-only -->(?:\r?\n)?$/.exec(system);
+  if(!match || !match[1].trim() || opening!==system.lastIndexOf(voiceOpen) || closing!==system.lastIndexOf(voiceClose))
+    throw new RoleInstructionInvalid("В SYSTEM.md нужна одна непустая голосовая секция в самом конце, с обеими метками на отдельных строках.");
+  const preamble=system.slice(0,match.index);
+  if(!system.includes(workerSeparator)) return {preamble,voiceOnly:match[1]};
+  const parts=/^([\s\S]+?)\r?\n<!-- taskflow:voice-worker -->\r?\n([\s\S]+)$/.exec(match[1]);
+  if(!parts || !parts[1].trim() || !parts[2].trim() || system.indexOf(workerSeparator)!==system.lastIndexOf(workerSeparator))
+    throw new RoleInstructionInvalid("Метка воркера должна стоять на отдельной строке между двумя непустыми голосовыми секциями.");
+  return {preamble,voiceOnly:parts[1],voiceWorkerSuffix:parts[2]};
+}
+export function writeRoleInstructionDocument(role:string,name:RoleInstructionName,text:string,revision:string):RoleInstructionDocument|null {
+  const before=readRoleInstructionDocument(role,name);
+  if(!before)return null;
+  if(before.revision!==revision)throw new RoleInstructionConflict("Файл уже изменился на сервере. Твоя правка не отправлена.");
+  if(Buffer.byteLength(text)>ROLE_FILE_MAX || text.indexOf(String.fromCharCode(0))!==-1)
+    throw new RoleInstructionInvalid("Нужен текст UTF-8 размером до 512 КБ.");
+  if(role==="secretary" && name==="SYSTEM.md") projectSecretarySystem(text);
+  if(text===before.text)return before;
+  const file=path.join(roleHome(role).dir,name);
+  replaceRoleInstruction(file,text,()=>{
+    if(document(file,name).revision!==revision)throw new RoleInstructionConflict("Файл уже изменился на сервере. Твоя правка не отправлена.");
+  });
+  commitRoleInstructions([role + "/" + name], `${role}: правка ${name} из приложения`);
+  return document(file,name);
+}
+
+/** Инструкция роли: SYSTEM.md (общее) → ROLE.md (роль) → AGENTS.md (агент). Пустые пропускаются. */
+export function readRoleFilePrompt(role:string):RoleFilePrompt {
+  // Изменения инструкций, сделанные ролью через обычный write/edit, попадают
+  // в git-историю перед сборкой промпта следующего хода.
+  commitRoleInstructions([role + "/SYSTEM.md", role + "/ROLE.md", role + "/AGENTS.md"], "авто: правка инструкций роли " + role);
+  const home=roleHome(role);
+  const read=(name:RoleInstructionName,file:string):string=>{
+    if(!fs.existsSync(file)) return "";
+    const raw=document(file,name).text;
+    return raw.trim() ? raw : "";
+  };
+  const system=read("SYSTEM.md",home.system);
+  const roleFile=read("ROLE.md",path.join(home.dir,"ROLE.md"));
+  const agentsFile=read("AGENTS.md",home.agents);
+  const {preamble,voiceOnly,voiceWorkerSuffix}=role==="secretary"?projectSecretarySystem(system):{preamble:system};
+  const sections={preamble,role_file:roleFile,agents_file:agentsFile};
+  const text=[sections.preamble,sections.role_file,sections.agents_file].filter(Boolean).join("\n\n");
+  return {sections,text,...(voiceOnly===undefined?{}:{voiceOnly}),...(voiceWorkerSuffix===undefined?{}:{voiceWorkerSuffix})};
+}
+
+export function requireRoleFilePrompt(role:string):RoleFilePrompt {
+  return readRoleFilePrompt(role);
+}
+
+/** New Pi roles start with files as the source, not a second DB prompt. */
+export function initializeRoleInstructionFiles(role:string,title:string,summary:string,prompt:string){
+  const home=ensureRoleHome(role);
+  if (!fs.lstatSync(home.dir).isDirectory())throw new Error("Папка роли не является обычным каталогом");
+  if (fs.existsSync(home.system) && fs.readFileSync(home.system,"utf8").trim()) return;
+  const base=[`# ${title}`,`Ключ роли: ${role}.`,summary,prompt].filter(Boolean).join("\n\n");
+  replaceRoleInstruction(home.system,base.replaceAll("{{OPENUI_COMPONENTS}}",()=>openUIInstruction())+"\n",()=>{},true);
+}
+
+/** The saved transcript is untouched. Keep SDK tool changes at their original
+ * position; discard the old text updates, not the execution history. */
+export function applyRoleFilePrompt(messages:any[],prompt:RoleFilePrompt,turnData:string):any[] {
+  const head={role:"system",content:"",timestamp:0,sections:prompt.sections};
+  const out:any[]=[head];
+  for (const [index,m] of messages.entries()) {
+    if (m?.role==="system") {
+      const tools={...(m.toolsAdded?.length?{toolsAdded:m.toolsAdded}:{}),...(m.toolsRemoved?.length?{toolsRemoved:m.toolsRemoved}:{})};
+      if (index===0) Object.assign(head,tools);
+      else if (Object.keys(tools).length) out.push({role:"system",content:"",...tools,...(m.timestamp===undefined?{}:{timestamp:m.timestamp})});
+    } else if (m?.role!=="developer") out.push(m);
+  }
+  if (turnData) {
+    // Carry runtime data at user-message priority, not as instructions.
+    // Append at the tail: changing checklist stays in the suffix and does not
+    // rewrite the earlier prefix that the provider already cached.
+    out.push({role:"user",content:turnData,timestamp:0});
+  }
+  return out;
+}

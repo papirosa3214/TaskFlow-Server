@@ -1,0 +1,66 @@
+{
+  "slug": "catalog_repository_snapshot",
+  "version": 1,
+  "name": "Состояние репозитория New-Todoist",
+  "description": "Снимает статус Git в папке New-Todoist и оформляет вывод. Команда только для чтения, без модели.",
+  "kind": "dag",
+  "finish_policy": "auto",
+  "nodes": [
+    {
+      "key": "start",
+      "kind": "trigger",
+      "title": "Ручной старт",
+      "config": {},
+      "output_contract": {
+        "artifact_key": "start",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "repo",
+      "kind": "script",
+      "title": "Проверить статус Git",
+      "config": {
+        "command": [
+          "git",
+          "status",
+          "--short",
+          "--branch"
+        ],
+        "cwd": ".",
+        "env": {
+          "GIT_OPTIONAL_LOCKS": "0"
+        }
+      },
+      "output_contract": {
+        "artifact_key": "git",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "report",
+      "kind": "text",
+      "title": "Записать состояние",
+      "config": {
+        "text": "# New-Todoist: состояние Git\n\n{{artifacts.git.stdout}}",
+        "format": "markdown"
+      },
+      "output_contract": {
+        "artifact_key": "report",
+        "kind": "text"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "start",
+      "to": "repo",
+      "when": "on_success"
+    },
+    {
+      "from": "repo",
+      "to": "report",
+      "when": "on_success"
+    }
+  ]
+}

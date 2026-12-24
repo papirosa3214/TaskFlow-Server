@@ -1,0 +1,132 @@
+import {expect,it,vi} from "vitest";
+import {mkdtemp,mkdir,readFile,writeFile,rm,realpath} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {execFileSync} from "node:child_process";
+import db from "../src/db.js";
+import {buildApp} from "../src/index.js";
+import {questionsOfChat} from "../src/lib/chatQuestions.js";
+import {isWaiting} from "../src/lib/questionWait.js";
+import {createScopedAssistantTask} from "../src/runtime/scopedAssistantTask.js";
+
+it.skipIf(process.platform!=="linux")("один настоящий ответ владельца через HTTP открывает пять инструментов до разрешённого результата",async()=>{
+ vi.stubGlobal("fetch",async()=>{throw Error("Никакой сети в тесте");});
+ const app=await buildApp();
+ const dir=await realpath(await mkdtemp(join(tmpdir(),"tf-scope-controller-")));
+ const repo=join(dir,"repo"),work=join(dir,"work");
+ try{
+  await mkdir(repo);
+  const git=(cwd:string,...args:string[])=>execFileSync("/usr/bin/git",["-c","core.hooksPath=/dev/null",...args],{cwd,encoding:"utf8"}).trim();
+  git(repo,"init","-q","-b","main");await writeFile(join(repo,"a.ts"),"one\nold\nlast\n");await writeFile(join(repo,"b.ts"),"other\n");
+  git(repo,"add",".");git(repo,"-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","-qm","fixture");git(repo,"worktree","add","-b","roles/scope-controller",work);
+  const chatId="chat-secretary",roleId="u-secretary",requestId="scope-controller-request";
+  db.prepare("INSERT INTO chat_messages(id,from_user_id,channel,chat_id,text) VALUES(?, 'u1','chat',?,?)").run(requestId,chatId,"Исправь строку");
+  const ctx={chatId,roleId,requestId,machineId:"server-110",root:work,baseRevision:git(repo,"rev-parse","HEAD")};
+  const task=await createScopedAssistantTask(ctx,vi.fn());
+  const call=(name:string,args:any)=>task.tools.find(t=>t.name===name)!.execute("fixture",args);
+  const out=(result:any)=>JSON.parse(result.content[0].text);
+  try{
+   expect(task.tools.map(t=>t.name).sort()).toEqual(["bash","edit","grep","read","taskflow_change_scope","write"]);
+   await expect(call("write",{path:"a.ts",content:"wrong"})).rejects.toThrow();
+   await expect(call("taskflow_change_scope",{action:"propose",goal:"bad",files:[{path:"/outside/anything",type:"create"}]})).rejects.toThrow("REPORT.md");
+   const request={action:"propose",goal:"Исправь строку",related:false,files:[{path:"/workspace/a.ts",type:"modify",ranges:[{start:2,end:2}]}]};
+   const pending=call("taskflow_change_scope",request);
+   const q=await vi.waitFor(()=>{
+    const row=questionsOfChat(chatId).find(q=>q.status==="open"&&isWaiting(q.id));
+    expect(row).toBeDefined();return row!;
+   },{timeout:3000,interval:10});
+   const composer=await app.inject({url:"/api/threads/"+chatId+"/composer-status",headers:{authorization:"Bearer "+app.jwt.sign({id:"u1"})}});
+   expect(composer.json().question_state.pending.question.questions[0].question).toContain("a.ts — 2–2");
+   const url="/api/threads/"+chatId+"/questions/"+q.id+"/answer";
+   const role=await app.inject({method:"POST",url,headers:{authorization:"Bearer "+app.jwt.sign({id:roleId})},payload:{answers:[{questionIndex:0,selected:["Разрешить пакет"]}]}});
+   expect(role.statusCode).not.toBe(200);
+   const owner=await app.inject({method:"POST",url,headers:{authorization:"Bearer "+app.jwt.sign({id:"u1"})},payload:{answers:[{questionIndex:0,selected:["Разрешить пакет"]}]}});
+   expect(owner.statusCode,owner.body).toBe(200);
+   expect(out(await pending).status).toBe("approved");
+   await call("bash",{command:"sed -i 's/old/new/' a.ts"});
+   await call("write",{path:"b.ts",content:"not authorized\n"});
+   const bad=out(await call("taskflow_change_scope",{action:"apply"}));
+   expect(bad.status).toBe("rejected");
+   expect(await readFile(join(work,"a.ts"),"utf8")).toContain("old");
+   await call("write",{path:"b.ts",content:"other\n"});
+   expect(out(await call("taskflow_change_scope",{action:"apply"})).status).toBe("applied");
+   expect(out(await call("taskflow_change_scope",{action:"status"}))).toMatchObject({status:"applied",terminal:true});
+   expect(out(await call("taskflow_change_scope",{action:"cancel"}))).toMatchObject({status:"applied",terminal:true});
+   expect(await readFile(join(work,"a.ts"),"utf8")).toBe("one\nnew\nlast\n");
+   expect(questionsOfChat(chatId).filter(x=>x.id===q.id)).toHaveLength(1);
+   const settingsUrl="/api/threads/"+chatId+"/operation-confirmation";
+   vi.stubEnv("TASKFLOW_SCOPED_ASSISTANT_CHAT_ID","*");
+   db.prepare("UPDATE chats SET workspace=NULL,kind='group' WHERE id=?").run(chatId);
+   const headers={authorization:"Bearer "+app.jwt.sign({id:"u1"})};
+   expect((await app.inject({method:"GET",url:settingsUrl,headers})).json()).toEqual({confirm_operations:true,available:true,scope_active:false});
+   expect((await app.inject({method:"PUT",url:settingsUrl,headers:{authorization:"Bearer "+app.jwt.sign({id:roleId})},payload:{enabled:false}})).statusCode).toBe(403);
+   const extra=db.prepare("SELECT id FROM users WHERE type='ai' AND id<>? AND COALESCE(archived,0)=0 LIMIT 1").get(roleId) as {id:string};
+   db.prepare("INSERT INTO chat_members(chat_id,member_id) VALUES(?,?)").run(chatId,extra.id);
+   expect((await app.inject({method:"GET",url:settingsUrl,headers})).json().available).toBe(false);
+   expect((await app.inject({method:"PUT",url:settingsUrl,headers,payload:{enabled:false}})).statusCode).toBe(404);
+   db.prepare("DELETE FROM chat_members WHERE chat_id=? AND member_id=?").run(chatId,extra.id);
+   const disabled=await app.inject({method:"PUT",url:settingsUrl,headers,payload:{enabled:false}});
+   expect(disabled.statusCode,disabled.body).toBe(200);
+   expect(disabled.json()).toEqual({confirm_operations:false,available:true,scope_active:false});
+   expect((await app.inject({method:"GET",url:settingsUrl,headers})).json()).toEqual(disabled.json());
+   await task.dispose();
+   git(work,"-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","-qm","first approved edit");
+   const requestId2="scope-controller-request-off";
+   db.prepare("INSERT INTO chat_messages(id,from_user_id,channel,chat_id,text) VALUES(?,?,?,?,?)").run(requestId2,"u1","chat",chatId,"Исправь другие строки");
+   const judge=vi.fn();
+   const free=await createScopedAssistantTask({...ctx,requestId:requestId2,baseRevision:git(work,"rev-parse","HEAD")},judge);
+   try{
+     const invoke=(name:string,args:any)=>free.tools.find(t=>t.name===name)!.execute("fixture-off",args);
+     expect(out(await invoke("taskflow_change_scope",{action:"propose"})).status).toBe("confirmation_disabled");
+     await invoke("bash",{command:"sed -i s/other/direct/ b.ts"});
+     expect(out(await invoke("taskflow_change_scope",{action:"apply"})).status).toBe("applied");
+     expect(await readFile(join(work,"b.ts"),"utf8")).toBe("direct\n");
+     expect(judge).not.toHaveBeenCalled();
+     expect(questionsOfChat(chatId).filter(x=>x.status==="open")).toHaveLength(0);
+   }finally{await free.dispose();vi.unstubAllEnvs();}
+   // A service-role digest must wake the Assistant without a new owner grant,
+   // but the digest cannot obtain a new writable filesystem scope.
+   const digestId="scope-test-role-result";
+   db.prepare("INSERT INTO chat_messages(id,from_user_id,channel,chat_id,text,message_type) VALUES(?,'taskflow_system','chat',?,?,'system')").run(digestId,chatId,"Результат исследователя");
+   db.prepare("INSERT INTO chat_message_queue(id,chat_id,role_id,delivery_id,message_id,session_generation,payload_json,status) VALUES(?,?,?,?,?,0,'{}','pending')").run("scope-test-queue",chatId,roleId,"subagent:fixture",digestId);
+   const child=await createScopedAssistantTask({...ctx,requestId:digestId,baseRevision:git(work,"rev-parse","HEAD")},vi.fn(),undefined,true);
+   try{
+    expect(child.tools.map(t=>t.name).sort()).toEqual(["bash","grep","read"]);
+    await child.tools.find(t=>t.name==="bash")!.execute("no-write",{command:"echo broken > b.ts"}).catch(()=>{});
+    expect(await readFile(join(child.cwd,"b.ts"),"utf8")).toBe("direct\n");
+    expect(await readFile(join(work,"b.ts"),"utf8")).toBe("direct\n");
+   }finally{await child.dispose();}
+   await expect(createScopedAssistantTask({...ctx,requestId:requestId2},vi.fn(),undefined,true)).rejects.toThrow("Не подтверждён серверный результат");
+
+  }finally{await task.dispose();}
+ }finally{await app.close();vi.unstubAllGlobals();await rm(dir,{recursive:true,force:true});}
+},30000);
+
+it.skipIf(process.platform!=="linux")("free document proposal has no question; actual protected Bash diff raises one owner pill automatically",async()=>{
+ vi.stubGlobal("fetch",async()=>{throw Error("No network in fixture");});
+ const app=await buildApp(),root=await realpath(await mkdtemp(join(tmpdir(),"tf-auto-scope-")));
+ try{
+  const {setOperationConfirmation}=await import("../src/runtime/operationConfirmation.js");
+  const {selectedScopeRevision}=await import("../src/runtime/scopedGitStage.js");
+  const chatId="chat-secretary",roleId="u-secretary",requestId="auto-scope-fixture";
+  setOperationConfirmation(chatId,true);
+  db.prepare("INSERT INTO chat_messages(id,from_user_id,channel,chat_id,text) VALUES(?,?,?,?,?)").run(requestId,"u1","chat",chatId,"Создай отчёт и скрипт");
+  const task=await createScopedAssistantTask({chatId,roleId,requestId,machineId:"server-110",root,baseRevision:await selectedScopeRevision(root)},vi.fn());
+  try{
+   const call=(name:string,args:any)=>task.tools.find(t=>t.name===name)!.execute("selective",args);
+   expect(JSON.parse((await call("taskflow_change_scope",{action:"propose",goal:"Создать отчёт",files:[{path:"REPORT.md",type:"create"}]})).content[0].text).status).toBe("approval_not_needed");
+   expect(questionsOfChat(chatId).filter(x=>x.status==="open")).toHaveLength(0);
+   await call("write",{path:"REPORT.md",content:"report"});
+   await call("bash",{command:"printf 'code' > run.ts"});
+   const pending=call("taskflow_change_scope",{action:"apply"});
+   const q=await vi.waitFor(()=>{const row=questionsOfChat(chatId).find(q=>q.status==="open"&&isWaiting(q.id));expect(row).toBeDefined();return row!;},{timeout:3000,interval:10});
+   await expect(readFile(join(root,"run.ts"),"utf8")).rejects.toThrow();
+   const url="/api/threads/"+chatId+"/questions/"+q.id+"/answer";
+   const owner=await app.inject({method:"POST",url,headers:{authorization:"Bearer "+app.jwt.sign({id:"u1"})},payload:{answers:[{questionIndex:0,selected:["Разрешить пакет"]}]}});
+   expect(owner.statusCode,owner.body).toBe(200);
+   expect(JSON.parse((await pending).content[0].text).status).toBe("applied");
+   expect(await readFile(join(root,"REPORT.md"),"utf8")).toBe("report");
+   expect(await readFile(join(root,"run.ts"),"utf8")).toBe("code");
+  }finally{await task.dispose();}
+ }finally{await app.close();vi.unstubAllGlobals();await rm(root,{recursive:true,force:true});}
+},30000);

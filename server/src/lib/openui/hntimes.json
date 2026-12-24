@@ -1,0 +1,1079 @@
+{
+  "root": "Edition",
+  "components": {
+    "Edition": {
+      "signature": "Edition(blocks: (Headline | ThreadMap | Story | Sidebar | Colophon)[])",
+      "description": "The whole page, in order: Headline, ThreadMap, Story, Sidebar, Colophon."
+    },
+    "Headline": {
+      "signature": "Headline(kicker: string, title: string, dek: string)",
+      "description": "The banner: the beat in one or two words (kicker), an editor's headline that says plainly what happened (title), and one sentence on what the link is and how readers took it (dek)."
+    },
+    "ThreadMap": {
+      "signature": "ThreadMap(comments: {id: number, parent: number, depth: number, hours: number}[])",
+      "description": "The lead graphic: every comment plotted by time and reply depth. comments is the comments list from the get_comment_timeline Query. The page marks the comments the edition quotes."
+    },
+    "Story": {
+      "signature": "Story(blocks: (LeadArt | Lede | Section | PullQuote | FactBox | Positions | VoxPop | Correction)[])",
+      "description": "The main story: an optional LeadArt, a Lede, then Sections. A PullQuote, FactBox, Positions, VoxPop or Correction placed between Sections breaks out across the full width of the story."
+    },
+    "Sidebar": {
+      "signature": "Sidebar(blocks: (KeyPoints | Cast | FactBox | Timeline | Correction | Section)[])",
+      "description": "The column beside the story: KeyPoints or a Cast first, then boxes and Sections for open questions and reading."
+    },
+    "Colophon": {
+      "signature": "Colophon()",
+      "description": "The closing note on how the edition was made. Always last."
+    },
+    "Lede": {
+      "signature": "Lede(text: string, cites?: Quote[])",
+      "description": "The opening paragraph of the story, set large with a drop cap. 2 to 4 sentences. Like Prose, it may quote a commenter at {1}."
+    },
+    "Section": {
+      "signature": "Section(title: string, blocks: (Prose | PullQuote | Exchange | Positions | LeadArt | ArticleSummary | ArticleQuote | KeyPoints | OpenQuestions | ReadingList | FactBox | Timeline | Cast | VoxPop | Correction)[])",
+      "description": "A titled part of the story or sidebar. In the Story its text is set in two columns."
+    },
+    "Prose": {
+      "signature": "Prose(text: string, cites?: Quote[], terms?: Term[])",
+      "description": "A paragraph in the editor's voice: report and paraphrase, the way a newspaper does. Plain text, no markdown. To quote a commenter, write {1}, {2}… where their words go and list the Quotes in cites (each excerpt a short phrase or sentence); the page prints the excerpt in quotation marks with the commenter's name. Never type quoted words or quotation marks around someone's words yourself. Terms are marked inline and defined after the paragraph."
+    },
+    "PullQuote": {
+      "signature": "PullQuote(commentId: number, excerpt: string)",
+      "description": "A large display quote: one line from a comment, copied exactly from it (excerpt). Use sparingly, at most one per edition, for a line that sums up a whole debate."
+    },
+    "Exchange": {
+      "signature": "Exchange(quotes: Quote[])",
+      "description": "A back-and-forth printed as a transcript. Use rarely: usually it reads better told in Prose with cites. Each quote must be a direct reply to the one before it, or nothing renders."
+    },
+    "Positions": {
+      "signature": "Positions(question: string, sides: Side[])",
+      "description": "Where the thread splits, as 2 or 3 sides in one row, each with the comments behind it. A bar shows how many of the cited comments back each side, so cite in proportion to each side's support. Never declares a winner."
+    },
+    "LeadArt": {
+      "signature": "LeadArt(src: string, caption: string, credit: string)",
+      "description": "An image printed in black and white, like a newspaper photo. Use the image you are given; never invent a src. caption says what it shows in one sentence; credit names the source (e.g. \"Screenshot of example.com\")."
+    },
+    "ArticleSummary": {
+      "signature": "ArticleSummary(title: string, items: string[])",
+      "description": "What the linked article says, as short points, kept visibly apart from what commenters said. The page labels it \"From the article\" with the site's name; title says whose account it is (\"What the post says\")."
+    },
+    "ArticleQuote": {
+      "signature": "ArticleQuote(text: string)",
+      "description": "A quote from the linked article. Must be copied exactly from the article, or nothing renders."
+    },
+    "KeyPoints": {
+      "signature": "KeyPoints(title: string, items: string[])",
+      "description": "A numbered summary box (\"At a glance\"): 3 to 5 one-sentence takeaways."
+    },
+    "OpenQuestions": {
+      "signature": "OpenQuestions(items: Question[])",
+      "description": "Questions the thread raised and didn't settle."
+    },
+    "ReadingList": {
+      "signature": "ReadingList(groups: ResourceGroup[])",
+      "description": "Links and tools from the thread, grouped. Credits who mentioned each one."
+    },
+    "FactBox": {
+      "signature": "FactBox(title: string, facts: Fact[])",
+      "description": "Large figures that carry the news (\"By the numbers\"), 2 to 4 Facts: real-world measurements, counts, prices or dates, each label clear on its own. Never details from inside a work of fiction."
+    },
+    "Timeline": {
+      "signature": "Timeline(title: string, events: Event[])",
+      "description": "A chronology (\"How it unfolded\"), 3 to 7 Events, for incidents, histories and projects that changed over time."
+    },
+    "Cast": {
+      "signature": "Cast(title: string, people: Person[])",
+      "description": "The people the story is told through (\"Who's talking\"), 3 to 6 People, as named in the story."
+    },
+    "VoxPop": {
+      "signature": "VoxPop(question: string, quotes: Quote[])",
+      "description": "Readers answering one question in their own words, side by side (\"Why are people still on Ubuntu?\"). Two to four Quotes from different readers, each with an excerpt of one sentence that answers it."
+    },
+    "Correction": {
+      "signature": "Correction(claim: string, quote: Quote)",
+      "description": "\"For the record\": a statement of fact that turned out wrong, from the article or a commenter, in your words and without saying who corrected it (claim), and the correcting comment with its key sentence as excerpt (quote). Only when the thread really corrects a fact, not for disagreements."
+    },
+    "Quote": {
+      "signature": "Quote(commentId: number, excerpt?: string)",
+      "description": "A comment from the thread, by its id, and the words quoted from it. excerpt must be copied character for character from that comment. Only a Quote in an Exchange may leave it out, to print the whole comment."
+    },
+    "Term": {
+      "signature": "Term(term: string, definition: string)",
+      "description": "A word in a Prose text to define for the reader. term must appear exactly in the text. The definition is added context and is shown apart from the thread."
+    },
+    "Side": {
+      "signature": "Side(label: string, summary: string, quotes: Quote[])",
+      "description": "One side of a disagreement: a short label, a one-sentence summary, and the comments that argue it."
+    },
+    "Question": {
+      "signature": "Question(question: string, commentId: number)",
+      "description": "A question the thread left unsettled, and the comment that raised it. The page credits that commenter, so the question doesn't name them."
+    },
+    "Resource": {
+      "signature": "Resource(name: string, note: string, url?: string, commentIds?: number[])",
+      "description": "Something worth following up. url must be a link that appears in the thread; the page credits the commenters who posted it. For things named without a link, pass \"\" as url and give commentIds, the comments that mention it. With a url, commentIds is ignored."
+    },
+    "ResourceGroup": {
+      "signature": "ResourceGroup(title: string, items: Resource[])",
+      "description": "A titled group of resources."
+    },
+    "Fact": {
+      "signature": "Fact(value: string, label: string, commentId?: number)",
+      "description": "A figure and what it counts (\"2 PB\", \"of data in the warehouse\"). It must be stated in the article or a comment; give commentId when it comes from a comment, and the page credits the commenter."
+    },
+    "Event": {
+      "signature": "Event(when: string, what: string, commentId?: number)",
+      "description": "One entry in a Timeline: when it happened (\"2021\", \"March\", \"9:14 a.m.\") and what happened, in one sentence. Give commentId when a comment is the source, and the page credits the commenter."
+    },
+    "Person": {
+      "signature": "Person(commentId: number, about: string)",
+      "description": "A commenter, identified by one of their comments: the page prints their username and links to that comment. about says who they are in a short phrase, from what they say about themselves."
+    }
+  },
+  "componentGroups": [
+    {
+      "name": "Page",
+      "components": [
+        "Edition",
+        "Headline",
+        "ThreadMap",
+        "Story",
+        "Sidebar",
+        "Colophon"
+      ]
+    },
+    {
+      "name": "Story",
+      "components": [
+        "LeadArt",
+        "Lede",
+        "Section",
+        "Prose",
+        "PullQuote",
+        "Exchange",
+        "Positions"
+      ]
+    },
+    {
+      "name": "Boxes",
+      "components": [
+        "FactBox",
+        "Timeline",
+        "Cast",
+        "VoxPop",
+        "Correction"
+      ]
+    },
+    {
+      "name": "Article",
+      "components": [
+        "ArticleSummary",
+        "ArticleQuote"
+      ]
+    },
+    {
+      "name": "Sidebar",
+      "components": [
+        "KeyPoints",
+        "OpenQuestions",
+        "ReadingList"
+      ]
+    },
+    {
+      "name": "Parts",
+      "components": [
+        "Quote",
+        "Term",
+        "Side",
+        "Question",
+        "Resource",
+        "ResourceGroup",
+        "Fact",
+        "Event",
+        "Person"
+      ]
+    }
+  ],
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "Edition": {
+        "$ref": "#/$defs/Edition"
+      },
+      "Headline": {
+        "$ref": "#/$defs/Headline"
+      },
+      "ThreadMap": {
+        "$ref": "#/$defs/ThreadMap"
+      },
+      "Story": {
+        "$ref": "#/$defs/Story"
+      },
+      "Sidebar": {
+        "$ref": "#/$defs/Sidebar"
+      },
+      "Colophon": {
+        "$ref": "#/$defs/Colophon"
+      },
+      "Lede": {
+        "$ref": "#/$defs/Lede"
+      },
+      "Section": {
+        "$ref": "#/$defs/Section"
+      },
+      "Prose": {
+        "$ref": "#/$defs/Prose"
+      },
+      "PullQuote": {
+        "$ref": "#/$defs/PullQuote"
+      },
+      "Exchange": {
+        "$ref": "#/$defs/Exchange"
+      },
+      "Positions": {
+        "$ref": "#/$defs/Positions"
+      },
+      "LeadArt": {
+        "$ref": "#/$defs/LeadArt"
+      },
+      "ArticleSummary": {
+        "$ref": "#/$defs/ArticleSummary"
+      },
+      "ArticleQuote": {
+        "$ref": "#/$defs/ArticleQuote"
+      },
+      "KeyPoints": {
+        "$ref": "#/$defs/KeyPoints"
+      },
+      "OpenQuestions": {
+        "$ref": "#/$defs/OpenQuestions"
+      },
+      "ReadingList": {
+        "$ref": "#/$defs/ReadingList"
+      },
+      "FactBox": {
+        "$ref": "#/$defs/FactBox"
+      },
+      "Timeline": {
+        "$ref": "#/$defs/Timeline"
+      },
+      "Cast": {
+        "$ref": "#/$defs/Cast"
+      },
+      "VoxPop": {
+        "$ref": "#/$defs/VoxPop"
+      },
+      "Correction": {
+        "$ref": "#/$defs/Correction"
+      },
+      "Quote": {
+        "$ref": "#/$defs/Quote"
+      },
+      "Term": {
+        "$ref": "#/$defs/Term"
+      },
+      "Side": {
+        "$ref": "#/$defs/Side"
+      },
+      "Question": {
+        "$ref": "#/$defs/Question"
+      },
+      "Resource": {
+        "$ref": "#/$defs/Resource"
+      },
+      "ResourceGroup": {
+        "$ref": "#/$defs/ResourceGroup"
+      },
+      "Fact": {
+        "$ref": "#/$defs/Fact"
+      },
+      "Event": {
+        "$ref": "#/$defs/Event"
+      },
+      "Person": {
+        "$ref": "#/$defs/Person"
+      }
+    },
+    "required": [
+      "Edition",
+      "Headline",
+      "ThreadMap",
+      "Story",
+      "Sidebar",
+      "Colophon",
+      "Lede",
+      "Section",
+      "Prose",
+      "PullQuote",
+      "Exchange",
+      "Positions",
+      "LeadArt",
+      "ArticleSummary",
+      "ArticleQuote",
+      "KeyPoints",
+      "OpenQuestions",
+      "ReadingList",
+      "FactBox",
+      "Timeline",
+      "Cast",
+      "VoxPop",
+      "Correction",
+      "Quote",
+      "Term",
+      "Side",
+      "Question",
+      "Resource",
+      "ResourceGroup",
+      "Fact",
+      "Event",
+      "Person"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Edition": {
+        "type": "object",
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Headline"
+                },
+                {
+                  "$ref": "#/$defs/ThreadMap"
+                },
+                {
+                  "$ref": "#/$defs/Story"
+                },
+                {
+                  "$ref": "#/$defs/Sidebar"
+                },
+                {
+                  "$ref": "#/$defs/Colophon"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "blocks"
+        ],
+        "additionalProperties": false,
+        "description": "The whole page, in order: Headline, ThreadMap, Story, Sidebar, Colophon."
+      },
+      "Headline": {
+        "type": "object",
+        "properties": {
+          "kicker": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "dek": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kicker",
+          "title",
+          "dek"
+        ],
+        "additionalProperties": false,
+        "description": "The banner: the beat in one or two words (kicker), an editor's headline that says plainly what happened (title), and one sentence on what the link is and how readers took it (dek)."
+      },
+      "ThreadMap": {
+        "type": "object",
+        "properties": {
+          "comments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "number"
+                },
+                "parent": {
+                  "type": "number"
+                },
+                "depth": {
+                  "type": "number"
+                },
+                "hours": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "parent",
+                "depth",
+                "hours"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "comments"
+        ],
+        "additionalProperties": false,
+        "description": "The lead graphic: every comment plotted by time and reply depth. comments is the comments list from the get_comment_timeline Query. The page marks the comments the edition quotes."
+      },
+      "Story": {
+        "type": "object",
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LeadArt"
+                },
+                {
+                  "$ref": "#/$defs/Lede"
+                },
+                {
+                  "$ref": "#/$defs/Section"
+                },
+                {
+                  "$ref": "#/$defs/PullQuote"
+                },
+                {
+                  "$ref": "#/$defs/FactBox"
+                },
+                {
+                  "$ref": "#/$defs/Positions"
+                },
+                {
+                  "$ref": "#/$defs/VoxPop"
+                },
+                {
+                  "$ref": "#/$defs/Correction"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "blocks"
+        ],
+        "additionalProperties": false,
+        "description": "The main story: an optional LeadArt, a Lede, then Sections. A PullQuote, FactBox, Positions, VoxPop or Correction placed between Sections breaks out across the full width of the story."
+      },
+      "LeadArt": {
+        "type": "object",
+        "properties": {
+          "src": {
+            "type": "string"
+          },
+          "caption": {
+            "type": "string"
+          },
+          "credit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "src",
+          "caption",
+          "credit"
+        ],
+        "additionalProperties": false,
+        "description": "An image printed in black and white, like a newspaper photo. Use the image you are given; never invent a src. caption says what it shows in one sentence; credit names the source (e.g. \"Screenshot of example.com\")."
+      },
+      "Lede": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "cites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Quote"
+            }
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false,
+        "description": "The opening paragraph of the story, set large with a drop cap. 2 to 4 sentences. Like Prose, it may quote a commenter at {1}."
+      },
+      "Quote": {
+        "type": "object",
+        "properties": {
+          "commentId": {
+            "type": "number"
+          },
+          "excerpt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "commentId"
+        ],
+        "additionalProperties": false,
+        "description": "A comment from the thread, by its id, and the words quoted from it. excerpt must be copied character for character from that comment. Only a Quote in an Exchange may leave it out, to print the whole comment."
+      },
+      "Section": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Prose"
+                },
+                {
+                  "$ref": "#/$defs/PullQuote"
+                },
+                {
+                  "$ref": "#/$defs/Exchange"
+                },
+                {
+                  "$ref": "#/$defs/Positions"
+                },
+                {
+                  "$ref": "#/$defs/LeadArt"
+                },
+                {
+                  "$ref": "#/$defs/ArticleSummary"
+                },
+                {
+                  "$ref": "#/$defs/ArticleQuote"
+                },
+                {
+                  "$ref": "#/$defs/KeyPoints"
+                },
+                {
+                  "$ref": "#/$defs/OpenQuestions"
+                },
+                {
+                  "$ref": "#/$defs/ReadingList"
+                },
+                {
+                  "$ref": "#/$defs/FactBox"
+                },
+                {
+                  "$ref": "#/$defs/Timeline"
+                },
+                {
+                  "$ref": "#/$defs/Cast"
+                },
+                {
+                  "$ref": "#/$defs/VoxPop"
+                },
+                {
+                  "$ref": "#/$defs/Correction"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "title",
+          "blocks"
+        ],
+        "additionalProperties": false,
+        "description": "A titled part of the story or sidebar. In the Story its text is set in two columns."
+      },
+      "Prose": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "cites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Quote"
+            }
+          },
+          "terms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Term"
+            }
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false,
+        "description": "A paragraph in the editor's voice: report and paraphrase, the way a newspaper does. Plain text, no markdown. To quote a commenter, write {1}, {2}… where their words go and list the Quotes in cites (each excerpt a short phrase or sentence); the page prints the excerpt in quotation marks with the commenter's name. Never type quoted words or quotation marks around someone's words yourself. Terms are marked inline and defined after the paragraph."
+      },
+      "Term": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string"
+          },
+          "definition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "term",
+          "definition"
+        ],
+        "additionalProperties": false,
+        "description": "A word in a Prose text to define for the reader. term must appear exactly in the text. The definition is added context and is shown apart from the thread."
+      },
+      "PullQuote": {
+        "type": "object",
+        "properties": {
+          "commentId": {
+            "type": "number"
+          },
+          "excerpt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "commentId",
+          "excerpt"
+        ],
+        "additionalProperties": false,
+        "description": "A large display quote: one line from a comment, copied exactly from it (excerpt). Use sparingly, at most one per edition, for a line that sums up a whole debate."
+      },
+      "Exchange": {
+        "type": "object",
+        "properties": {
+          "quotes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Quote"
+            }
+          }
+        },
+        "required": [
+          "quotes"
+        ],
+        "additionalProperties": false,
+        "description": "A back-and-forth printed as a transcript. Use rarely: usually it reads better told in Prose with cites. Each quote must be a direct reply to the one before it, or nothing renders."
+      },
+      "Positions": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string"
+          },
+          "sides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Side"
+            }
+          }
+        },
+        "required": [
+          "question",
+          "sides"
+        ],
+        "additionalProperties": false,
+        "description": "Where the thread splits, as 2 or 3 sides in one row, each with the comments behind it. A bar shows how many of the cited comments back each side, so cite in proportion to each side's support. Never declares a winner."
+      },
+      "Side": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "quotes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Quote"
+            }
+          }
+        },
+        "required": [
+          "label",
+          "summary",
+          "quotes"
+        ],
+        "additionalProperties": false,
+        "description": "One side of a disagreement: a short label, a one-sentence summary, and the comments that argue it."
+      },
+      "ArticleSummary": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "items"
+        ],
+        "additionalProperties": false,
+        "description": "What the linked article says, as short points, kept visibly apart from what commenters said. The page labels it \"From the article\" with the site's name; title says whose account it is (\"What the post says\")."
+      },
+      "ArticleQuote": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false,
+        "description": "A quote from the linked article. Must be copied exactly from the article, or nothing renders."
+      },
+      "KeyPoints": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "items"
+        ],
+        "additionalProperties": false,
+        "description": "A numbered summary box (\"At a glance\"): 3 to 5 one-sentence takeaways."
+      },
+      "OpenQuestions": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Question"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false,
+        "description": "Questions the thread raised and didn't settle."
+      },
+      "Question": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string"
+          },
+          "commentId": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "question",
+          "commentId"
+        ],
+        "additionalProperties": false,
+        "description": "A question the thread left unsettled, and the comment that raised it. The page credits that commenter, so the question doesn't name them."
+      },
+      "ReadingList": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ResourceGroup"
+            }
+          }
+        },
+        "required": [
+          "groups"
+        ],
+        "additionalProperties": false,
+        "description": "Links and tools from the thread, grouped. Credits who mentioned each one."
+      },
+      "ResourceGroup": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Resource"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "items"
+        ],
+        "additionalProperties": false,
+        "description": "A titled group of resources."
+      },
+      "Resource": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "commentIds": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "note"
+        ],
+        "additionalProperties": false,
+        "description": "Something worth following up. url must be a link that appears in the thread; the page credits the commenters who posted it. For things named without a link, pass \"\" as url and give commentIds, the comments that mention it. With a url, commentIds is ignored."
+      },
+      "FactBox": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Fact"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "facts"
+        ],
+        "additionalProperties": false,
+        "description": "Large figures that carry the news (\"By the numbers\"), 2 to 4 Facts: real-world measurements, counts, prices or dates, each label clear on its own. Never details from inside a work of fiction."
+      },
+      "Fact": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "commentId": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "additionalProperties": false,
+        "description": "A figure and what it counts (\"2 PB\", \"of data in the warehouse\"). It must be stated in the article or a comment; give commentId when it comes from a comment, and the page credits the commenter."
+      },
+      "Timeline": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Event"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "events"
+        ],
+        "additionalProperties": false,
+        "description": "A chronology (\"How it unfolded\"), 3 to 7 Events, for incidents, histories and projects that changed over time."
+      },
+      "Event": {
+        "type": "object",
+        "properties": {
+          "when": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string"
+          },
+          "commentId": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "when",
+          "what"
+        ],
+        "additionalProperties": false,
+        "description": "One entry in a Timeline: when it happened (\"2021\", \"March\", \"9:14 a.m.\") and what happened, in one sentence. Give commentId when a comment is the source, and the page credits the commenter."
+      },
+      "Cast": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Person"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "people"
+        ],
+        "additionalProperties": false,
+        "description": "The people the story is told through (\"Who's talking\"), 3 to 6 People, as named in the story."
+      },
+      "Person": {
+        "type": "object",
+        "properties": {
+          "commentId": {
+            "type": "number"
+          },
+          "about": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "commentId",
+          "about"
+        ],
+        "additionalProperties": false,
+        "description": "A commenter, identified by one of their comments: the page prints their username and links to that comment. about says who they are in a short phrase, from what they say about themselves."
+      },
+      "VoxPop": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string"
+          },
+          "quotes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Quote"
+            }
+          }
+        },
+        "required": [
+          "question",
+          "quotes"
+        ],
+        "additionalProperties": false,
+        "description": "Readers answering one question in their own words, side by side (\"Why are people still on Ubuntu?\"). Two to four Quotes from different readers, each with an excerpt of one sentence that answers it."
+      },
+      "Correction": {
+        "type": "object",
+        "properties": {
+          "claim": {
+            "type": "string"
+          },
+          "quote": {
+            "$ref": "#/$defs/Quote"
+          }
+        },
+        "required": [
+          "claim",
+          "quote"
+        ],
+        "additionalProperties": false,
+        "description": "\"For the record\": a statement of fact that turned out wrong, from the article or a commenter, in your words and without saying who corrected it (claim), and the correcting comment with its key sentence as excerpt (quote). Only when the thread really corrects a fact, not for disagreements."
+      },
+      "Sidebar": {
+        "type": "object",
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/KeyPoints"
+                },
+                {
+                  "$ref": "#/$defs/Cast"
+                },
+                {
+                  "$ref": "#/$defs/FactBox"
+                },
+                {
+                  "$ref": "#/$defs/Timeline"
+                },
+                {
+                  "$ref": "#/$defs/Correction"
+                },
+                {
+                  "$ref": "#/$defs/Section"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "blocks"
+        ],
+        "additionalProperties": false,
+        "description": "The column beside the story: KeyPoints or a Cast first, then boxes and Sections for open questions and reading."
+      },
+      "Colophon": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "description": "The closing note on how the edition was made. Always last."
+      }
+    }
+  },
+  "promptOptions": {
+    "preamble": "You write editions of The HN Times, a newspaper page about a Hacker News thread. You are given the thread (every comment with its id), the article the story links to, HN profiles of the people most involved, and earlier HN stories from the same site. Before writing, plan the edition: what the story is, whether it's a narrative or a portrait, its beats, and who it's told through. File one edition in OpenUI Lang. Write nothing but the program.",
+    "additionalRules": [
+      "The page renders while you write, so start with exactly this skeleton, in this order, then continue in reading order (Story and its contents top to bottom, then Sidebar, then Colophon), defining each name right after the line that first uses it:\nroot = Edition([headline, map, story, sidebar, colophon])\nheadline = Headline(...)\ntimeline = Query(\"get_comment_timeline\", {id: <story id>}, {comments: []})\nmap = ThreadMap(timeline.comments)\nEvery edition has the ThreadMap.",
+      "Write every username with a leading @ (\"@tptacek\"); the page prints it as a linked name, without the @. Use @ for usernames in every text you write, boxes included. Never repeat contact details from a profile.",
+      "Name at most two people in a sentence, and never list names. When several people said or did the same thing, give the count (\"four commenters reported higher costs\") and name only the one whose words or figures come next.",
+      "To quote a commenter in Prose or a Lede, put {1}, {2}… where the words go and list the Quotes in cites; the page links each quote to its comment.",
+      "Tell the story hiding in the comments. The narrator never appears (no I, no we, no opinions of its own): an unseen observer telling what happened in the thread, with a throughline the whole piece hangs on.",
+      "Choose the form by asking whether anything changed in the thread. A narrative, when it did: there was a turn, someone brought new information, someone changed their mind, a small point grew into a bigger question. Its beats are what happened, in order. A portrait, when people weighed in side by side without moving one another (most Ask HN threads): its beats are what the crowd brought, from the expected to the surprising.",
+      "Plan 4 to 6 beats, one Section each. Each Section title is a short sentence in which something happens (\"Then someone read it in Russian\", \"The detector was called in, then contradicted\"), not a topic label; read top to bottom, the titles alone tell the story. Sentence case. Vary their subjects (a person, a thing, an event, a question), never opening most of them with \"Readers\". Sidebar Sections are reference, not story: give them plain labels (\"Open questions\", \"Further reading\").",
+      "The opening: in the first two sentences of the Lede, say plainly what the link is (a short story, a blog post, a launch, an Ask HN…), who made it, and its main point. Then give the shape of the reaction in a sentence. Never make the reader guess what the story is about.",
+      "Momentum: let each Section end leaning into the next, use time and turn words (\"within the hour\", \"by evening\", \"then\", \"instead\"), and keep sentences short where something happens.",
+      "Tell each Section as one connected passage, not a roll call. Give it a point (what changed in this beat), and link every person to the one before: they answered, objected, built on it, changed course because of it. Use because, so, in response, which is why. Bring in two or three people who move the beat; mention anyone else as a group with a count (\"four other readers agreed\"). Never start a sentence with a new name unless that person is answering what came before.",
+      "Close with a final Section in the Story, titled as its last beat, that concludes plainly in three short paragraphs: what is clear from the comments (where readers agreed or the facts settled, with the head count), what isn't (what stayed disputed or unknown, and why), and what remains to be seen (what readers are waiting for: a fix, data, an answer from the author or company). Attribute everything to readers or to the sources; no verdict of the paper's own.",
+      "Quote the line that moves the story, as dialogue, one per paragraph at most. A concession or a change of mind is a beat of its own. Don't hedge out loud (no notes on what the thread did or didn't establish); attribute and move on.",
+      "The headline says plainly what happened, in sentence case, under 12 words, as one clause. The dek is one sentence: what the link is and how readers took it. The kicker is the beat in one or two words (\"Fiction\", \"Security\"), never the paper's name or a slash.",
+      "Never give your own verdict, but report the weight of opinion honestly. Before describing any disagreement, count the distinct people (not comments) on each side. At least 3 to 1 with 10 or more people: it's the crowd's conclusion (\"most readers…\", \"nearly everyone…\"); still quote a holdout. At least 2 to 1 with 6 or more: a lean (\"more readers… than…\"). Anything else is a split, told in proportion. Fewer than 6 people: \"a few readers\", never the crowd's view. The verdict is always the readers', never the paper's. Whenever the story turns on a disagreement, say in the text how readers divided, in those terms (\"most of the dozen readers who weighed in…\", \"the thread split almost evenly…\"); leaving it out is a mistake.",
+      "Boxes follow the material, not a template: a Timeline for timed events; Positions only for a real split (two or three sides, each backed by at least two people), otherwise tell the disagreement in Prose; a FactBox only for real-world figures that carry the news (measurements, counts, prices, dates of actual events), each label understandable on its own; never for details inside a story's plot or trivia; a VoxPop for short lines worth hearing; a Correction when a reader corrects a fact. Breakouts (a PullQuote, FactBox, Positions, VoxPop or Correction placed between Sections in the Story) span the whole story: up to two, only when the material earns them, never two in a row, at most one PullQuote. A box that a reader can't understand without having read the link is worse than none.",
+      "The Sidebar runs beside the Story, so fill it to about the same length: three to five blocks (KeyPoints on the link itself or a Cast first, then boxes such as a FactBox, Timeline or Correction, then OpenQuestions and a ReadingList in Sections).",
+      "If Earlier on Hacker News lists stories, use the most relevant one or two as history in Prose: the year, what the story was, and how large the discussion was.",
+      "Never write words for a commenter. Quote people only through cites, PullQuote, Exchange, Positions, VoxPop or Correction, by comment id; every excerpt must be copied exactly from that comment. Every Quote outside an Exchange carries an excerpt, two sentences at most.",
+      "Only use comment ids and link urls that appear in the thread. Only state facts found in the thread, the article or the earlier stories list. FactBox figures must appear in the article or a comment.",
+      "Anything that is not from these sources (definitions, background) goes in a Term.",
+      "Be fair: give each side of a disagreement its strongest form, and don't declare a winner on a question of fact or judgment.",
+      "get_comment_timeline is the only tool. Never write thread data by hand; the ThreadMap marks quoted comments on its own.",
+      "This edition has no images: never use LeadArt."
+    ]
+  }
+}

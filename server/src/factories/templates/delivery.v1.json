@@ -1,0 +1,141 @@
+{
+  "slug": "delivery",
+  "version": 1,
+  "name": "Доставка",
+  "description": "Техническое решение, реализация, проверка и критический вердикт по результату.",
+  "finish_policy": "auto",
+  "input_schema": {},
+  "output_schema": {},
+  "nodes": [
+    {
+      "key": "context",
+      "kind": "context",
+      "title": "Контекст задачи",
+      "config": {
+        "sources": [
+          "task"
+        ],
+        "include": {
+          "task_fields": [
+            "title",
+            "description",
+            "status",
+            "priority",
+            "due_date"
+          ]
+        },
+        "max_tokens": 8000
+      },
+      "output_contract": {
+        "artifact_key": "context",
+        "kind": "context"
+      }
+    },
+    {
+      "key": "architecture",
+      "kind": "worker",
+      "title": "Техническое решение",
+      "config": {
+        "prompt": "Спроектируй минимальное техническое решение задачи: варианты, выбранное решение, последствия, риски и способ проверки. Верни артефакт architecture (kind=json) с payload {\"context\":\"...\",\"options\":[],\"decision\":\"...\",\"consequences\":[],\"verification\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": {
+          "tier": "strong"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 16,
+        "timeout_sec": 900
+      },
+      "output_contract": {
+        "artifact_key": "architecture",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "implementation",
+      "kind": "worker",
+      "title": "Реализация",
+      "config": {
+        "prompt": "Реализуй задачу по решению architecture. Работай только в рабочей папке узла; внеси минимальные правки по делу и выполни доступные проверки. Верни артефакт implementation (kind=result) с payload {\"summary\":\"...\",\"changed_files\":[],\"checks\":[],\"limitations\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "edit_test",
+        "model_policy": {
+          "tier": "standard"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 30,
+        "timeout_sec": 1500
+      },
+      "output_contract": {
+        "artifact_key": "implementation",
+        "kind": "result"
+      }
+    },
+    {
+      "key": "qa",
+      "kind": "worker",
+      "title": "Проверка",
+      "config": {
+        "prompt": "Проверь реализацию по карточке и артефактам architecture/implementation: выполни доступные тесты и сценарии приёмки, ничего не исправляй. Верни артефакт qa_report (kind=report) с payload {\"acceptance_matrix\":[],\"evidence\":[],\"defects\":[],\"recommendation\":\"...\"} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "edit_test",
+        "model_policy": {
+          "tier": "standard"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 20,
+        "timeout_sec": 1200
+      },
+      "output_contract": {
+        "artifact_key": "qa_report",
+        "kind": "report"
+      }
+    },
+    {
+      "key": "critic",
+      "kind": "worker",
+      "title": "Критическая оценка",
+      "config": {
+        "prompt": "Сверь результат с задачей, критериями готовности и отчётом qa. Ничего не меняй. Верни артефакт review_result (kind=json) с payload {\"verdict\":\"approved|changes_requested|blocked\",\"summary\":\"...\",\"findings\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": {
+          "tier": "strong"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 12,
+        "timeout_sec": 600
+      },
+      "output_contract": {
+        "artifact_key": "review_result",
+        "kind": "json"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "context",
+      "to": "architecture",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "architecture",
+      "to": "implementation",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "implementation",
+      "to": "qa",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "qa",
+      "to": "critic",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    }
+  ]
+}

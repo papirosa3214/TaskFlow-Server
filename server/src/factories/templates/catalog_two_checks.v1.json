@@ -1,0 +1,129 @@
+{
+  "slug": "catalog_two_checks",
+  "version": 1,
+  "name": "Проверить задачу с двух сторон",
+  "description": "Два независимых шага: проверка требований и поиск рисков. Обе оценки собираются вместе; третьего вызова модели нет.",
+  "kind": "dag",
+  "finish_policy": "auto",
+  "nodes": [
+    {
+      "key": "start",
+      "kind": "trigger",
+      "title": "Ручной старт",
+      "config": {},
+      "output_contract": {
+        "artifact_key": "start",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "task_context",
+      "kind": "context",
+      "title": "Взять задачу и ожидаемый результат",
+      "config": {
+        "sources": [
+          "task"
+        ],
+        "include": {
+          "task_fields": [
+            "title",
+            "description",
+            "expected_result"
+          ]
+        },
+        "max_tokens": 2500
+      },
+      "output_contract": {
+        "artifact_key": "context",
+        "kind": "context"
+      }
+    },
+    {
+      "key": "coverage",
+      "kind": "worker",
+      "title": "Сверить требования",
+      "config": {
+        "instruction": "Проверь, все ли ожидаемые результаты можно однозначно проверить. Не меняй файлы. Верни короткий вывод в поле text артефакта coverage.",
+        "tool_preset": "read_only"
+      },
+      "output_contract": {
+        "artifact_key": "coverage",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "risks",
+      "kind": "worker",
+      "title": "Найти риски отдельно",
+      "config": {
+        "instruction": "Найди пробелы, спорные допущения и риски по карточке. Не меняй файлы. Верни короткий вывод в поле text артефакта risks.",
+        "tool_preset": "read_only"
+      },
+      "output_contract": {
+        "artifact_key": "risks",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "both",
+      "kind": "merge",
+      "title": "Собрать две проверки",
+      "config": {
+        "mode": "all",
+        "include": [
+          "coverage",
+          "risks"
+        ]
+      },
+      "output_contract": {
+        "artifact_key": "both",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "two_checks",
+      "kind": "text",
+      "title": "Показать оба вывода",
+      "config": {
+        "text": "## Требования\n{{artifacts.both.merged.coverage.text}}\n\n## Риски\n{{artifacts.both.merged.risks.text}}",
+        "format": "markdown"
+      },
+      "output_contract": {
+        "artifact_key": "report",
+        "kind": "text"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "start",
+      "to": "task_context",
+      "when": "on_success"
+    },
+    {
+      "from": "task_context",
+      "to": "coverage",
+      "when": "on_success"
+    },
+    {
+      "from": "task_context",
+      "to": "risks",
+      "when": "on_success"
+    },
+    {
+      "from": "coverage",
+      "to": "both",
+      "when": "on_success"
+    },
+    {
+      "from": "risks",
+      "to": "both",
+      "when": "on_success"
+    },
+    {
+      "from": "both",
+      "to": "two_checks",
+      "when": "on_success"
+    }
+  ]
+}

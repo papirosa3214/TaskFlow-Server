@@ -1,0 +1,28 @@
+# Один бот — один экземпляр шлюза (схема: docs/2026-11-12-telegram-multi-bot-scheme.md).
+# `%i` — внутренний номер бота в реестре (числовой bot_id из getMe).
+# Токена и секрета в юните НЕТ: юнит несёт только имена ключей хранилища,
+# значения шлюз читает `vault-get.py` при старте (см. gateway.mjs).
+[Unit]
+Description=TaskFlow Telegram gateway for bot %i
+After=network-online.target taskflow-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Проекты/New-Todoist/server
+EnvironmentFile=%h/.config/taskflow/telegram-gateway.env
+Environment=TASKFLOW_TELEGRAM_BOT_ID=%i
+Environment=TASKFLOW_TELEGRAM_TOKEN_KEY=TASKFLOW_TG_BOT_%i_TOKEN
+Environment=TASKFLOW_TELEGRAM_SECRET_KEY=TASKFLOW_TG_BOT_%i_SECRET
+Environment=TELEGRAM_GATEWAY_STATE=%h/.local/state/taskflow-telegram-gateway/%i/state.json
+ExecStart=%h/.nvm/versions/node/v22.23.1/bin/node --use-env-proxy %h/Проекты/New-Todoist/server/integrations/telegram-gateway/gateway.mjs
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.local/state/taskflow-telegram-gateway
+
+[Install]
+WantedBy=default.target

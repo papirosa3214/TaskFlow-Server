@@ -1,0 +1,88 @@
+{
+  "slug": "catalog_review_handoff",
+  "version": 1,
+  "name": "Подготовить критерии и проверить результат",
+  "description": "Собирает контекст и формулирует критерии; затем навык проверки оформляет замечания. Два модельных шага только при запуске.",
+  "kind": "dag",
+  "finish_policy": "auto",
+  "nodes": [
+    {
+      "key": "start",
+      "kind": "trigger",
+      "title": "Ручной старт",
+      "config": {},
+      "output_contract": {
+        "artifact_key": "start",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "task_context",
+      "kind": "context",
+      "title": "Взять задачу и ожидаемый результат",
+      "config": {
+        "sources": [
+          "task"
+        ],
+        "include": {
+          "task_fields": [
+            "title",
+            "description",
+            "expected_result"
+          ]
+        },
+        "max_tokens": 2500
+      },
+      "output_contract": {
+        "artifact_key": "context",
+        "kind": "context"
+      }
+    },
+    {
+      "key": "criteria",
+      "kind": "worker",
+      "title": "Выделить проверяемые критерии",
+      "config": {
+        "instruction": "Из описания задачи и ожидаемого результата выдели только критерии, которые можно проверить. Не меняй файлы. Сохрани критерии в артефакт criteria.",
+        "role_title": "Аналитик",
+        "tool_preset": "read_only"
+      },
+      "output_contract": {
+        "artifact_key": "criteria",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "review",
+      "kind": "skill",
+      "title": "Проверить по критериям",
+      "config": {
+        "skill_id": "task-review",
+        "version": 1,
+        "instruction": "Используй артефакт criteria. Отделяй проверенные факты от непроверенных. Не меняй файлы.",
+        "tool_preset": "read_only"
+      },
+      "output_contract": {
+        "artifact_key": "review",
+        "kind": "result"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "start",
+      "to": "task_context",
+      "when": "on_success"
+    },
+    {
+      "from": "task_context",
+      "to": "criteria",
+      "when": "on_success"
+    },
+    {
+      "from": "criteria",
+      "to": "review",
+      "when": "on_success"
+    }
+  ]
+}

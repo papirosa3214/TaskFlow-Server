@@ -1,0 +1,79 @@
+{
+  "sources": [
+    "https://api.openf1.org/v1/session_result?session_key=9908",
+    "https://api.openf1.org/v1/drivers?session_key=9908"
+  ],
+  "sessionLabel": "2025 Monza · Qualifying",
+  "comparison": [
+    {
+      "label": "Position",
+      "values": [
+        4,
+        2
+      ],
+      "better": "lower"
+    },
+    {
+      "label": "Best lap (s)",
+      "values": [
+        79.007,
+        78.869
+      ],
+      "better": "lower"
+    },
+    {
+      "label": "Gap to pole (s)",
+      "values": [
+        0.215,
+        0.077
+      ],
+      "better": "lower"
+    },
+    {
+      "label": "Laps",
+      "values": [
+        20,
+        21
+      ],
+      "better": "higher"
+    }
+  ],
+  "ranking": [
+    {
+      "label": "VER",
+      "code": "VER",
+      "value": 0,
+      "display": "+0.000s"
+    },
+    {
+      "label": "NOR",
+      "code": "NOR",
+      "value": 0.077,
+      "display": "+0.077s"
+    },
+    {
+      "label": "PIA",
+      "code": "PIA",
+      "value": 0.19,
+      "display": "+0.190s"
+    },
+    {
+      "label": "LEC",
+      "code": "LEC",
+      "value": 0.215,
+      "display": "+0.215s"
+    },
+    {
+      "label": "BEA",
+      "code": "BEA",
+      "value": 0.306,
+      "display": "+0.306s"
+    },
+    {
+      "label": "HAM",
+      "code": "HAM",
+      "value": 0.332,
+      "display": "+0.332s"
+    }
+  ]
+}

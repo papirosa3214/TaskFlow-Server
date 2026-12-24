@@ -1,0 +1,95 @@
+{
+  "slug": "catalog_attachment_gate",
+  "version": 1,
+  "name": "Проверить наличие вложений",
+  "description": "Если вложения есть, показывает их список. Если нет, выдаёт отдельное сообщение. Без модели.",
+  "kind": "dag",
+  "finish_policy": "auto",
+  "nodes": [
+    {
+      "key": "start",
+      "kind": "trigger",
+      "title": "Ручной старт",
+      "config": {},
+      "output_contract": {
+        "artifact_key": "start",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "files",
+      "kind": "attachment",
+      "title": "Собрать список вложений",
+      "config": {
+        "include_task_attachments": true
+      },
+      "output_contract": {
+        "artifact_key": "files",
+        "kind": "file"
+      }
+    },
+    {
+      "key": "has_files",
+      "kind": "condition",
+      "title": "Есть ли хотя бы один файл?",
+      "config": {
+        "source": "artifacts.files",
+        "path": "attachments.0",
+        "op": "exists",
+        "true_key": "has_files",
+        "false_key": "no_files"
+      },
+      "output_contract": {}
+    },
+    {
+      "key": "files_yes",
+      "kind": "text",
+      "title": "Показать вложения",
+      "config": {
+        "text": "Вложения к задаче:\n\n{{artifacts.files.attachments}}",
+        "format": "markdown"
+      },
+      "output_contract": {
+        "artifact_key": "report",
+        "kind": "text"
+      }
+    },
+    {
+      "key": "files_no",
+      "kind": "text",
+      "title": "Сообщить, что файлов нет",
+      "config": {
+        "text": "К задаче ещё не прикреплены файлы.",
+        "format": "markdown"
+      },
+      "output_contract": {
+        "artifact_key": "report",
+        "kind": "text"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "start",
+      "to": "files",
+      "when": "on_success"
+    },
+    {
+      "from": "files",
+      "to": "has_files",
+      "when": "on_success"
+    },
+    {
+      "from": "has_files",
+      "to": "files_yes",
+      "when": "on_artifact",
+      "artifact_key": "has_files"
+    },
+    {
+      "from": "has_files",
+      "to": "files_no",
+      "when": "on_artifact",
+      "artifact_key": "no_files"
+    }
+  ]
+}

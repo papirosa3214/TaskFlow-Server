@@ -1,0 +1,1794 @@
+[
+  {
+    "id": "intelligent:Col",
+    "library": "intelligent",
+    "component": "Col",
+    "title": "Col",
+    "program": "root = Col([[],[],[]])"
+  },
+  {
+    "id": "intelligent:Row",
+    "library": "intelligent",
+    "component": "Row",
+    "title": "Row",
+    "program": "root = Row([[],[],[]])"
+  },
+  {
+    "id": "intelligent:Box",
+    "library": "intelligent",
+    "component": "Box",
+    "title": "Box",
+    "program": "root = Box([[],[],[]])"
+  },
+  {
+    "id": "intelligent:Grid",
+    "library": "intelligent",
+    "component": "Grid",
+    "title": "Grid",
+    "program": "root = Grid([[],[],[]])"
+  },
+  {
+    "id": "intelligent:Card",
+    "library": "intelligent",
+    "component": "Card",
+    "title": "Card",
+    "program": "root = Card([[],[],[]])"
+  },
+  {
+    "id": "intelligent:Carousel",
+    "library": "intelligent",
+    "component": "Carousel",
+    "title": "Carousel",
+    "program": "root = Carousel([[],[],[]])"
+  },
+  {
+    "id": "intelligent:Popover",
+    "library": "intelligent",
+    "component": "Popover",
+    "title": "Popover",
+    "program": "root = Popover(\"Пример\",\"Пример\")"
+  },
+  {
+    "id": "intelligent:Divider",
+    "library": "intelligent",
+    "component": "Divider",
+    "title": "Divider",
+    "program": "root = Divider()"
+  },
+  {
+    "id": "intelligent:Spacer",
+    "library": "intelligent",
+    "component": "Spacer",
+    "title": "Spacer",
+    "program": "root = Spacer()"
+  },
+  {
+    "id": "intelligent:Title",
+    "library": "intelligent",
+    "component": "Title",
+    "title": "Title",
+    "program": "root = Title(\"Нативный SwiftUI — интерактивный пример\")"
+  },
+  {
+    "id": "intelligent:Text",
+    "library": "intelligent",
+    "component": "Text",
+    "title": "Text",
+    "program": "root = Text(\"Нативный SwiftUI — интерактивный пример\")"
+  },
+  {
+    "id": "intelligent:Caption",
+    "library": "intelligent",
+    "component": "Caption",
+    "title": "Caption",
+    "program": "root = Caption(\"Нативный SwiftUI — интерактивный пример\")"
+  },
+  {
+    "id": "intelligent:Label",
+    "library": "intelligent",
+    "component": "Label",
+    "title": "Label",
+    "program": "root = Label(\"Нативный SwiftUI — интерактивный пример\")"
+  },
+  {
+    "id": "intelligent:Badge",
+    "library": "intelligent",
+    "component": "Badge",
+    "title": "Badge",
+    "program": "root = Badge(\"Нативный SwiftUI — интерактивный пример\")"
+  },
+  {
+    "id": "intelligent:Link",
+    "library": "intelligent",
+    "component": "Link",
+    "title": "Link",
+    "program": "root = Link(\"Нативный SwiftUI — интерактивный пример\",\"https://www.openui.com\")"
+  },
+  {
+    "id": "intelligent:List",
+    "library": "intelligent",
+    "component": "List",
+    "title": "List",
+    "program": "root = List([\"Пример\"])"
+  },
+  {
+    "id": "intelligent:ListItem",
+    "library": "intelligent",
+    "component": "ListItem",
+    "title": "ListItem",
+    "program": "root = ListItem(\"Пример OpenUI\",null,null,[[],[],[]])"
+  },
+  {
+    "id": "intelligent:Markdown",
+    "library": "intelligent",
+    "component": "Markdown",
+    "title": "Markdown",
+    "program": "root = Markdown(\"Нативный SwiftUI — интерактивный пример\")"
+  },
+  {
+    "id": "intelligent:Quote",
+    "library": "intelligent",
+    "component": "Quote",
+    "title": "Quote",
+    "program": "root = Quote(\"Нативный SwiftUI — интерактивный пример\")"
+  },
+  {
+    "id": "intelligent:Code",
+    "library": "intelligent",
+    "component": "Code",
+    "title": "Code",
+    "program": "root = Code(\"ITA\")"
+  },
+  {
+    "id": "intelligent:Math",
+    "library": "intelligent",
+    "component": "Math",
+    "title": "Math",
+    "program": "root = Math(\"Пример\")"
+  },
+  {
+    "id": "intelligent:Button",
+    "library": "intelligent",
+    "component": "Button",
+    "title": "Button",
+    "program": "root = Button(\"Выручка\")"
+  },
+  {
+    "id": "intelligent:IconButton",
+    "library": "intelligent",
+    "component": "IconButton",
+    "title": "IconButton",
+    "program": "root = IconButton(\"Пример\")"
+  },
+  {
+    "id": "intelligent:Pressable",
+    "library": "intelligent",
+    "component": "Pressable",
+    "title": "Pressable",
+    "program": "root = Pressable([[],[],[]])"
+  },
+  {
+    "id": "intelligent:Input",
+    "library": "intelligent",
+    "component": "Input",
+    "title": "Input",
+    "program": "root = Input(\"Москва\")"
+  },
+  {
+    "id": "intelligent:TextArea",
+    "library": "intelligent",
+    "component": "TextArea",
+    "title": "TextArea",
+    "program": "root = TextArea(\"Москва\")"
+  },
+  {
+    "id": "intelligent:Select",
+    "library": "intelligent",
+    "component": "Select",
+    "title": "Select",
+    "program": "root = Select(\"Москва\",[\"Пример\"])"
+  },
+  {
+    "id": "intelligent:SegmentedControl",
+    "library": "intelligent",
+    "component": "SegmentedControl",
+    "title": "SegmentedControl",
+    "program": "root = SegmentedControl(\"Москва\",[\"Пример\"])"
+  },
+  {
+    "id": "intelligent:Slider",
+    "library": "intelligent",
+    "component": "Slider",
+    "title": "Slider",
+    "program": "root = Slider(42,0,100)"
+  },
+  {
+    "id": "intelligent:Checkbox",
+    "library": "intelligent",
+    "component": "Checkbox",
+    "title": "Checkbox",
+    "program": "root = Checkbox(true,\"Выручка\")"
+  },
+  {
+    "id": "intelligent:RadioGroup",
+    "library": "intelligent",
+    "component": "RadioGroup",
+    "title": "RadioGroup",
+    "program": "root = RadioGroup(\"Москва\",[\"Пример\"])"
+  },
+  {
+    "id": "intelligent:DatePicker",
+    "library": "intelligent",
+    "component": "DatePicker",
+    "title": "DatePicker",
+    "program": "root = DatePicker(\"Москва\")"
+  },
+  {
+    "id": "intelligent:Timer",
+    "library": "intelligent",
+    "component": "Timer",
+    "title": "Timer",
+    "program": "root = Timer(42)"
+  },
+  {
+    "id": "intelligent:Form",
+    "library": "intelligent",
+    "component": "Form",
+    "title": "Form",
+    "program": "root = Form([[],[],[]])"
+  },
+  {
+    "id": "intelligent:Image",
+    "library": "intelligent",
+    "component": "Image",
+    "title": "Image",
+    "program": "root = Image(\"https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?w=600\",\"Пример\")"
+  },
+  {
+    "id": "intelligent:Icon",
+    "library": "intelligent",
+    "component": "Icon",
+    "title": "Icon",
+    "program": "root = Icon(\"Выручка\")"
+  },
+  {
+    "id": "intelligent:Table",
+    "library": "intelligent",
+    "component": "Table",
+    "title": "Table",
+    "program": "root = Table([\"Месяц\",\"Выручка\"],[[\"Янв\",40],[\"Фев\",65],[\"Мар\",90]])"
+  },
+  {
+    "id": "intelligent:Chart",
+    "library": "intelligent",
+    "component": "Chart",
+    "title": "Chart",
+    "program": "root = Chart(\"bar\",[{month:\"Янв\",revenue:40},{month:\"Фев\",revenue:65},{month:\"Мар\",revenue:90}],\"month\",[\"revenue\"])"
+  },
+  {
+    "id": "intelligent:Flashcard",
+    "library": "intelligent",
+    "component": "Flashcard",
+    "title": "Flashcard",
+    "program": "root = Flashcard(\"Пример\",\"Пример\")"
+  },
+  {
+    "id": "intelligent:Celebration",
+    "library": "intelligent",
+    "component": "Celebration",
+    "title": "Celebration",
+    "program": "root = Celebration(true)"
+  },
+  {
+    "id": "intelligent:Svg",
+    "library": "intelligent",
+    "component": "Svg",
+    "title": "Svg",
+    "program": "root = Svg([Circle(50,50,30,\"#5b8ff9\")],\"0 0 100 100\",\"Синий круг\")"
+  },
+  {
+    "id": "intelligent:Circle",
+    "library": "intelligent",
+    "component": "Circle",
+    "title": "Circle",
+    "program": "root = Circle(50,50,30)"
+  },
+  {
+    "id": "intelligent:Ellipse",
+    "library": "intelligent",
+    "component": "Ellipse",
+    "title": "Ellipse",
+    "program": "root = Ellipse(50,50,10,42)"
+  },
+  {
+    "id": "intelligent:Rect",
+    "library": "intelligent",
+    "component": "Rect",
+    "title": "Rect",
+    "program": "root = Rect(42,42,300,200)"
+  },
+  {
+    "id": "intelligent:Line",
+    "library": "intelligent",
+    "component": "Line",
+    "title": "Line",
+    "program": "root = Line(10,10,90,90)"
+  },
+  {
+    "id": "intelligent:Path",
+    "library": "intelligent",
+    "component": "Path",
+    "title": "Path",
+    "program": "root = Path(\"M10 10 L90 90 L10 90 Z\")"
+  },
+  {
+    "id": "intelligent:Polyline",
+    "library": "intelligent",
+    "component": "Polyline",
+    "title": "Polyline",
+    "program": "root = Polyline(\"10,10 90,10 50,90\")"
+  },
+  {
+    "id": "intelligent:Polygon",
+    "library": "intelligent",
+    "component": "Polygon",
+    "title": "Polygon",
+    "program": "root = Polygon(\"10,10 90,10 50,90\")"
+  },
+  {
+    "id": "intelligent:SvgText",
+    "library": "intelligent",
+    "component": "SvgText",
+    "title": "SvgText",
+    "program": "root = SvgText(\"Нативный SwiftUI — интерактивный пример\",42,42)"
+  },
+  {
+    "id": "intelligent:G",
+    "library": "intelligent",
+    "component": "G",
+    "title": "G",
+    "program": "root = G([Circle(50,50,30)])"
+  },
+  {
+    "id": "intelligent:SearchImage",
+    "library": "intelligent",
+    "component": "SearchImage",
+    "title": "SearchImage",
+    "program": "root = SearchImage(\"Kyoto\")"
+  },
+  {
+    "id": "intelligent:Map",
+    "library": "intelligent",
+    "component": "Map",
+    "title": "Map",
+    "program": "root = Map([MapMarker(\"Выручка\",35.01,135.76)])"
+  },
+  {
+    "id": "intelligent:MapMarker",
+    "library": "intelligent",
+    "component": "MapMarker",
+    "title": "MapMarker",
+    "program": "root = MapMarker(\"Выручка\",35.01,135.76)"
+  },
+  {
+    "id": "dashboard:Treemap",
+    "library": "dashboard",
+    "component": "Treemap",
+    "title": "Treemap",
+    "program": "root = Treemap([\"Янв\",\"Фев\",\"Мар\"],[40,65,90])"
+  },
+  {
+    "id": "dashboard:ChipFilter",
+    "library": "dashboard",
+    "component": "ChipFilter",
+    "title": "ChipFilter",
+    "program": "root = ChipFilter(\"Москва\",[{\"value\":\"Москва\",\"label\":\"Выручка\"},{\"value\":\"Москва\",\"label\":\"Выручка\"},{\"value\":\"Москва\",\"label\":\"Выручка\"}])"
+  },
+  {
+    "id": "dashboard:Cohorts",
+    "library": "dashboard",
+    "component": "Cohorts",
+    "title": "Cohorts",
+    "program": "root = Cohorts([\"Пример\",\"Пример\",\"Пример\"],[\"Пример\",\"Пример\",\"Пример\"],[40,65,90])"
+  },
+  {
+    "id": "dashboard:Section",
+    "library": "dashboard",
+    "component": "Section",
+    "title": "Section",
+    "program": "root = Section(\"Продажи\",[Kpis([Kpi(\"Выручка\",195,\"number\",160)])])"
+  },
+  {
+    "id": "dashboard:Column",
+    "library": "dashboard",
+    "component": "Column",
+    "title": "Column",
+    "program": "root = Column(\"Выручка\",[40,65,90])"
+  },
+  {
+    "id": "dashboard:Leaderboard",
+    "library": "dashboard",
+    "component": "Leaderboard",
+    "title": "Leaderboard",
+    "program": "root = Leaderboard([\"Янв\",\"Фев\",\"Мар\"],[40,65,90])"
+  },
+  {
+    "id": "dashboard:CompareToggle",
+    "library": "dashboard",
+    "component": "CompareToggle",
+    "title": "CompareToggle",
+    "program": "root = CompareToggle(null,null,null,[{\"value\":\"Москва\",\"label\":\"Выручка\"},{\"value\":\"Москва\",\"label\":\"Выручка\"},{\"value\":\"Москва\",\"label\":\"Выручка\"}])"
+  },
+  {
+    "id": "dashboard:PointMap",
+    "library": "dashboard",
+    "component": "PointMap",
+    "title": "PointMap",
+    "program": "root = PointMap(\"world\",[\"Янв\",\"Фев\",\"Мар\"],[42,42,42],[42,42,42],[40,65,90])"
+  },
+  {
+    "id": "dashboard:Series",
+    "library": "dashboard",
+    "component": "Series",
+    "title": "Series",
+    "program": "root = Series(\"Выручка\",[40,65,90])"
+  },
+  {
+    "id": "dashboard:Marker",
+    "library": "dashboard",
+    "component": "Marker",
+    "title": "Marker",
+    "program": "root = Marker(\"Выручка\",\"Пример\")"
+  },
+  {
+    "id": "dashboard:Distribution",
+    "library": "dashboard",
+    "component": "Distribution",
+    "title": "Distribution",
+    "program": "root = Distribution([\"Янв\",\"Фев\",\"Мар\"],[42,42,42],[42,42,42],[42,42,42],[42,42,42],[42,42,42])"
+  },
+  {
+    "id": "dashboard:PeriodPicker",
+    "library": "dashboard",
+    "component": "PeriodPicker",
+    "title": "PeriodPicker",
+    "program": "root = PeriodPicker(\"Москва\",[{\"value\":\"Москва\",\"label\":\"Выручка\"},{\"value\":\"Москва\",\"label\":\"Выручка\"},{\"value\":\"Москва\",\"label\":\"Выручка\"}])"
+  },
+  {
+    "id": "dashboard:DateRangeFilter",
+    "library": "dashboard",
+    "component": "DateRangeFilter",
+    "title": "DateRangeFilter",
+    "program": "root = DateRangeFilter(\"Москва\",[{\"value\":\"Москва\",\"label\":\"Выручка\"},{\"value\":\"Москва\",\"label\":\"Выручка\"},{\"value\":\"Москва\",\"label\":\"Выручка\"}])"
+  },
+  {
+    "id": "dashboard:Row",
+    "library": "dashboard",
+    "component": "Row",
+    "title": "Row",
+    "program": "root = Row([Card(\"Выручка\",[Stat(195)])])"
+  },
+  {
+    "id": "dashboard:Kpi",
+    "library": "dashboard",
+    "component": "Kpi",
+    "title": "Kpi",
+    "program": "root = Kpi(\"Выручка\")"
+  },
+  {
+    "id": "dashboard:MultiSelectFilter",
+    "library": "dashboard",
+    "component": "MultiSelectFilter",
+    "title": "MultiSelectFilter",
+    "program": "root = MultiSelectFilter([\"Москва\",\"Москва\",\"Москва\"],[{\"value\":\"Москва\",\"label\":\"Выручка\"},{\"value\":\"Москва\",\"label\":\"Выручка\"},{\"value\":\"Москва\",\"label\":\"Выручка\"}],\"Выручка\")"
+  },
+  {
+    "id": "dashboard:Waterfall",
+    "library": "dashboard",
+    "component": "Waterfall",
+    "title": "Waterfall",
+    "program": "root = Waterfall([\"Янв\",\"Фев\",\"Мар\"],[40,65,90])"
+  },
+  {
+    "id": "dashboard:Flow",
+    "library": "dashboard",
+    "component": "Flow",
+    "title": "Flow",
+    "program": "root = Flow([\"Посетители\",\"Посетители\",\"Корзина\"],[\"Корзина\",\"Ушли\",\"Покупка\"],[100,200,70])"
+  },
+  {
+    "id": "dashboard:Heatmap",
+    "library": "dashboard",
+    "component": "Heatmap",
+    "title": "Heatmap",
+    "program": "root = Heatmap([\"Пример\",\"Пример\",\"Пример\"],[\"Пример\",\"Пример\",\"Пример\"],[40,65,90])"
+  },
+  {
+    "id": "dashboard:Scatter",
+    "library": "dashboard",
+    "component": "Scatter",
+    "title": "Scatter",
+    "program": "root = Scatter([\"Янв\",\"Фев\",\"Мар\"],[42,42,42],[42,42,42],\"Пример\",\"Пример\")"
+  },
+  {
+    "id": "dashboard:Stat",
+    "library": "dashboard",
+    "component": "Stat",
+    "title": "Stat",
+    "program": "root = Stat(42)"
+  },
+  {
+    "id": "dashboard:GeoMap",
+    "library": "dashboard",
+    "component": "GeoMap",
+    "title": "GeoMap",
+    "program": "root = GeoMap(\"world\",[\"Янв\",\"Фев\",\"Мар\"],[40,65,90])"
+  },
+  {
+    "id": "dashboard:Bars",
+    "library": "dashboard",
+    "component": "Bars",
+    "title": "Bars",
+    "program": "root = Bars([\"Янв\",\"Фев\",\"Мар\"],[Series(\"Выручка\",[40,65,90])])"
+  },
+  {
+    "id": "dashboard:Table",
+    "library": "dashboard",
+    "component": "Table",
+    "title": "Table",
+    "program": "root = Table([Column(\"Выручка\",[40,65,90])])"
+  },
+  {
+    "id": "dashboard:Intervals",
+    "library": "dashboard",
+    "component": "Intervals",
+    "title": "Intervals",
+    "program": "root = Intervals([\"Янв\",\"Фев\",\"Мар\"],[42,42,42],[42,42,42],[42,42,42])"
+  },
+  {
+    "id": "dashboard:Progress",
+    "library": "dashboard",
+    "component": "Progress",
+    "title": "Progress",
+    "program": "root = Progress(42)"
+  },
+  {
+    "id": "dashboard:States",
+    "library": "dashboard",
+    "component": "States",
+    "title": "States",
+    "program": "root = States([\"good\"])"
+  },
+  {
+    "id": "dashboard:Donut",
+    "library": "dashboard",
+    "component": "Donut",
+    "title": "Donut",
+    "program": "root = Donut([\"Янв\",\"Фев\",\"Мар\"],[40,65,90])"
+  },
+  {
+    "id": "dashboard:Funnel",
+    "library": "dashboard",
+    "component": "Funnel",
+    "title": "Funnel",
+    "program": "root = Funnel([\"Янв\",\"Фев\",\"Мар\"],[40,65,90])"
+  },
+  {
+    "id": "dashboard:Kpis",
+    "library": "dashboard",
+    "component": "Kpis",
+    "title": "Kpis",
+    "program": "root = Kpis([Kpi(\"Выручка\")])"
+  },
+  {
+    "id": "dashboard:KeyValue",
+    "library": "dashboard",
+    "component": "KeyValue",
+    "title": "KeyValue",
+    "program": "root = KeyValue(\"Выручка\",42)"
+  },
+  {
+    "id": "dashboard:KeyValues",
+    "library": "dashboard",
+    "component": "KeyValues",
+    "title": "KeyValues",
+    "program": "root = KeyValues([KeyValue(\"Выручка\",42)])"
+  },
+  {
+    "id": "dashboard:Goal",
+    "library": "dashboard",
+    "component": "Goal",
+    "title": "Goal",
+    "program": "root = Goal(\"Выручка\",42,42)"
+  },
+  {
+    "id": "dashboard:SegmentedBar",
+    "library": "dashboard",
+    "component": "SegmentedBar",
+    "title": "SegmentedBar",
+    "program": "root = SegmentedBar([\"Янв\",\"Фев\",\"Мар\"],[40,65,90])"
+  },
+  {
+    "id": "dashboard:Dashboard",
+    "library": "dashboard",
+    "component": "Dashboard",
+    "title": "Dashboard",
+    "program": "root = Dashboard([Section(\"Продажи\",[Kpis([Kpi(\"Выручка\",195,\"number\",160)]),Row([Card(\"Динамика\",[TimeSeries([\"Янв\",\"Фев\",\"Мар\"],[Series(\"Выручка\",[40,65,90])])])])])])"
+  },
+  {
+    "id": "dashboard:Split",
+    "library": "dashboard",
+    "component": "Split",
+    "title": "Split",
+    "program": "root = Split([\"Янв\",\"Фев\",\"Мар\"],[40,65,90])"
+  },
+  {
+    "id": "dashboard:Reference",
+    "library": "dashboard",
+    "component": "Reference",
+    "title": "Reference",
+    "program": "root = Reference(\"Выручка\",42)"
+  },
+  {
+    "id": "dashboard:Card",
+    "library": "dashboard",
+    "component": "Card",
+    "title": "Card",
+    "program": "root = Card(\"Пример OpenUI\",[Stat(42)])"
+  },
+  {
+    "id": "dashboard:Dumbbell",
+    "library": "dashboard",
+    "component": "Dumbbell",
+    "title": "Dumbbell",
+    "program": "root = Dumbbell([\"Янв\",\"Фев\",\"Мар\"],[42,42,42],[42,42,42])"
+  },
+  {
+    "id": "dashboard:Trend",
+    "library": "dashboard",
+    "component": "Trend",
+    "title": "Trend",
+    "program": "root = Trend([40,65,90])"
+  },
+  {
+    "id": "dashboard:SmallMultiples",
+    "library": "dashboard",
+    "component": "SmallMultiples",
+    "title": "SmallMultiples",
+    "program": "root = SmallMultiples([\"Янв\",\"Фев\",\"Мар\"],[Series(\"Выручка\",[40,65,90])])"
+  },
+  {
+    "id": "dashboard:SelectFilter",
+    "library": "dashboard",
+    "component": "SelectFilter",
+    "title": "SelectFilter",
+    "program": "root = SelectFilter(\"Москва\",[{\"value\":\"Москва\",\"label\":\"Выручка\"},{\"value\":\"Москва\",\"label\":\"Выручка\"},{\"value\":\"Москва\",\"label\":\"Выручка\"}],\"Выручка\")"
+  },
+  {
+    "id": "dashboard:FilterBar",
+    "library": "dashboard",
+    "component": "FilterBar",
+    "title": "FilterBar",
+    "program": "root = FilterBar([PeriodPicker(\"Москва\",[{\"value\":\"Москва\",\"label\":\"Выручка\"},{\"value\":\"Москва\",\"label\":\"Выручка\"},{\"value\":\"Москва\",\"label\":\"Выручка\"}])])"
+  },
+  {
+    "id": "dashboard:TimeSeries",
+    "library": "dashboard",
+    "component": "TimeSeries",
+    "title": "TimeSeries",
+    "program": "root = TimeSeries([\"Янв\",\"Фев\",\"Мар\"],[Series(\"Выручка\",[40,65,90])])"
+  },
+  {
+    "id": "dashboard:StatusTimeline",
+    "library": "dashboard",
+    "component": "StatusTimeline",
+    "title": "StatusTimeline",
+    "program": "root = StatusTimeline([\"Янв\",\"Фев\",\"Мар\"],[\"Пример\",\"Пример\",\"Пример\"],[\"good\"])"
+  },
+  {
+    "id": "appless:CardHeader",
+    "library": "appless",
+    "component": "CardHeader",
+    "title": "CardHeader",
+    "program": "root = CardHeader(\"Пример OpenUI\")"
+  },
+  {
+    "id": "appless:TextContent",
+    "library": "appless",
+    "component": "TextContent",
+    "title": "TextContent",
+    "program": "root = TextContent(\"Нативный SwiftUI — интерактивный пример\")"
+  },
+  {
+    "id": "appless:TextCallout",
+    "library": "appless",
+    "component": "TextCallout",
+    "title": "TextCallout",
+    "program": "root = TextCallout(\"neutral\",\"Пример OpenUI\")"
+  },
+  {
+    "id": "appless:ListItem",
+    "library": "appless",
+    "component": "ListItem",
+    "title": "ListItem",
+    "program": "root = ListItem(\"Пример OpenUI\")"
+  },
+  {
+    "id": "appless:Toggle",
+    "library": "appless",
+    "component": "Toggle",
+    "title": "Toggle",
+    "program": "root = Toggle(\"Пример OpenUI\",true)"
+  },
+  {
+    "id": "appless:ListBlock",
+    "library": "appless",
+    "component": "ListBlock",
+    "title": "ListBlock",
+    "program": "root = ListBlock([ListItem(\"Пример OpenUI\")])"
+  },
+  {
+    "id": "appless:KVList",
+    "library": "appless",
+    "component": "KVList",
+    "title": "KVList",
+    "program": "root = KVList([{\"label\":\"Выручка\",\"value\":\"Москва\"},{\"label\":\"Выручка\",\"value\":\"Москва\"},{\"label\":\"Выручка\",\"value\":\"Москва\"}])"
+  },
+  {
+    "id": "appless:HeroStat",
+    "library": "appless",
+    "component": "HeroStat",
+    "title": "HeroStat",
+    "program": "root = HeroStat(\"Москва\")"
+  },
+  {
+    "id": "appless:StatTiles",
+    "library": "appless",
+    "component": "StatTiles",
+    "title": "StatTiles",
+    "program": "root = StatTiles([{\"label\":\"Выручка\",\"value\":\"Москва\"},{\"label\":\"Выручка\",\"value\":\"Москва\"},{\"label\":\"Выручка\",\"value\":\"Москва\"}])"
+  },
+  {
+    "id": "appless:ImageBlock",
+    "library": "appless",
+    "component": "ImageBlock",
+    "title": "ImageBlock",
+    "program": "root = ImageBlock(\"https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?w=600\")"
+  },
+  {
+    "id": "appless:PhotoGrid",
+    "library": "appless",
+    "component": "PhotoGrid",
+    "title": "PhotoGrid",
+    "program": "root = PhotoGrid([{\"src\":\"https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?w=600\"},{\"src\":\"https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?w=600\"},{\"src\":\"https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?w=600\"}])"
+  },
+  {
+    "id": "appless:Bubbles",
+    "library": "appless",
+    "component": "Bubbles",
+    "title": "Bubbles",
+    "program": "root = Bubbles([{\"text\":\"Нативный SwiftUI — интерактивный пример\"},{\"text\":\"Нативный SwiftUI — интерактивный пример\"},{\"text\":\"Нативный SwiftUI — интерактивный пример\"}])"
+  },
+  {
+    "id": "appless:Chips",
+    "library": "appless",
+    "component": "Chips",
+    "title": "Chips",
+    "program": "root = Chips([\"Янв\",\"Фев\",\"Мар\"])"
+  },
+  {
+    "id": "appless:TabItem",
+    "library": "appless",
+    "component": "TabItem",
+    "title": "TabItem",
+    "program": "root = TabItem(\"Выручка\",[[],[],[]])"
+  },
+  {
+    "id": "appless:Tabs",
+    "library": "appless",
+    "component": "Tabs",
+    "title": "Tabs",
+    "program": "root = Tabs([TabItem(\"Выручка\",[[],[],[]])])"
+  },
+  {
+    "id": "appless:MapView",
+    "library": "appless",
+    "component": "MapView",
+    "title": "MapView",
+    "program": "root = MapView(\"Пример\")"
+  },
+  {
+    "id": "appless:Series",
+    "library": "appless",
+    "component": "Series",
+    "title": "Series",
+    "program": "root = Series(\"Пример\",[40,65,90])"
+  },
+  {
+    "id": "appless:BarChart",
+    "library": "appless",
+    "component": "BarChart",
+    "title": "BarChart",
+    "program": "root = BarChart([\"Янв\",\"Фев\",\"Мар\"],[Series(\"Пример\",[40,65,90])])"
+  },
+  {
+    "id": "appless:HorizontalBarChart",
+    "library": "appless",
+    "component": "HorizontalBarChart",
+    "title": "HorizontalBarChart",
+    "program": "root = HorizontalBarChart([\"Янв\",\"Фев\",\"Мар\"],[Series(\"Пример\",[40,65,90])])"
+  },
+  {
+    "id": "appless:LineChart",
+    "library": "appless",
+    "component": "LineChart",
+    "title": "LineChart",
+    "program": "root = LineChart([\"Янв\",\"Фев\",\"Мар\"],[Series(\"Пример\",[40,65,90])])"
+  },
+  {
+    "id": "appless:AreaChart",
+    "library": "appless",
+    "component": "AreaChart",
+    "title": "AreaChart",
+    "program": "root = AreaChart([\"Янв\",\"Фев\",\"Мар\"],[Series(\"Пример\",[40,65,90])])"
+  },
+  {
+    "id": "appless:PieChart",
+    "library": "appless",
+    "component": "PieChart",
+    "title": "PieChart",
+    "program": "root = PieChart([\"Янв\",\"Фев\",\"Мар\"],[40,65,90])"
+  },
+  {
+    "id": "appless:Input",
+    "library": "appless",
+    "component": "Input",
+    "title": "Input",
+    "program": "root = Input(\"Выручка\")"
+  },
+  {
+    "id": "appless:TextArea",
+    "library": "appless",
+    "component": "TextArea",
+    "title": "TextArea",
+    "program": "root = TextArea(\"Выручка\")"
+  },
+  {
+    "id": "appless:DatePicker",
+    "library": "appless",
+    "component": "DatePicker",
+    "title": "DatePicker",
+    "program": "root = DatePicker(\"Выручка\")"
+  },
+  {
+    "id": "appless:SelectItem",
+    "library": "appless",
+    "component": "SelectItem",
+    "title": "SelectItem",
+    "program": "root = SelectItem(\"Москва\",\"Выручка\")"
+  },
+  {
+    "id": "appless:Select",
+    "library": "appless",
+    "component": "Select",
+    "title": "Select",
+    "program": "root = Select(\"Выручка\",[SelectItem(\"Москва\",\"Выручка\")])"
+  },
+  {
+    "id": "appless:Slider",
+    "library": "appless",
+    "component": "Slider",
+    "title": "Slider",
+    "program": "root = Slider(\"Выручка\",\"continuous\",0,100)"
+  },
+  {
+    "id": "appless:FormControl",
+    "library": "appless",
+    "component": "FormControl",
+    "title": "FormControl",
+    "program": "root = FormControl(\"Выручка\",Input(\"Выручка\"))"
+  },
+  {
+    "id": "appless:Button",
+    "library": "appless",
+    "component": "Button",
+    "title": "Button",
+    "program": "root = Button(\"Выручка\")"
+  },
+  {
+    "id": "appless:Buttons",
+    "library": "appless",
+    "component": "Buttons",
+    "title": "Buttons",
+    "program": "root = Buttons([Button(\"Выручка\")])"
+  },
+  {
+    "id": "appless:Form",
+    "library": "appless",
+    "component": "Form",
+    "title": "Form",
+    "program": "root = Form(\"Выручка\",Buttons([Button(\"Выручка\")]))"
+  },
+  {
+    "id": "appless:Card",
+    "library": "appless",
+    "component": "Card",
+    "title": "Card",
+    "program": "root = Card([CardHeader(\"Пример OpenUI\")])"
+  },
+  {
+    "id": "f1:DriverAvatar",
+    "library": "f1",
+    "component": "DriverAvatar",
+    "title": "DriverAvatar",
+    "program": "root = DriverAvatar(\"LEC\")"
+  },
+  {
+    "id": "f1:TeamLogo",
+    "library": "f1",
+    "component": "TeamLogo",
+    "title": "TeamLogo",
+    "program": "root = TeamLogo(\"Ferrari\")"
+  },
+  {
+    "id": "f1:TeamChip",
+    "library": "f1",
+    "component": "TeamChip",
+    "title": "TeamChip",
+    "program": "root = TeamChip(\"Ferrari\")"
+  },
+  {
+    "id": "f1:CircuitMap",
+    "library": "f1",
+    "component": "CircuitMap",
+    "title": "CircuitMap",
+    "program": "root = CircuitMap(\"Monza\")"
+  },
+  {
+    "id": "f1:CountryFlag",
+    "library": "f1",
+    "component": "CountryFlag",
+    "title": "CountryFlag",
+    "program": "root = CountryFlag(\"Italy\")"
+  },
+  {
+    "id": "f1:CarSilhouette",
+    "library": "f1",
+    "component": "CarSilhouette",
+    "title": "CarSilhouette",
+    "program": "root = CarSilhouette(\"Ferrari\")"
+  },
+  {
+    "id": "f1:Car3D",
+    "library": "f1",
+    "component": "Car3D",
+    "title": "Car3D",
+    "program": "root = Car3D(\"Ferrari\")"
+  },
+  {
+    "id": "f1:Helmet",
+    "library": "f1",
+    "component": "Helmet",
+    "title": "Helmet",
+    "program": "root = Helmet(\"Ferrari\")"
+  },
+  {
+    "id": "f1:Mascot",
+    "library": "f1",
+    "component": "Mascot",
+    "title": "Mascot",
+    "program": "root = Mascot()"
+  },
+  {
+    "id": "f1:GapChart",
+    "library": "f1",
+    "component": "GapChart",
+    "title": "GapChart",
+    "program": "root = GapChart(null,null,\"Пример OpenUI\",null,[{},{},{}])"
+  },
+  {
+    "id": "f1:RaceTrace",
+    "library": "f1",
+    "component": "RaceTrace",
+    "title": "RaceTrace",
+    "program": "root = RaceTrace(null,null,\"Пример OpenUI\",[{},{},{}])"
+  },
+  {
+    "id": "f1:LapTimes",
+    "library": "f1",
+    "component": "LapTimes",
+    "title": "LapTimes",
+    "program": "root = LapTimes(null,null,\"Пример OpenUI\",[{},{},{}])"
+  },
+  {
+    "id": "f1:RankedBars",
+    "library": "f1",
+    "component": "RankedBars",
+    "title": "RankedBars",
+    "program": "root = RankedBars(null,null,\"Пример OpenUI\",null,[{\"code\":\"ITA\",\"value\":42},{\"code\":\"ITA\",\"value\":42},{\"code\":\"ITA\",\"value\":42}])"
+  },
+  {
+    "id": "f1:HeadToHeadBars",
+    "library": "f1",
+    "component": "HeadToHeadBars",
+    "title": "HeadToHeadBars",
+    "program": "root = HeadToHeadBars([\"Пример\",\"Пример\",\"Пример\"],null,\"Пример OpenUI\",[{\"label\":\"Выручка\",\"values\":[40,65,90]},{\"label\":\"Выручка\",\"values\":[40,65,90]},{\"label\":\"Выручка\",\"values\":[40,65,90]}])"
+  },
+  {
+    "id": "f1:StintBar",
+    "library": "f1",
+    "component": "StintBar",
+    "title": "StintBar",
+    "program": "root = StintBar(null,null,\"Пример OpenUI\",null,[{\"code\":\"ITA\",\"compound\":\"Пример\",\"lapStart\":42,\"lapEnd\":42},{\"code\":\"ITA\",\"compound\":\"Пример\",\"lapStart\":42,\"lapEnd\":42},{\"code\":\"ITA\",\"compound\":\"Пример\",\"lapStart\":42,\"lapEnd\":42}])"
+  },
+  {
+    "id": "f1:ChampionshipProgress",
+    "library": "f1",
+    "component": "ChampionshipProgress",
+    "title": "ChampionshipProgress",
+    "program": "root = ChampionshipProgress(null,\"Пример OpenUI\",null,[{},{},{}])"
+  },
+  {
+    "id": "f1:StatCallout",
+    "library": "f1",
+    "component": "StatCallout",
+    "title": "StatCallout",
+    "program": "root = StatCallout(\"Выручка\",\"Москва\")"
+  },
+  {
+    "id": "f1:Sparkline",
+    "library": "f1",
+    "component": "Sparkline",
+    "title": "Sparkline",
+    "program": "root = Sparkline(\"LEC\",[42,42,42],[\"Янв\",\"Фев\",\"Мар\"])"
+  },
+  {
+    "id": "f1:FollowUpItem",
+    "library": "f1",
+    "component": "FollowUpItem",
+    "title": "FollowUpItem",
+    "program": "root = FollowUpItem(\"Нативный SwiftUI — интерактивный пример\")"
+  },
+  {
+    "id": "f1:FollowUpBlock",
+    "library": "f1",
+    "component": "FollowUpBlock",
+    "title": "FollowUpBlock",
+    "program": "root = FollowUpBlock([FollowUpItem(\"Нативный SwiftUI — интерактивный пример\")])"
+  },
+  {
+    "id": "f1:SpotlightItem",
+    "library": "f1",
+    "component": "SpotlightItem",
+    "title": "SpotlightItem",
+    "program": "root = SpotlightItem(\"Нативный SwiftUI — интерактивный пример\",\"Kyoto\")"
+  },
+  {
+    "id": "f1:Spotlight",
+    "library": "f1",
+    "component": "Spotlight",
+    "title": "Spotlight",
+    "program": "root = Spotlight([SpotlightItem(\"Нативный SwiftUI — интерактивный пример\",\"Kyoto\")])"
+  },
+  {
+    "id": "f1:Col",
+    "library": "f1",
+    "component": "Col",
+    "title": "Col",
+    "program": "root = Col(\"Выручка\",[{month:\"Янв\",revenue:40},{month:\"Фев\",revenue:65},{month:\"Мар\",revenue:90}])"
+  },
+  {
+    "id": "f1:Table",
+    "library": "f1",
+    "component": "Table",
+    "title": "Table",
+    "program": "root = Table([Col(\"Выручка\",[{month:\"Янв\",revenue:40},{month:\"Фев\",revenue:65},{month:\"Мар\",revenue:90}])])"
+  },
+  {
+    "id": "f1:TextContent",
+    "library": "f1",
+    "component": "TextContent",
+    "title": "TextContent",
+    "program": "root = TextContent(\"Нативный SwiftUI — интерактивный пример\")"
+  },
+  {
+    "id": "f1:Stack",
+    "library": "f1",
+    "component": "Stack",
+    "title": "Stack",
+    "program": "root = Stack([[],[],[]])"
+  },
+  {
+    "id": "f1:Card",
+    "library": "f1",
+    "component": "Card",
+    "title": "Card",
+    "program": "root = Card([[],[],[]])"
+  },
+  {
+    "id": "f1:CardHeader",
+    "library": "f1",
+    "component": "CardHeader",
+    "title": "CardHeader",
+    "program": "root = CardHeader(\"Пример OpenUI\")"
+  },
+  {
+    "id": "f1:SegmentedControl",
+    "library": "f1",
+    "component": "SegmentedControl",
+    "title": "SegmentedControl",
+    "program": "$driver = \"ver\"\nroot = SegmentedControl($driver, [{value:\"ver\",label:\"Ферстаппен\"},{value:\"lec\",label:\"Леклер\"}], true)"
+  },
+  {
+    "id": "f1:Series",
+    "library": "f1",
+    "component": "Series",
+    "title": "Series",
+    "program": "root = Series(\"Пример\",[40,65,90])"
+  },
+  {
+    "id": "f1:LineChart",
+    "library": "f1",
+    "component": "LineChart",
+    "title": "LineChart",
+    "program": "root = LineChart([\"Янв\",\"Фев\",\"Мар\"],[Series(\"Пример\",[40,65,90])],null,null,null,\"Пример OpenUI\")"
+  },
+  {
+    "id": "f1:BarChart",
+    "library": "f1",
+    "component": "BarChart",
+    "title": "BarChart",
+    "program": "root = BarChart([\"Янв\",\"Фев\",\"Мар\"],[Series(\"Пример\",[40,65,90])],null,null,null,\"Пример OpenUI\")"
+  },
+  {
+    "id": "trip:Pen",
+    "library": "trip",
+    "component": "Pen",
+    "title": "Pen",
+    "program": "root = Pen(\"Нативный SwiftUI — интерактивный пример\")"
+  },
+  {
+    "id": "trip:Dish",
+    "library": "trip",
+    "component": "Dish",
+    "title": "Dish",
+    "program": "root = Dish(\"Выручка\",\"Kyoto\")"
+  },
+  {
+    "id": "trip:Stop",
+    "library": "trip",
+    "component": "Stop",
+    "title": "Stop",
+    "program": "root = Stop(\"Выручка\",\"Kyoto\")"
+  },
+  {
+    "id": "trip:Side",
+    "library": "trip",
+    "component": "Side",
+    "title": "Side",
+    "program": "root = Side(\"Выручка\",\"Kyoto\")"
+  },
+  {
+    "id": "trip:Item",
+    "library": "trip",
+    "component": "Item",
+    "title": "Item",
+    "program": "root = Item(\"Нативный SwiftUI — интерактивный пример\",\"Kyoto\")"
+  },
+  {
+    "id": "trip:Tile",
+    "library": "trip",
+    "component": "Tile",
+    "title": "Tile",
+    "program": "root = Tile(\"Kyoto\")"
+  },
+  {
+    "id": "trip:Hotel",
+    "library": "trip",
+    "component": "Hotel",
+    "title": "Hotel",
+    "program": "root = Hotel(\"sample\")"
+  },
+  {
+    "id": "trip:Option",
+    "library": "trip",
+    "component": "Option",
+    "title": "Option",
+    "program": "root = Option(\"Выручка\")"
+  },
+  {
+    "id": "trip:Pick",
+    "library": "trip",
+    "component": "Pick",
+    "title": "Pick",
+    "program": "root = Pick(\"Выручка\",\"Kyoto\")"
+  },
+  {
+    "id": "trip:When",
+    "library": "trip",
+    "component": "When",
+    "title": "When",
+    "program": "root = When(\"Выручка\",\"Пример\",\"Пример\",\"Пример\")"
+  },
+  {
+    "id": "trip:Bleed",
+    "library": "trip",
+    "component": "Bleed",
+    "title": "Bleed",
+    "program": "root = Bleed(\"Пример OpenUI\",\"Kyoto\")"
+  },
+  {
+    "id": "trip:Split",
+    "library": "trip",
+    "component": "Split",
+    "title": "Split",
+    "program": "root = Split(\"Пример OpenUI\",\"Нативный SwiftUI — интерактивный пример\",\"Kyoto\")"
+  },
+  {
+    "id": "trip:Trio",
+    "library": "trip",
+    "component": "Trio",
+    "title": "Trio",
+    "program": "root = Trio(\"Пример OpenUI\",[Dish(\"Выручка\",\"Kyoto\")])"
+  },
+  {
+    "id": "trip:Sentence",
+    "library": "trip",
+    "component": "Sentence",
+    "title": "Sentence",
+    "program": "root = Sentence(\"Нативный SwiftUI — интерактивный пример\")"
+  },
+  {
+    "id": "trip:Route",
+    "library": "trip",
+    "component": "Route",
+    "title": "Route",
+    "program": "root = Route(\"Пример OpenUI\",[Stop(\"Выручка\",\"Kyoto\")])"
+  },
+  {
+    "id": "trip:Quote",
+    "library": "trip",
+    "component": "Quote",
+    "title": "Quote",
+    "program": "root = Quote(\"Пример\",\"Kyoto\")"
+  },
+  {
+    "id": "trip:Versus",
+    "library": "trip",
+    "component": "Versus",
+    "title": "Versus",
+    "program": "root = Versus(\"Пример OpenUI\",Side(\"Выручка\",\"Kyoto\"),Side(\"Выручка\",\"Kyoto\"))"
+  },
+  {
+    "id": "trip:Price",
+    "library": "trip",
+    "component": "Price",
+    "title": "Price",
+    "program": "root = Price(\"Пример\",\"Пример\",\"Kyoto\")"
+  },
+  {
+    "id": "trip:Checklist",
+    "library": "trip",
+    "component": "Checklist",
+    "title": "Checklist",
+    "program": "root = Checklist(\"Пример OpenUI\",[Item(\"Нативный SwiftUI — интерактивный пример\",\"Kyoto\")])"
+  },
+  {
+    "id": "trip:Mosaic",
+    "library": "trip",
+    "component": "Mosaic",
+    "title": "Mosaic",
+    "program": "root = Mosaic(\"Пример OpenUI\",[Tile(\"Kyoto\")])"
+  },
+  {
+    "id": "trip:Stays",
+    "library": "trip",
+    "component": "Stays",
+    "title": "Stays",
+    "program": "root = Stays(\"Пример OpenUI\",[Hotel(\"sample\")])"
+  },
+  {
+    "id": "trip:Question",
+    "library": "trip",
+    "component": "Question",
+    "title": "Question",
+    "program": "root = Question(\"Пример\",[Option(\"Выручка\")])"
+  },
+  {
+    "id": "trip:Picks",
+    "library": "trip",
+    "component": "Picks",
+    "title": "Picks",
+    "program": "root = Picks(\"Пример OpenUI\",[Pick(\"Выручка\",\"Kyoto\")])"
+  },
+  {
+    "id": "trip:Dates",
+    "library": "trip",
+    "component": "Dates",
+    "title": "Dates",
+    "program": "root = Dates(\"Пример OpenUI\",[When(\"Выручка\",\"Пример\",\"Пример\",\"Пример\")])"
+  },
+  {
+    "id": "trip:Next",
+    "library": "trip",
+    "component": "Next",
+    "title": "Next",
+    "program": "root = Next(\"Пример OpenUI\",[Option(\"Выручка\")])"
+  },
+  {
+    "id": "trip:Book",
+    "library": "trip",
+    "component": "Book",
+    "title": "Book",
+    "program": "root = Book(\"Пример OpenUI\",[Hotel(\"sample\")],\"Пример\",\"Пример\")"
+  },
+  {
+    "id": "trip:Map",
+    "library": "trip",
+    "component": "Map",
+    "title": "Map",
+    "program": "root = Map(\"Пример OpenUI\",[\"Пример\",\"Пример\",\"Пример\"],\"Пример\")"
+  },
+  {
+    "id": "trip:Itinerary",
+    "library": "trip",
+    "component": "Itinerary",
+    "title": "Itinerary",
+    "program": "root = Itinerary(\"Пример OpenUI\")"
+  },
+  {
+    "id": "trip:Journal",
+    "library": "trip",
+    "component": "Journal",
+    "title": "Journal",
+    "program": "root = Journal([Bleed(\"Пример OpenUI\",\"Kyoto\")])"
+  },
+  {
+    "id": "trip-chat:Print",
+    "library": "trip-chat",
+    "component": "Print",
+    "title": "Print",
+    "program": "root = Print(\"Kyoto\")"
+  },
+  {
+    "id": "trip-chat:Place",
+    "library": "trip-chat",
+    "component": "Place",
+    "title": "Place",
+    "program": "root = Place(\"Выручка\",\"Kyoto\",\"Пример\")"
+  },
+  {
+    "id": "trip-chat:Hotel",
+    "library": "trip-chat",
+    "component": "Hotel",
+    "title": "Hotel",
+    "program": "root = Hotel(\"sample\")"
+  },
+  {
+    "id": "trip-chat:Option",
+    "library": "trip-chat",
+    "component": "Option",
+    "title": "Option",
+    "program": "root = Option(\"Выручка\")"
+  },
+  {
+    "id": "trip-chat:When",
+    "library": "trip-chat",
+    "component": "When",
+    "title": "When",
+    "program": "root = When(\"Выручка\",\"Пример\",\"Пример\",\"Пример\")"
+  },
+  {
+    "id": "trip-chat:Pick",
+    "library": "trip-chat",
+    "component": "Pick",
+    "title": "Pick",
+    "program": "root = Pick(\"Выручка\",\"Kyoto\")"
+  },
+  {
+    "id": "trip-chat:Stop",
+    "library": "trip-chat",
+    "component": "Stop",
+    "title": "Stop",
+    "program": "root = Stop(\"Выручка\",\"Kyoto\")"
+  },
+  {
+    "id": "trip-chat:Dish",
+    "library": "trip-chat",
+    "component": "Dish",
+    "title": "Dish",
+    "program": "root = Dish(\"Выручка\",\"Kyoto\")"
+  },
+  {
+    "id": "trip-chat:Side",
+    "library": "trip-chat",
+    "component": "Side",
+    "title": "Side",
+    "program": "root = Side(\"Выручка\",\"Kyoto\")"
+  },
+  {
+    "id": "trip-chat:Item",
+    "library": "trip-chat",
+    "component": "Item",
+    "title": "Item",
+    "program": "root = Item(\"Нативный SwiftUI — интерактивный пример\",\"Kyoto\")"
+  },
+  {
+    "id": "trip-chat:Headline",
+    "library": "trip-chat",
+    "component": "Headline",
+    "title": "Headline",
+    "program": "root = Headline(\"Нативный SwiftUI — интерактивный пример\")"
+  },
+  {
+    "id": "trip-chat:Pull",
+    "library": "trip-chat",
+    "component": "Pull",
+    "title": "Pull",
+    "program": "root = Pull(\"Нативный SwiftUI — интерактивный пример\")"
+  },
+  {
+    "id": "trip-chat:Heading",
+    "library": "trip-chat",
+    "component": "Heading",
+    "title": "Heading",
+    "program": "root = Heading(\"Нативный SwiftUI — интерактивный пример\")"
+  },
+  {
+    "id": "trip-chat:Text",
+    "library": "trip-chat",
+    "component": "Text",
+    "title": "Text",
+    "program": "root = Text(\"Нативный SwiftUI — интерактивный пример\")"
+  },
+  {
+    "id": "trip-chat:Prints",
+    "library": "trip-chat",
+    "component": "Prints",
+    "title": "Prints",
+    "program": "root = Prints([Print(\"Kyoto\")])"
+  },
+  {
+    "id": "trip-chat:Places",
+    "library": "trip-chat",
+    "component": "Places",
+    "title": "Places",
+    "program": "root = Places([Place(\"Выручка\",\"Kyoto\",\"Пример\")])"
+  },
+  {
+    "id": "trip-chat:Hotels",
+    "library": "trip-chat",
+    "component": "Hotels",
+    "title": "Hotels",
+    "program": "root = Hotels([Hotel(\"sample\")])"
+  },
+  {
+    "id": "trip-chat:Map",
+    "library": "trip-chat",
+    "component": "Map",
+    "title": "Map",
+    "program": "root = Map(\"Пример OpenUI\",[\"Пример\",\"Пример\",\"Пример\"],\"Пример\")"
+  },
+  {
+    "id": "trip-chat:Spot",
+    "library": "trip-chat",
+    "component": "Spot",
+    "title": "Spot",
+    "program": "root = Spot(\"Выручка\",\"Пример\")"
+  },
+  {
+    "id": "trip-chat:Choices",
+    "library": "trip-chat",
+    "component": "Choices",
+    "title": "Choices",
+    "program": "root = Choices(\"Пример\",[Option(\"Выручка\")])"
+  },
+  {
+    "id": "trip-chat:Plan",
+    "library": "trip-chat",
+    "component": "Plan",
+    "title": "Plan",
+    "program": "root = Plan(\"Пример OpenUI\")"
+  },
+  {
+    "id": "trip-chat:Replan",
+    "library": "trip-chat",
+    "component": "Replan",
+    "title": "Replan",
+    "program": "root = Replan(\"Пример\",\"Пример OpenUI\")"
+  },
+  {
+    "id": "trip-chat:FollowUps",
+    "library": "trip-chat",
+    "component": "FollowUps",
+    "title": "FollowUps",
+    "program": "root = FollowUps([Option(\"Выручка\")])"
+  },
+  {
+    "id": "trip-chat:Question",
+    "library": "trip-chat",
+    "component": "Question",
+    "title": "Question",
+    "program": "root = Question(\"Пример\",[Option(\"Выручка\")])"
+  },
+  {
+    "id": "trip-chat:Picks",
+    "library": "trip-chat",
+    "component": "Picks",
+    "title": "Picks",
+    "program": "root = Picks(\"Пример OpenUI\",[Pick(\"Выручка\",\"Kyoto\")])"
+  },
+  {
+    "id": "trip-chat:Dates",
+    "library": "trip-chat",
+    "component": "Dates",
+    "title": "Dates",
+    "program": "root = Dates(\"Пример OpenUI\",[When(\"Выручка\",\"Пример\",\"Пример\",\"Пример\")])"
+  },
+  {
+    "id": "trip-chat:Route",
+    "library": "trip-chat",
+    "component": "Route",
+    "title": "Route",
+    "program": "root = Route(\"Пример OpenUI\",[Stop(\"Выручка\",\"Kyoto\")])"
+  },
+  {
+    "id": "trip-chat:Dishes",
+    "library": "trip-chat",
+    "component": "Dishes",
+    "title": "Dishes",
+    "program": "root = Dishes(\"Пример OpenUI\",[Dish(\"Выручка\",\"Kyoto\")])"
+  },
+  {
+    "id": "trip-chat:Versus",
+    "library": "trip-chat",
+    "component": "Versus",
+    "title": "Versus",
+    "program": "root = Versus(Side(\"Выручка\",\"Kyoto\"),Side(\"Выручка\",\"Kyoto\"))"
+  },
+  {
+    "id": "trip-chat:Price",
+    "library": "trip-chat",
+    "component": "Price",
+    "title": "Price",
+    "program": "root = Price(\"Пример\",\"Пример\",\"Kyoto\")"
+  },
+  {
+    "id": "trip-chat:Checklist",
+    "library": "trip-chat",
+    "component": "Checklist",
+    "title": "Checklist",
+    "program": "root = Checklist(\"Пример OpenUI\",[Item(\"Нативный SwiftUI — интерактивный пример\",\"Kyoto\")])"
+  },
+  {
+    "id": "trip-chat:Chat",
+    "library": "trip-chat",
+    "component": "Chat",
+    "title": "Chat",
+    "program": "root = Chat([Headline(\"Нативный SwiftUI — интерактивный пример\")])"
+  },
+  {
+    "id": "hntimes:Edition",
+    "library": "hntimes",
+    "component": "Edition",
+    "title": "Edition",
+    "program": "root = Edition([Headline(\"Пример\",\"Пример OpenUI\",\"Пример\")])"
+  },
+  {
+    "id": "hntimes:Headline",
+    "library": "hntimes",
+    "component": "Headline",
+    "title": "Headline",
+    "program": "root = Headline(\"Пример\",\"Пример OpenUI\",\"Пример\")"
+  },
+  {
+    "id": "hntimes:ThreadMap",
+    "library": "hntimes",
+    "component": "ThreadMap",
+    "title": "ThreadMap",
+    "program": "root = ThreadMap([{\"id\":42,\"parent\":42,\"depth\":42,\"hours\":42},{\"id\":42,\"parent\":42,\"depth\":42,\"hours\":42},{\"id\":42,\"parent\":42,\"depth\":42,\"hours\":42}])"
+  },
+  {
+    "id": "hntimes:Story",
+    "library": "hntimes",
+    "component": "Story",
+    "title": "Story",
+    "program": "root = Story([LeadArt(\"https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?w=600\",\"Пример\",\"Пример\")])"
+  },
+  {
+    "id": "hntimes:Sidebar",
+    "library": "hntimes",
+    "component": "Sidebar",
+    "title": "Sidebar",
+    "program": "root = Sidebar([KeyPoints(\"Пример OpenUI\",[\"Пример\",\"Пример\",\"Пример\"])])"
+  },
+  {
+    "id": "hntimes:Colophon",
+    "library": "hntimes",
+    "component": "Colophon",
+    "title": "Colophon",
+    "program": "root = Colophon()"
+  },
+  {
+    "id": "hntimes:Lede",
+    "library": "hntimes",
+    "component": "Lede",
+    "title": "Lede",
+    "program": "root = Lede(\"Нативный SwiftUI — интерактивный пример\")"
+  },
+  {
+    "id": "hntimes:Section",
+    "library": "hntimes",
+    "component": "Section",
+    "title": "Section",
+    "program": "root = Section(\"Пример OpenUI\",[Prose(\"Нативный SwiftUI — интерактивный пример\")])"
+  },
+  {
+    "id": "hntimes:Prose",
+    "library": "hntimes",
+    "component": "Prose",
+    "title": "Prose",
+    "program": "root = Prose(\"Нативный SwiftUI — интерактивный пример\")"
+  },
+  {
+    "id": "hntimes:PullQuote",
+    "library": "hntimes",
+    "component": "PullQuote",
+    "title": "PullQuote",
+    "program": "root = PullQuote(42,\"Пример\")"
+  },
+  {
+    "id": "hntimes:Exchange",
+    "library": "hntimes",
+    "component": "Exchange",
+    "title": "Exchange",
+    "program": "root = Exchange([Quote(42)])"
+  },
+  {
+    "id": "hntimes:Positions",
+    "library": "hntimes",
+    "component": "Positions",
+    "title": "Positions",
+    "program": "root = Positions(\"Пример\",[Side(\"Выручка\",\"Пример\",[Quote(42)])])"
+  },
+  {
+    "id": "hntimes:LeadArt",
+    "library": "hntimes",
+    "component": "LeadArt",
+    "title": "LeadArt",
+    "program": "root = LeadArt(\"https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?w=600\",\"Пример\",\"Пример\")"
+  },
+  {
+    "id": "hntimes:ArticleSummary",
+    "library": "hntimes",
+    "component": "ArticleSummary",
+    "title": "ArticleSummary",
+    "program": "root = ArticleSummary(\"Пример OpenUI\",[\"Пример\",\"Пример\",\"Пример\"])"
+  },
+  {
+    "id": "hntimes:ArticleQuote",
+    "library": "hntimes",
+    "component": "ArticleQuote",
+    "title": "ArticleQuote",
+    "program": "root = ArticleQuote(\"Нативный SwiftUI — интерактивный пример\")"
+  },
+  {
+    "id": "hntimes:KeyPoints",
+    "library": "hntimes",
+    "component": "KeyPoints",
+    "title": "KeyPoints",
+    "program": "root = KeyPoints(\"Пример OpenUI\",[\"Пример\",\"Пример\",\"Пример\"])"
+  },
+  {
+    "id": "hntimes:OpenQuestions",
+    "library": "hntimes",
+    "component": "OpenQuestions",
+    "title": "OpenQuestions",
+    "program": "root = OpenQuestions([Question(\"Пример\",42)])"
+  },
+  {
+    "id": "hntimes:ReadingList",
+    "library": "hntimes",
+    "component": "ReadingList",
+    "title": "ReadingList",
+    "program": "root = ReadingList([ResourceGroup(\"Пример OpenUI\",[Resource(\"Выручка\",\"Пример\")])])"
+  },
+  {
+    "id": "hntimes:FactBox",
+    "library": "hntimes",
+    "component": "FactBox",
+    "title": "FactBox",
+    "program": "root = FactBox(\"Пример OpenUI\",[Fact(\"Москва\",\"Выручка\")])"
+  },
+  {
+    "id": "hntimes:Timeline",
+    "library": "hntimes",
+    "component": "Timeline",
+    "title": "Timeline",
+    "program": "root = Timeline(\"Пример OpenUI\",[Event(\"Пример\",\"Пример\")])"
+  },
+  {
+    "id": "hntimes:Cast",
+    "library": "hntimes",
+    "component": "Cast",
+    "title": "Cast",
+    "program": "root = Cast(\"Пример OpenUI\",[Person(42,\"Пример\")])"
+  },
+  {
+    "id": "hntimes:VoxPop",
+    "library": "hntimes",
+    "component": "VoxPop",
+    "title": "VoxPop",
+    "program": "root = VoxPop(\"Пример\",[Quote(42)])"
+  },
+  {
+    "id": "hntimes:Correction",
+    "library": "hntimes",
+    "component": "Correction",
+    "title": "Correction",
+    "program": "root = Correction(\"Пример\",Quote(42))"
+  },
+  {
+    "id": "hntimes:Quote",
+    "library": "hntimes",
+    "component": "Quote",
+    "title": "Quote",
+    "program": "root = Quote(42)"
+  },
+  {
+    "id": "hntimes:Term",
+    "library": "hntimes",
+    "component": "Term",
+    "title": "Term",
+    "program": "root = Term(\"Пример\",\"Пример\")"
+  },
+  {
+    "id": "hntimes:Side",
+    "library": "hntimes",
+    "component": "Side",
+    "title": "Side",
+    "program": "root = Side(\"Выручка\",\"Пример\",[Quote(42)])"
+  },
+  {
+    "id": "hntimes:Question",
+    "library": "hntimes",
+    "component": "Question",
+    "title": "Question",
+    "program": "root = Question(\"Пример\",42)"
+  },
+  {
+    "id": "hntimes:Resource",
+    "library": "hntimes",
+    "component": "Resource",
+    "title": "Resource",
+    "program": "root = Resource(\"Выручка\",\"Пример\")"
+  },
+  {
+    "id": "hntimes:ResourceGroup",
+    "library": "hntimes",
+    "component": "ResourceGroup",
+    "title": "ResourceGroup",
+    "program": "root = ResourceGroup(\"Пример OpenUI\",[Resource(\"Выручка\",\"Пример\")])"
+  },
+  {
+    "id": "hntimes:Fact",
+    "library": "hntimes",
+    "component": "Fact",
+    "title": "Fact",
+    "program": "root = Fact(\"Москва\",\"Выручка\")"
+  },
+  {
+    "id": "hntimes:Event",
+    "library": "hntimes",
+    "component": "Event",
+    "title": "Event",
+    "program": "root = Event(\"Пример\",\"Пример\")"
+  },
+  {
+    "id": "hntimes:Person",
+    "library": "hntimes",
+    "component": "Person",
+    "title": "Person",
+    "program": "root = Person(42,\"Пример\")"
+  }
+]

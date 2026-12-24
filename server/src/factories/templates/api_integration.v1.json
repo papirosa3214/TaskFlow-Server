@@ -1,0 +1,174 @@
+{
+  "slug": "api_integration",
+  "version": 1,
+  "name": "API-интеграция",
+  "description": "Исследование API, контракт, реализация и подготовка тестов, затем проверка интеграции.",
+  "finish_policy": "auto",
+  "input_schema": {},
+  "output_schema": {},
+  "nodes": [
+    {
+      "key": "context",
+      "kind": "context",
+      "title": "Контекст задачи",
+      "config": {
+        "sources": [
+          "task"
+        ],
+        "include": {
+          "task_fields": [
+            "title",
+            "description",
+            "status",
+            "priority",
+            "due_date"
+          ]
+        },
+        "max_tokens": 8000
+      },
+      "output_contract": {
+        "artifact_key": "context",
+        "kind": "context"
+      }
+    },
+    {
+      "key": "research",
+      "kind": "worker",
+      "title": "Исследование API",
+      "config": {
+        "prompt": "Исследуй внешний API по задаче: источники, версия, аутентификация, лимиты, sandbox, открытые вопросы. Верни артефакт api_research (kind=report) с payload {\"sources\":[],\"version\":\"...\",\"auth\":[],\"limits\":[],\"sandbox\":[],\"open_questions\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": {
+          "tier": "standard"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 16,
+        "timeout_sec": 600
+      },
+      "output_contract": {
+        "artifact_key": "api_research",
+        "kind": "report"
+      }
+    },
+    {
+      "key": "architecture",
+      "kind": "worker",
+      "title": "Контракт интеграции",
+      "config": {
+        "prompt": "Спроектируй контракт интеграции по api_research: маппинг данных, ошибки, ретраи, идемпотентность, секреты, критерии приёмки. Верни артефакт api_contract (kind=json) с payload {\"data_mapping\":[],\"errors\":[],\"retries\":[],\"idempotency\":\"...\",\"secrets\":[],\"acceptance_criteria\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": {
+          "tier": "strong"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 16,
+        "timeout_sec": 600
+      },
+      "output_contract": {
+        "artifact_key": "api_contract",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "delivery",
+      "kind": "worker",
+      "title": "Реализация интеграции",
+      "config": {
+        "prompt": "Реализуй интеграцию по api_contract в рабочей папке, выполни доступные проверки. Верни артефакт api_implementation (kind=result) с payload {\"change_refs\":[],\"configuration\":[],\"tests\":[],\"limitations\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "edit_test",
+        "model_policy": {
+          "tier": "standard"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 30,
+        "timeout_sec": 1500
+      },
+      "output_contract": {
+        "artifact_key": "api_implementation",
+        "kind": "result"
+      }
+    },
+    {
+      "key": "qa_prepare",
+      "kind": "worker",
+      "title": "Подготовка проверки",
+      "config": {
+        "prompt": "Подготовь план проверки интеграции по api_research и api_contract: сценарии, фикстуры, окружения. Верни артефакт api_test_plan (kind=json) с payload {\"scenarios\":[],\"fixtures\":[],\"environments\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": {
+          "tier": "standard"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 16,
+        "timeout_sec": 600
+      },
+      "output_contract": {
+        "artifact_key": "api_test_plan",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "qa_verify",
+      "kind": "worker",
+      "title": "Проверка интеграции",
+      "config": {
+        "prompt": "Проверь интеграцию по api_test_plan и api_implementation: матрица приёмки, доказательства, окружение, дефекты, ограничения. Ничего не исправляй. Верни артефакт api_test_report (kind=report) с payload {\"acceptance_matrix\":[],\"evidence\":[],\"environment\":[],\"defects\":[],\"limitations\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "edit_test",
+        "model_policy": {
+          "tier": "standard"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 20,
+        "timeout_sec": 1200
+      },
+      "output_contract": {
+        "artifact_key": "api_test_report",
+        "kind": "report"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "context",
+      "to": "research",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "research",
+      "to": "architecture",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "architecture",
+      "to": "delivery",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "architecture",
+      "to": "qa_prepare",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "delivery",
+      "to": "qa_verify",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "qa_prepare",
+      "to": "qa_verify",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    }
+  ]
+}

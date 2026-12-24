@@ -1,0 +1,135 @@
+{
+  "slug": "ensemble_vote",
+  "version": 1,
+  "name": "Ансамблевое голосование",
+  "description": "Три независимых ответа на один и тот же вопрос с разными установками, затем подсчёт: где они сошлись — можно доверять, где разошлись — это и есть находка.",
+  "finish_policy": "auto",
+  "input_schema": {},
+  "output_schema": {},
+  "nodes": [
+    {
+      "key": "context",
+      "kind": "context",
+      "title": "Контекст задачи",
+      "config": {
+        "sources": ["task"],
+        "include": {
+          "task_fields": ["title", "description", "status", "priority", "due_date"]
+        },
+        "max_tokens": 8000
+      },
+      "output_contract": {
+        "artifact_key": "context",
+        "kind": "context"
+      }
+    },
+    {
+      "key": "frame",
+      "kind": "worker",
+      "title": "Формулировка вопроса",
+      "config": {
+        "prompt": "Сформулируй вопрос из задачи точно и проверяемо, чтобы три независимых респондента отвечали на один и тот же вопрос. Не отвечай на него. Верни артефакт frame (kind=json) с payload {\"question\":\"...\",\"criteria\":[],\"evidence_needed\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": { "tier": "strong" },
+        "workspace_policy": "task_worktree",
+        "max_turns": 10,
+        "timeout_sec": 600
+      },
+      "output_contract": {
+        "artifact_key": "frame",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "cautious",
+      "kind": "worker",
+      "title": "Осторожный ответ",
+      "config": {
+        "prompt": "Ответь на вопрос из артефакта frame, придавая наибольший вес тому, что может пойти не так. Верни артефакт take_cautious (kind=report) с payload {\"stance\":\"support|oppose|abstain\",\"answer\":\"...\",\"reasons\":[],\"caveats\":[],\"confidence\":\"low|medium|high\"} и продублируй payload в output. Не подстраивайся под других респондентов.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты и результаты проверок; если данных не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": { "tier": "standard" },
+        "workspace_policy": "task_worktree",
+        "max_turns": 12,
+        "timeout_sec": 900
+      },
+      "output_contract": {
+        "artifact_key": "take_cautious",
+        "kind": "report"
+      }
+    },
+    {
+      "key": "direct",
+      "kind": "worker",
+      "title": "Прямой ответ",
+      "config": {
+        "prompt": "Ответь на вопрос из артефакта frame максимально прямо, насколько позволяют доказательства из задачи и доступных данных. Не перестраховывайся без причины. Верни артефакт take_direct (kind=report) с payload {\"stance\":\"support|oppose|abstain\",\"answer\":\"...\",\"reasons\":[],\"caveats\":[],\"confidence\":\"low|medium|high\"} и продублируй payload в output. Не подстраивайся под других респондентов.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты и результаты проверок; если данных не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": { "tier": "standard" },
+        "workspace_policy": "task_worktree",
+        "max_turns": 12,
+        "timeout_sec": 900
+      },
+      "output_contract": {
+        "artifact_key": "take_direct",
+        "kind": "report"
+      }
+    },
+    {
+      "key": "contrarian",
+      "kind": "worker",
+      "title": "Контрарный ответ",
+      "config": {
+        "prompt": "Ответь на вопрос из артефакта frame, приведя самый сильный аргумент в пользу позиции, которую большинство склонно упускать. Верни артефакт take_contrarian (kind=report) с payload {\"stance\":\"support|oppose|abstain\",\"answer\":\"...\",\"reasons\":[],\"caveats\":[],\"confidence\":\"low|medium|high\"} и продублируй payload в output. Не подстраивайся под других респондентов.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты и результаты проверок; если данных не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": { "tier": "standard" },
+        "workspace_policy": "task_worktree",
+        "max_turns": 12,
+        "timeout_sec": 900
+      },
+      "output_contract": {
+        "artifact_key": "take_contrarian",
+        "kind": "report"
+      }
+    },
+    {
+      "key": "merge",
+      "kind": "merge",
+      "title": "Сбор трёх ответов",
+      "config": {
+        "include": ["take_cautious", "take_direct", "take_contrarian"],
+        "mode": "all"
+      },
+      "output_contract": {
+        "artifact_key": "responses",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "tally",
+      "kind": "worker",
+      "title": "Подсчёт голосов",
+      "config": {
+        "prompt": "Три ответа на один и тот же вопрос. Скажи, где они согласны, где расходятся и какую трактовку подтверждают доказательства из задачи. Не усредняй разногласие, а назови его. Верни артефакт tally (kind=result) с payload {\"agreement\":\"unanimous|majority|split|contested\",\"votes\":{\"cautious\":\"support|oppose|abstain\",\"direct\":\"support|oppose|abstain\",\"contrarian\":\"support|oppose|abstain\"},\"consensus\":[],\"disagreements\":[],\"verdict\":\"...\",\"evidence\":[],\"confidence\":\"low|medium|high\"} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts (frame и responses). Не выдумывай факты и результаты проверок; если данных не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": { "tier": "strong" },
+        "workspace_policy": "task_worktree",
+        "max_turns": 12,
+        "timeout_sec": 600
+      },
+      "output_contract": {
+        "artifact_key": "tally",
+        "kind": "result"
+      }
+    }
+  ],
+  "edges": [
+    { "from": "context", "to": "frame", "when": "on_success", "artifact_key": null, "input_map": {} },
+    { "from": "frame", "to": "cautious", "when": "on_success", "artifact_key": null, "input_map": {} },
+    { "from": "frame", "to": "direct", "when": "on_success", "artifact_key": null, "input_map": {} },
+    { "from": "frame", "to": "contrarian", "when": "on_success", "artifact_key": null, "input_map": {} },
+    { "from": "cautious", "to": "merge", "when": "on_success", "artifact_key": null, "input_map": {} },
+    { "from": "direct", "to": "merge", "when": "on_success", "artifact_key": null, "input_map": {} },
+    { "from": "contrarian", "to": "merge", "when": "on_success", "artifact_key": null, "input_map": {} },
+    { "from": "merge", "to": "tally", "when": "on_success", "artifact_key": null, "input_map": {} }
+  ]
+}

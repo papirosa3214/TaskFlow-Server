@@ -1,0 +1,135 @@
+{
+  "slug": "parallel_sectioning",
+  "version": 1,
+  "name": "Параллельные взгляды",
+  "description": "Разбить задачу на три независимых взгляда — корректность, простоту и риски, — рассмотреть их параллельно и свести в одну рекомендацию.",
+  "finish_policy": "auto",
+  "input_schema": {},
+  "output_schema": {},
+  "nodes": [
+    {
+      "key": "context",
+      "kind": "context",
+      "title": "Контекст задачи",
+      "config": {
+        "sources": ["task"],
+        "include": {
+          "task_fields": ["title", "description", "status", "priority", "due_date"]
+        },
+        "max_tokens": 8000
+      },
+      "output_contract": {
+        "artifact_key": "context",
+        "kind": "context"
+      }
+    },
+    {
+      "key": "split",
+      "kind": "worker",
+      "title": "Разбиение на три взгляда",
+      "config": {
+        "prompt": "Разбей задачу на три независимых аспекта рассмотрения и не решай её целиком. Верни артефакт split_brief (kind=json) с payload {\"correctness\":\"...\",\"simplicity\":\"...\",\"risk\":\"...\"} и продублируй payload в output. Для каждого взгляда укажи, что именно проверить и какие ограничения важны.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": { "tier": "strong" },
+        "workspace_policy": "task_worktree",
+        "max_turns": 10,
+        "timeout_sec": 600
+      },
+      "output_contract": {
+        "artifact_key": "split_brief",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "view_correctness",
+      "kind": "worker",
+      "title": "Взгляд A — корректность",
+      "config": {
+        "prompt": "Рассмотри задачу только с точки зрения корректности: результаты, краевые случаи и ошибки в постановке. Не оценивай простоту и риски. Используй задачу из envelope.context.text и артефакт split_brief из input.artifacts. Верни артефакт view_correctness (kind=report) с payload {\"view\":\"correctness\",\"assessment\":\"...\",\"findings\":[],\"recommendation\":\"...\"} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты и результаты проверок; если данных не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": { "tier": "standard" },
+        "workspace_policy": "task_worktree",
+        "max_turns": 12,
+        "timeout_sec": 900
+      },
+      "output_contract": {
+        "artifact_key": "view_correctness",
+        "kind": "report"
+      }
+    },
+    {
+      "key": "view_simplicity",
+      "kind": "worker",
+      "title": "Взгляд B — простота",
+      "config": {
+        "prompt": "Рассмотри задачу только с точки зрения простоты: можно ли обойтись меньшим количеством сущностей, шагов и связей, где решение усложнено без необходимости. Не оценивай корректность и риски. Используй задачу из envelope.context.text и артефакт split_brief из input.artifacts. Верни артефакт view_simplicity (kind=report) с payload {\"view\":\"simplicity\",\"assessment\":\"...\",\"findings\":[],\"recommendation\":\"...\"} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты и результаты проверок; если данных не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": { "tier": "standard" },
+        "workspace_policy": "task_worktree",
+        "max_turns": 12,
+        "timeout_sec": 900
+      },
+      "output_contract": {
+        "artifact_key": "view_simplicity",
+        "kind": "report"
+      }
+    },
+    {
+      "key": "view_risk",
+      "kind": "worker",
+      "title": "Взгляд C — риски",
+      "config": {
+        "prompt": "Рассмотри задачу только с точки зрения рисков: что может сломаться, какие зависимости и необратимые последствия есть, какие проверки снимут сомнения. Не оценивай простоту. Используй задачу из envelope.context.text и артефакт split_brief из input.artifacts. Верни артефакт view_risk (kind=report) с payload {\"view\":\"risk\",\"assessment\":\"...\",\"findings\":[],\"recommendation\":\"...\"} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты и результаты проверок; если данных не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": { "tier": "standard" },
+        "workspace_policy": "task_worktree",
+        "max_turns": 12,
+        "timeout_sec": 900
+      },
+      "output_contract": {
+        "artifact_key": "view_risk",
+        "kind": "report"
+      }
+    },
+    {
+      "key": "merge",
+      "kind": "merge",
+      "title": "Слияние трёх взглядов",
+      "config": {
+        "include": ["view_correctness", "view_simplicity", "view_risk"],
+        "mode": "all"
+      },
+      "output_contract": {
+        "artifact_key": "merged",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "recommendation",
+      "kind": "worker",
+      "title": "Единая рекомендация",
+      "config": {
+        "prompt": "Сведи три независимых взгляда — корректность, простоту и риски — в одну обоснованную рекомендацию. Верни артефакт recommendation (kind=result) с payload {\"summary\":\"...\",\"agreements\":[],\"tradeoffs\":[],\"recommendation\":\"...\",\"limitations\":[],\"confidence\":\"low|medium|high\"} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts (включая merged). Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": { "tier": "strong" },
+        "workspace_policy": "task_worktree",
+        "max_turns": 12,
+        "timeout_sec": 600
+      },
+      "output_contract": {
+        "artifact_key": "recommendation",
+        "kind": "result"
+      }
+    }
+  ],
+  "edges": [
+    { "from": "context", "to": "split", "when": "on_success", "artifact_key": null, "input_map": {} },
+    { "from": "split", "to": "view_correctness", "when": "on_success", "artifact_key": null, "input_map": {} },
+    { "from": "split", "to": "view_simplicity", "when": "on_success", "artifact_key": null, "input_map": {} },
+    { "from": "split", "to": "view_risk", "when": "on_success", "artifact_key": null, "input_map": {} },
+    { "from": "view_correctness", "to": "merge", "when": "on_success", "artifact_key": null, "input_map": {} },
+    { "from": "view_simplicity", "to": "merge", "when": "on_success", "artifact_key": null, "input_map": {} },
+    { "from": "view_risk", "to": "merge", "when": "on_success", "artifact_key": null, "input_map": {} },
+    { "from": "merge", "to": "recommendation", "when": "on_success", "artifact_key": null, "input_map": {} }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "slug": "catalog_task_brief",
+  "version": 1,
+  "name": "Сводка по задаче без ИИ",
+  "description": "Собирает цель, описание и ожидаемый результат в Markdown. Не обращается к модели.",
+  "kind": "dag",
+  "finish_policy": "auto",
+  "nodes": [
+    {
+      "key": "start",
+      "kind": "trigger",
+      "title": "Ручной старт",
+      "config": {},
+      "output_contract": {
+        "artifact_key": "start",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "task_context",
+      "kind": "context",
+      "title": "Взять задачу и ожидаемый результат",
+      "config": {
+        "sources": [
+          "task"
+        ],
+        "include": {
+          "task_fields": [
+            "title",
+            "description",
+            "expected_result"
+          ]
+        },
+        "max_tokens": 2500
+      },
+      "output_contract": {
+        "artifact_key": "context",
+        "kind": "context"
+      }
+    },
+    {
+      "key": "brief",
+      "kind": "text",
+      "title": "Собрать сводку",
+      "config": {
+        "text": "# Сводка по задаче\n\n{{artifacts.context.text}}",
+        "format": "markdown"
+      },
+      "output_contract": {
+        "artifact_key": "report",
+        "kind": "text"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "start",
+      "to": "task_context",
+      "when": "on_success"
+    },
+    {
+      "from": "task_context",
+      "to": "brief",
+      "when": "on_success"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+root=$(git rev-parse --show-toplevel)
+python3 "$root/scripts/git-hooks/check-private-files.py" --staged
+gitleaks git --staged --redact=100 --no-banner

@@ -1,0 +1,31 @@
+import os from "node:os";
+import fs from "node:fs/promises";
+import {execFile} from "node:child_process";
+import {setTimeout as sleep} from "node:timers/promises";
+import {runOperation} from "./gateway.js";
+import {LOCAL_MACHINE_ID} from "./machines.js";
+
+type Capacity={total_bytes:number;used_bytes:number;available_bytes:number;estimated?:boolean;temperature_c?:number|null};
+type Processor={name:string;load_percent:number|null;logical_cores?:number;frequency_mhz:number|null;temperature_c:number|null};
+export type MachineMetrics={sampled_at:string;cpu:Processor|null;gpu:Processor|null;memory:Capacity|null;disk:Capacity|null};
+const readText=(path:string)=>fs.readFile(path,"utf8").catch(()=>null);
+const number=(value:unknown):number|null=>typeof value==="number"&&Number.isFinite(value)&&value>=0?value:null;
+const value=(text:string|null)=>text&&text.trim()?number(Number(text.trim())):null;
+function counters(){return os.cpus().reduce((a,c)=>({idle:a.idle+c.times.idle,total:a.total+Object.values(c.times).reduce((x,y)=>x+y,0)}),{idle:0,total:0})}
+function load(before:ReturnType<typeof counters>,after:ReturnType<typeof counters>){const t=after.total-before.total,i=after.idle-before.idle;return t>0&&i>=0&&i<=t?Math.round(100*(t-i)/t):null}
+export function parseLinuxMemory(text:string|null):Capacity|null {
+  if (!text)return null;
+  const total=Number(text.match(/^MemTotal:\s*(\d+)\s+kB/m)?.[1])*1024,available=Number(text.match(/^MemAvailable:\s*(\d+)\s+kB/m)?.[1])*1024;
+  return Number.isFinite(total)&&total>0&&Number.isFinite(available)&&available<=total?{total_bytes:total,used_bytes:total-available,available_bytes:available}:null;
+}
+async function primaryDisk():Promise<Capacity|null>{try{const s=await fs.statfs("/");const total=s.blocks*s.bsize;return total>0?{total_bytes:total,used_bytes:(s.blocks-s.bfree)*s.bsize,available_bytes:s.bavail*s.bsize,temperature_c:null}:null}catch{return null}}
+async function frequency():Promise<number|null>{const entries=await fs.readdir("/sys/devices/system/cpu").catch(()=>[]);const values=(await Promise.all(entries.filter(n=>/^cpu\d+$/.test(n)).slice(0,128).map(async n=>value(await readText(`/sys/devices/system/cpu/${n}/cpufreq/scaling_cur_freq`))))).filter((n):n is number=>n!==null&&n>0);return values.length?Math.round(values.reduce((a,b)=>a+b,0)/values.length/1000):null;}
+async function cpuTemp():Promise<number|null>{const entries=await fs.readdir("/sys/class/hwmon").catch(()=>[]);for(const n of entries.filter(n=>/^hwmon\d+$/.test(n))){const base=`/sys/class/hwmon/${n}`;const name=(await readText(`${base}/name`))?.trim();if(!name||!['coretemp','k10temp','zenpower'].includes(name))continue;const names=await fs.readdir(base).catch(()=>[]);for(const f of names.filter(n=>/^temp\d+_label$/.test(n))){const label=await readText(`${base}/${f}`);if(label&&/^(package id|tdie)/i.test(label)){const t=value(await readText(`${base}/${f.replace('_label','_input')}`));if(t!==null&&t>0&&t<150000)return Math.round(t/1000);}}}return null;}
+async function nvidiaGPU():Promise<Processor|null>{try{await fs.access("/dev/nvidia0")}catch{return null}const raw=await new Promise<string|null>(resolve=>execFile("/usr/bin/nvidia-smi",["--query-gpu=name,utilization.gpu,temperature.gpu,clocks.current.graphics","--format=csv,noheader,nounits"],{timeout:1500,maxBuffer:8192,encoding:"utf8"},(e,out)=>resolve(e?null:out)));if(!raw)return null;const [name,p,t,f]=raw.split('\n')[0].split(',').map(s=>s.trim());if(!name)return null;const load=value(p??null);return {name,load_percent:load!==null&&load<=100?load:null,temperature_c:value(t??null),frequency_mhz:value(f??null)};}
+export async function collectLinuxMetrics():Promise<MachineMetrics>{const before=counters();const [memory,disk,gpu,freq,temp]=await Promise.all([readText("/proc/meminfo").then(parseLinuxMemory),primaryDisk(),nvidiaGPU(),frequency(),cpuTemp(),sleep(350)]);const cpus=os.cpus();return {sampled_at:new Date().toISOString(),cpu:{name:cpus[0]?.model??"CPU",logical_cores:cpus.length,load_percent:load(before,counters()),frequency_mhz:freq,temperature_c:temp},gpu,memory,disk};}
+function processor(raw:unknown):Processor|null{if(!raw||typeof raw!=="object")return null;const v=raw as Record<string,unknown>;if(typeof v.name!=="string")return null;const p=number(v.load_percent);return {name:v.name.slice(0,120),load_percent:p!==null&&p<=100?p:null,logical_cores:number(v.logical_cores)??undefined,frequency_mhz:number(v.frequency_mhz),temperature_c:number(v.temperature_c)};}
+function capacity(raw:unknown):Capacity|null{if(!raw||typeof raw!=="object")return null;const v=raw as Record<string,unknown>,total=number(v.total_bytes),used=number(v.used_bytes),available=number(v.available_bytes);if(total===null||total<=0||used===null||available===null||used>total||available>total)return null;return {total_bytes:total,used_bytes:used,available_bytes:available,temperature_c:number(v.temperature_c),estimated:v.estimated===true};}
+export function normalizeMetrics(raw:unknown):MachineMetrics|null{if(!raw||typeof raw!=="object")return null;const v=raw as Record<string,unknown>;const cpu=processor(v.cpu),gpu=processor(v.gpu),memory=capacity(v.memory),disk=capacity(v.disk);if(!cpu&&!gpu&&!memory&&!disk)return null;return {sampled_at:new Date().toISOString(),cpu,gpu,memory,disk};}
+const cache=new Map<string,{at:number;value:MachineMetrics}>(),inflight=new Map<string,Promise<MachineMetrics>>();
+/** At most one sample per machine in three seconds. No background collection. */
+export async function machineMetrics(id:string):Promise<MachineMetrics>{const now=Date.now();for(const [key,entry]of cache)if(now-entry.at>30_000)cache.delete(key);const old=cache.get(id);if(old&&now-old.at<3000)return old.value;const pending=inflight.get(id);if(pending)return pending;const task=(async()=>{let sample:MachineMetrics|null;if(id===LOCAL_MACHINE_ID)sample=await collectLinuxMetrics();else{const result=await runOperation(id,"hardware_metrics",{},{timeoutMs:5000});if(!result.ok)throw new Error("Хост не поддерживает показатели или занят");sample=normalizeMetrics(result.data);}if(!sample)throw new Error("Показатели недоступны");cache.set(id,{at:Date.now(),value:sample});return sample;})();inflight.set(id,task);try{return await task}finally{inflight.delete(id)}}

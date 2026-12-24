@@ -1,0 +1,103 @@
+{
+  "slug": "catalog_git_worktree_gate",
+  "version": 1,
+  "name": "Проверить незакоммиченные правки",
+  "description": "Без модели проверяет рабочую копию New-Todoist. Если есть изменения, показывает их; ничего не коммитит и не сбрасывает.",
+  "kind": "dag",
+  "finish_policy": "auto",
+  "nodes": [
+    {
+      "key": "start",
+      "kind": "trigger",
+      "title": "Ручной старт",
+      "config": {},
+      "output_contract": {
+        "artifact_key": "start",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "git_status",
+      "kind": "script",
+      "title": "Проверить Git без записи",
+      "config": {
+        "command": [
+          "git",
+          "status",
+          "--porcelain=v1"
+        ],
+        "env": {
+          "GIT_OPTIONAL_LOCKS": "0"
+        },
+        "cwd": "."
+      },
+      "output_contract": {
+        "artifact_key": "git",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "is_clean",
+      "kind": "condition",
+      "title": "Есть незакоммиченные изменения?",
+      "config": {
+        "source": "artifacts.git",
+        "path": "stdout",
+        "op": "empty",
+        "true_key": "clean",
+        "false_key": "dirty"
+      },
+      "output_contract": {}
+    },
+    {
+      "key": "clean",
+      "kind": "text",
+      "title": "Сообщить, что правок нет",
+      "config": {
+        "text": "Рабочая копия New-Todoist чистая.",
+        "format": "markdown"
+      },
+      "output_contract": {
+        "artifact_key": "report",
+        "kind": "text"
+      }
+    },
+    {
+      "key": "dirty",
+      "kind": "text",
+      "title": "Показать изменения",
+      "config": {
+        "text": "# Незакоммиченные изменения\n\n{{artifacts.git.stdout}}",
+        "format": "markdown"
+      },
+      "output_contract": {
+        "artifact_key": "report",
+        "kind": "text"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "start",
+      "to": "git_status",
+      "when": "on_success"
+    },
+    {
+      "from": "git_status",
+      "to": "is_clean",
+      "when": "on_success"
+    },
+    {
+      "from": "is_clean",
+      "to": "clean",
+      "when": "on_artifact",
+      "artifact_key": "clean"
+    },
+    {
+      "from": "is_clean",
+      "to": "dirty",
+      "when": "on_artifact",
+      "artifact_key": "dirty"
+    }
+  ]
+}

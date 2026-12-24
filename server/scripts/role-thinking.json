@@ -1,0 +1,16 @@
+{
+  "default": "low",
+  "roles": {
+    "analyst": "low",
+    "architect": "low",
+    "builder": "off",
+    "claude_code": "low",
+    "code_orchestrator": "low",
+    "critic_verifier": "low",
+    "designer": "low",
+    "infra_engineer": "low",
+    "qa": "low",
+    "researcher": "low",
+    "secretary": "low"
+  }
+}

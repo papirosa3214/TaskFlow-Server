@@ -1,0 +1,155 @@
+{
+  "slug": "orchestrated",
+  "version": 1,
+  "name": "Оркестратор",
+  "description": "План работ, исполнение по плану, проверка и сборка итогового отчёта.",
+  "finish_policy": "auto",
+  "input_schema": {},
+  "output_schema": {},
+  "nodes": [
+    {
+      "key": "context",
+      "kind": "context",
+      "title": "Контекст задачи",
+      "config": {
+        "sources": [
+          "task"
+        ],
+        "include": {
+          "task_fields": [
+            "title",
+            "description",
+            "status",
+            "priority",
+            "due_date"
+          ]
+        },
+        "max_tokens": 8000
+      },
+      "output_contract": {
+        "artifact_key": "context",
+        "kind": "context"
+      }
+    },
+    {
+      "key": "plan",
+      "kind": "worker",
+      "title": "Планирование работ",
+      "config": {
+        "prompt": "Разложи задачу на конкретные рабочие пакеты: что сделать, в каком порядке, какие проверки и риски, каким результатам доверять. Верни артефакт work_plan (kind=json) с payload {\"steps\":[],\"checks\":[],\"risks\":[],\"definition_of_done\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": {
+          "tier": "strong"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 16,
+        "timeout_sec": 900
+      },
+      "output_contract": {
+        "artifact_key": "work_plan",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "implementation",
+      "kind": "worker",
+      "title": "Исполнение по плану",
+      "config": {
+        "prompt": "Выполни задачу по work_plan: внеси минимальные правки в рабочей папке и выполни доступные проверки. Верни артефакт implementation (kind=result) с payload {\"summary\":\"...\",\"changed_files\":[],\"checks\":[],\"limitations\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "edit_test",
+        "model_policy": {
+          "tier": "standard"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 30,
+        "timeout_sec": 1500
+      },
+      "output_contract": {
+        "artifact_key": "implementation",
+        "kind": "result"
+      }
+    },
+    {
+      "key": "qa",
+      "kind": "worker",
+      "title": "Проверка",
+      "config": {
+        "prompt": "Проверь реализацию по карточке, work_plan и implementation: выполни доступные тесты, ничего не исправляй. Верни артефакт qa_report (kind=report) с payload {\"acceptance_matrix\":[],\"evidence\":[],\"defects\":[],\"recommendation\":\"...\"} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "edit_test",
+        "model_policy": {
+          "tier": "standard"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 20,
+        "timeout_sec": 1200
+      },
+      "output_contract": {
+        "artifact_key": "qa_report",
+        "kind": "report"
+      }
+    },
+    {
+      "key": "assemble",
+      "kind": "worker",
+      "title": "Сборка итога",
+      "config": {
+        "prompt": "Собери итог по work_plan, implementation и qa_report: что сделано, какие проверки прошли, что осталось и чем это подтверждено. Верни артефакт final_report (kind=json) с payload {\"summary\":\"...\",\"completed\":[],\"checks\":[],\"remaining\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": {
+          "tier": "strong"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 12,
+        "timeout_sec": 600
+      },
+      "output_contract": {
+        "artifact_key": "final_report",
+        "kind": "json"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "context",
+      "to": "plan",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "plan",
+      "to": "implementation",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "implementation",
+      "to": "qa",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "plan",
+      "to": "assemble",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "implementation",
+      "to": "assemble",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "qa",
+      "to": "assemble",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    }
+  ]
+}

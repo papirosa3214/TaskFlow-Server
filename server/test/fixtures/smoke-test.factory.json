@@ -1,0 +1,28 @@
+{
+  "slug": "smoke-test",
+  "version": 1,
+  "name": "Smoke Test",
+  "description": "Минимальный seed-шаблон фабрики: собрать контекст и выполнить детерминированный шаг.",
+  "finish_policy": "auto",
+  "input_schema": { "type": "object", "properties": { "goal": { "type": "string" } } },
+  "output_schema": { "type": "object" },
+  "nodes": [
+    {
+      "key": "context",
+      "kind": "context",
+      "title": "Собрать контекст",
+      "config": { "sources": ["task"], "max_tokens": 4000 },
+      "output_contract": { "artifact_key": "context", "kind": "context" }
+    },
+    {
+      "key": "check",
+      "kind": "script",
+      "title": "Проверка",
+      "config": { "builtin": "noop", "timeout_sec": 30 },
+      "output_contract": { "artifact_key": "check", "kind": "json" }
+    }
+  ],
+  "edges": [
+    { "from": "context", "to": "check", "when": "on_success" }
+  ]
+}

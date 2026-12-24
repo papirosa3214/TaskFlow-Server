@@ -1,0 +1,1203 @@
+{
+  "root": "Card",
+  "components": {
+    "CardHeader": {
+      "signature": "CardHeader(title, subtitle)",
+      "description": "Screen header with an iOS large title and an optional subtitle line above it"
+    },
+    "TextContent": {
+      "signature": "TextContent(text, style)",
+      "description": "Text block. style: 'large-heavy' section titles · 'default' body · 'small' footnotes · '-heavy' = bold"
+    },
+    "TextCallout": {
+      "signature": "TextCallout(variant, title, description)",
+      "description": "iOS notification-style banner for alerts, tips and status messages"
+    },
+    "ListItem": {
+      "signature": "ListItem(title, subtitle, leading, trailing, action)",
+      "description": "Tappable list row. leading: an icon name (\"wifi\", \"credit-card\") shown as a colored badge, OR {src, alt} for a thumbnail image. trailing: small value text on the right (\"82%\", \"4:32 PM\", \"$12.99\"). Rows with an action show a navigation affordance."
+    },
+    "Toggle": {
+      "signature": "Toggle(title, on, icon, subtitle)",
+      "description": "iOS switch row for settings screens - flips instantly on tap, no round trip. icon: optional icon name badge."
+    },
+    "ListBlock": {
+      "signature": "ListBlock(items, header)",
+      "description": "iOS inset grouped list - the core app navigation surface. items: ListItem and Toggle rows. header: small uppercase section label above the group."
+    },
+    "KVList": {
+      "signature": "KVList(rows, header)",
+      "description": "Compact label/value details group (order summary, flight details, nutrition facts, profile fields)."
+    },
+    "HeroStat": {
+      "signature": "HeroStat(value, label, sublabel)",
+      "description": "One huge centered number - the screen's headline stat (temperature \"23°\", balance \"$4,820\", steps \"12,480\")."
+    },
+    "StatTiles": {
+      "signature": "StatTiles(items)",
+      "description": "Grid of 2-4 KPI tiles: {label, value, delta?, icon?}. delta strings starting with \"+\" render green, \"-\" red."
+    },
+    "ImageBlock": {
+      "signature": "ImageBlock(src, caption)",
+      "description": "Full-width hero image with rounded corners; caption overlays the bottom on a gradient."
+    },
+    "PhotoGrid": {
+      "signature": "PhotoGrid(images)",
+      "description": "3-column photo grid of {src, alt} images - galleries, memories, product shots."
+    },
+    "Bubbles": {
+      "signature": "Bubbles(messages)",
+      "description": "Conversation thread of chat bubbles: {text, me?, time?}. me:true = my bubble aligned right; others aligned left."
+    },
+    "Chips": {
+      "signature": "Chips(labels)",
+      "description": "Horizontal filter/category pills. LIVE: tapping a chip regenerates the screen filtered to it - no action prop needed. Put the currently-active category first."
+    },
+    "TabItem": {
+      "signature": "TabItem(label, children)",
+      "description": "One tab: label + the content shown when selected."
+    },
+    "Tabs": {
+      "signature": "Tabs(items)",
+      "description": "Tab switcher that flips between TabItem contents instantly (no round trip)."
+    },
+    "MapView": {
+      "signature": "MapView(placeName, zoom)",
+      "description": "REAL interactive map centered on a place with a marker. placeName: specific place or area, e.g. \"Sakura Sushi, Indiranagar, Bengaluru\". zoom: 12 = city, 15 = neighborhood (default), 17 = street."
+    },
+    "Series": {
+      "signature": "Series(category, values)",
+      "description": "One data series"
+    },
+    "BarChart": {
+      "signature": "BarChart(labels, series, xLabel, yLabel, variant)",
+      "description": "Vertical bars; use for comparing values across categories with one or more series"
+    },
+    "HorizontalBarChart": {
+      "signature": "HorizontalBarChart(labels, series, xLabel, yLabel, variant)",
+      "description": "Horizontal bars; prefer when category labels are long or for ranked lists"
+    },
+    "LineChart": {
+      "signature": "LineChart(labels, series, xLabel, yLabel, variant)",
+      "description": "Lines over categories; use for trends and continuous data over time"
+    },
+    "AreaChart": {
+      "signature": "AreaChart(labels, series, xLabel, yLabel, variant)",
+      "description": "Filled area under lines; use for cumulative totals or volume trends over time"
+    },
+    "PieChart": {
+      "signature": "PieChart(labels, values, variant, appearance)",
+      "description": "Circular slices; use plucked arrays: PieChart(data.categories, data.values)"
+    },
+    "Input": {
+      "signature": "Input(name, placeholder, type, rules, value)",
+      "description": ""
+    },
+    "TextArea": {
+      "signature": "TextArea(name, placeholder, rows, rules, value)",
+      "description": ""
+    },
+    "DatePicker": {
+      "signature": "DatePicker(name, mode, rules, value)",
+      "description": ""
+    },
+    "SelectItem": {
+      "signature": "SelectItem(value, label)",
+      "description": "Option for Select"
+    },
+    "Select": {
+      "signature": "Select(name, items, placeholder, rules, value, size)",
+      "description": ""
+    },
+    "Slider": {
+      "signature": "Slider(name, variant, min, max, step, defaultValue, label, rules, value)",
+      "description": "Numeric slider input; supports continuous and discrete (stepped) variants"
+    },
+    "FormControl": {
+      "signature": "FormControl(label, input, hint)",
+      "description": "Field with label, input component, and optional hint text"
+    },
+    "Button": {
+      "signature": "Button(label, action, variant, type, size)",
+      "description": "Clickable button"
+    },
+    "Buttons": {
+      "signature": "Buttons(buttons, direction)",
+      "description": "Group of Button components. direction: \"row\" (default) | \"column\"."
+    },
+    "Form": {
+      "signature": "Form(name, buttons, fields)",
+      "description": "Form container with fields and explicit action buttons"
+    },
+    "Card": {
+      "signature": "Card(children)",
+      "description": "Root of every screen - children stack vertically like a scrolling phone app."
+    }
+  },
+  "schema": {
+    "$defs": {
+      "ActionExpression": {},
+      "ListItem": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "leading": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "src": {
+                        "type": "string"
+                      },
+                      "alt": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "src"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trailing": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "action": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ActionExpression"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "Toggle": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "on"
+        ],
+        "additionalProperties": false
+      },
+      "TabItem": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "children": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        "required": [
+          "label",
+          "children"
+        ],
+        "additionalProperties": false
+      },
+      "Series": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "category",
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "SelectItem": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "additionalProperties": false
+      },
+      "Input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "email",
+              "password",
+              "number",
+              "url"
+            ]
+          },
+          "rules": {},
+          "value": {}
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "TextArea": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "number"
+          },
+          "rules": {},
+          "value": {}
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "Select": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/SelectItem"
+            }
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "rules": {},
+          "value": {},
+          "size": {
+            "type": "string",
+            "enum": [
+              "small",
+              "medium",
+              "large"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "DatePicker": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "single",
+              "range"
+            ]
+          },
+          "rules": {},
+          "value": {}
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "Slider": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "variant": {
+            "type": "string",
+            "enum": [
+              "continuous",
+              "discrete"
+            ]
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "step": {
+            "type": "number"
+          },
+          "defaultValue": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "label": {
+            "type": "string"
+          },
+          "rules": {},
+          "value": {}
+        },
+        "required": [
+          "name",
+          "variant",
+          "min",
+          "max"
+        ],
+        "additionalProperties": false
+      },
+      "Button": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "action": {
+            "$ref": "#/$defs/ActionExpression"
+          },
+          "variant": {
+            "type": "string",
+            "enum": [
+              "primary",
+              "secondary",
+              "tertiary"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "destructive"
+            ]
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "extra-small",
+              "small",
+              "medium",
+              "large"
+            ]
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "additionalProperties": false
+      },
+      "Buttons": {
+        "type": "object",
+        "properties": {
+          "buttons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Button"
+            }
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "row",
+              "column"
+            ]
+          }
+        },
+        "required": [
+          "buttons"
+        ],
+        "additionalProperties": false
+      },
+      "FormControl": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "input": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Input"
+              },
+              {
+                "$ref": "#/$defs/TextArea"
+              },
+              {
+                "$ref": "#/$defs/Select"
+              },
+              {
+                "$ref": "#/$defs/DatePicker"
+              },
+              {
+                "$ref": "#/$defs/Slider"
+              }
+            ]
+          },
+          "hint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "input"
+        ],
+        "additionalProperties": false
+      },
+      "CardHeader": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "TextContent": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string",
+            "enum": [
+              "small",
+              "default",
+              "large",
+              "small-heavy",
+              "large-heavy"
+            ]
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "TextCallout": {
+        "type": "object",
+        "properties": {
+          "variant": {
+            "type": "string",
+            "enum": [
+              "neutral",
+              "info",
+              "success",
+              "warning",
+              "danger"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "variant",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "ListBlock": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ListItem"
+                },
+                {
+                  "$ref": "#/$defs/Toggle"
+                }
+              ]
+            }
+          },
+          "header": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "KVList": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "header": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "HeroStat": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sublabel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "StatTiles": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                },
+                "delta": {
+                  "type": "string"
+                },
+                "icon": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "ImageBlock": {
+        "type": "object",
+        "properties": {
+          "src": {
+            "type": "string"
+          },
+          "caption": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "src"
+        ],
+        "additionalProperties": false
+      },
+      "PhotoGrid": {
+        "type": "object",
+        "properties": {
+          "images": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "src": {
+                  "type": "string"
+                },
+                "alt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "src"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "images"
+        ],
+        "additionalProperties": false
+      },
+      "Bubbles": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "me": {
+                  "type": "boolean"
+                },
+                "time": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "additionalProperties": false
+      },
+      "Chips": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "labels"
+        ],
+        "additionalProperties": false
+      },
+      "Tabs": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/TabItem"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "MapView": {
+        "type": "object",
+        "properties": {
+          "placeName": {
+            "type": "string"
+          },
+          "zoom": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "placeName"
+        ],
+        "additionalProperties": false
+      },
+      "BarChart": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Series"
+            }
+          },
+          "xLabel": {
+            "type": "string"
+          },
+          "yLabel": {
+            "type": "string"
+          },
+          "variant": {
+            "type": "string",
+            "enum": [
+              "grouped",
+              "stacked"
+            ]
+          }
+        },
+        "required": [
+          "labels",
+          "series"
+        ],
+        "additionalProperties": false
+      },
+      "LineChart": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Series"
+            }
+          },
+          "xLabel": {
+            "type": "string"
+          },
+          "yLabel": {
+            "type": "string"
+          },
+          "variant": {
+            "type": "string",
+            "enum": [
+              "linear",
+              "natural",
+              "step"
+            ]
+          }
+        },
+        "required": [
+          "labels",
+          "series"
+        ],
+        "additionalProperties": false
+      },
+      "AreaChart": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Series"
+            }
+          },
+          "xLabel": {
+            "type": "string"
+          },
+          "yLabel": {
+            "type": "string"
+          },
+          "variant": {
+            "type": "string",
+            "enum": [
+              "linear",
+              "natural",
+              "step"
+            ]
+          }
+        },
+        "required": [
+          "labels",
+          "series"
+        ],
+        "additionalProperties": false
+      },
+      "PieChart": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "variant": {
+            "type": "string",
+            "enum": [
+              "pie",
+              "donut"
+            ]
+          },
+          "appearance": {
+            "type": "string",
+            "enum": [
+              "circular",
+              "semiCircular"
+            ]
+          }
+        },
+        "required": [
+          "labels",
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "HorizontalBarChart": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Series"
+            }
+          },
+          "xLabel": {
+            "type": "string"
+          },
+          "yLabel": {
+            "type": "string"
+          },
+          "variant": {
+            "type": "string",
+            "enum": [
+              "grouped",
+              "stacked"
+            ]
+          }
+        },
+        "required": [
+          "labels",
+          "series"
+        ],
+        "additionalProperties": false
+      },
+      "Form": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "buttons": {
+            "$ref": "#/$defs/Buttons"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/FormControl"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "buttons"
+        ],
+        "additionalProperties": false
+      },
+      "Card": {
+        "type": "object",
+        "properties": {
+          "children": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CardHeader"
+                },
+                {
+                  "$ref": "#/$defs/TextContent"
+                },
+                {
+                  "$ref": "#/$defs/TextCallout"
+                },
+                {
+                  "$ref": "#/$defs/ListBlock"
+                },
+                {
+                  "$ref": "#/$defs/KVList"
+                },
+                {
+                  "$ref": "#/$defs/HeroStat"
+                },
+                {
+                  "$ref": "#/$defs/StatTiles"
+                },
+                {
+                  "$ref": "#/$defs/ImageBlock"
+                },
+                {
+                  "$ref": "#/$defs/PhotoGrid"
+                },
+                {
+                  "$ref": "#/$defs/Bubbles"
+                },
+                {
+                  "$ref": "#/$defs/Chips"
+                },
+                {
+                  "$ref": "#/$defs/Tabs"
+                },
+                {
+                  "$ref": "#/$defs/MapView"
+                },
+                {
+                  "$ref": "#/$defs/BarChart"
+                },
+                {
+                  "$ref": "#/$defs/LineChart"
+                },
+                {
+                  "$ref": "#/$defs/AreaChart"
+                },
+                {
+                  "$ref": "#/$defs/PieChart"
+                },
+                {
+                  "$ref": "#/$defs/HorizontalBarChart"
+                },
+                {
+                  "$ref": "#/$defs/Form"
+                },
+                {
+                  "$ref": "#/$defs/Buttons"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "children"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "properties": {
+      "CardHeader": {
+        "$ref": "#/$defs/CardHeader"
+      },
+      "TextContent": {
+        "$ref": "#/$defs/TextContent"
+      },
+      "TextCallout": {
+        "$ref": "#/$defs/TextCallout"
+      },
+      "ListItem": {
+        "$ref": "#/$defs/ListItem"
+      },
+      "Toggle": {
+        "$ref": "#/$defs/Toggle"
+      },
+      "ListBlock": {
+        "$ref": "#/$defs/ListBlock"
+      },
+      "KVList": {
+        "$ref": "#/$defs/KVList"
+      },
+      "HeroStat": {
+        "$ref": "#/$defs/HeroStat"
+      },
+      "StatTiles": {
+        "$ref": "#/$defs/StatTiles"
+      },
+      "ImageBlock": {
+        "$ref": "#/$defs/ImageBlock"
+      },
+      "PhotoGrid": {
+        "$ref": "#/$defs/PhotoGrid"
+      },
+      "Bubbles": {
+        "$ref": "#/$defs/Bubbles"
+      },
+      "Chips": {
+        "$ref": "#/$defs/Chips"
+      },
+      "TabItem": {
+        "$ref": "#/$defs/TabItem"
+      },
+      "Tabs": {
+        "$ref": "#/$defs/Tabs"
+      },
+      "MapView": {
+        "$ref": "#/$defs/MapView"
+      },
+      "Series": {
+        "$ref": "#/$defs/Series"
+      },
+      "BarChart": {
+        "$ref": "#/$defs/BarChart"
+      },
+      "HorizontalBarChart": {
+        "$ref": "#/$defs/HorizontalBarChart"
+      },
+      "LineChart": {
+        "$ref": "#/$defs/LineChart"
+      },
+      "AreaChart": {
+        "$ref": "#/$defs/AreaChart"
+      },
+      "PieChart": {
+        "$ref": "#/$defs/PieChart"
+      },
+      "Input": {
+        "$ref": "#/$defs/Input"
+      },
+      "TextArea": {
+        "$ref": "#/$defs/TextArea"
+      },
+      "DatePicker": {
+        "$ref": "#/$defs/DatePicker"
+      },
+      "SelectItem": {
+        "$ref": "#/$defs/SelectItem"
+      },
+      "Select": {
+        "$ref": "#/$defs/Select"
+      },
+      "Slider": {
+        "$ref": "#/$defs/Slider"
+      },
+      "FormControl": {
+        "$ref": "#/$defs/FormControl"
+      },
+      "Button": {
+        "$ref": "#/$defs/Button"
+      },
+      "Buttons": {
+        "$ref": "#/$defs/Buttons"
+      },
+      "Form": {
+        "$ref": "#/$defs/Form"
+      },
+      "Card": {
+        "$ref": "#/$defs/Card"
+      }
+    }
+  }
+}

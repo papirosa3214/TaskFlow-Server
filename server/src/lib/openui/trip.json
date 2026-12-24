@@ -1,0 +1,1221 @@
+{
+  "root": "Journal",
+  "components": {
+    "Pen": {
+      "signature": "Pen(text, arrow, dir)",
+      "description": "A note in handwriting, with an optional arrow. Notes are the journal's voice; keep them short."
+    },
+    "Dish": {
+      "signature": "Dish(name, subject, price, circled)",
+      "description": "A dish in a Trio."
+    },
+    "Stop": {
+      "signature": "Stop(name, subject, leg)",
+      "description": "A stop on a Route."
+    },
+    "Side": {
+      "signature": "Side(label, subject)",
+      "description": "One side of a Versus."
+    },
+    "Item": {
+      "signature": "Item(text, subject, done, aside)",
+      "description": "A row of a Checklist, with a small photo."
+    },
+    "Tile": {
+      "signature": "Tile(subject, note)",
+      "description": "A photo in a Mosaic."
+    },
+    "Hotel": {
+      "signature": "Hotel(id)",
+      "description": "A real hotel from a trivago search, by its id. The app fills in the rest."
+    },
+    "Option": {
+      "signature": "Option(label, note, icon, kind)",
+      "description": "One tappable answer to a Question, or one follow-up in Next."
+    },
+    "Pick": {
+      "signature": "Pick(name, subject, note)",
+      "description": "One destination in Picks."
+    },
+    "When": {
+      "signature": "When(label, from, to, why)",
+      "description": "One suggested date range in Dates."
+    },
+    "Bleed": {
+      "signature": "Bleed(title, subject, note, color)",
+      "description": "A full-bleed photo with a huge title. Opens a new destination; also good for a big stop."
+    },
+    "Split": {
+      "signature": "Split(title, text, subject, note, color, photo)",
+      "description": "A day spread: the words on a white panel in black type, beside a tall photo. Colour fills are for the occasional statement slide (Price, Mosaic, Versus), never a day spread."
+    },
+    "Trio": {
+      "signature": "Trio(title, dishes, note, color)",
+      "description": "Three food photos under a headline, names and prices beneath."
+    },
+    "Sentence": {
+      "signature": "Sentence(text, note, color)",
+      "description": "A huge sentence with small photos set into the line like words."
+    },
+    "Route": {
+      "signature": "Route(title, stops, arrow, color, dark)",
+      "description": "Photos in a row with a hand-drawn arrow and a note in each gap. For getting from place to place."
+    },
+    "Quote": {
+      "signature": "Quote(quote, subject, reply, color, photo)",
+      "description": "A big line of type beside a photo, with a handwritten reply."
+    },
+    "Versus": {
+      "signature": "Versus(title, a, b, verdict, color)",
+      "description": "Two photos head to head with a verdict. For a choice between two things."
+    },
+    "Price": {
+      "signature": "Price(price, item, subject, note, color)",
+      "description": "A food photo beside a colour block with a huge circled price. One per entry at most."
+    },
+    "Checklist": {
+      "signature": "Checklist(title, items, color)",
+      "description": "A list of things to do, each with a small photo; highlights and asides in pen."
+    },
+    "Mosaic": {
+      "signature": "Mosaic(title, tiles, color)",
+      "description": "Five photos in an uneven grid with the title cut in. For a region or a mood."
+    },
+    "Stays": {
+      "signature": "Stays(title, hotels, note, color)",
+      "description": "Real hotels from a trivago search, side by side with photo, price and a booking link."
+    },
+    "Question": {
+      "signature": "Question(question, options, skip, color)",
+      "description": "Asks the traveller one question, with answers they tap. The tap is sent as their next message."
+    },
+    "Picks": {
+      "signature": "Picks(title, picks, color)",
+      "description": "Destinations to explore as photo prints. The traveller taps one or more and asks for the plan."
+    },
+    "Dates": {
+      "signature": "Dates(title, suggestions, nights, from, color)",
+      "description": "Suggested date ranges as pills, plus a calendar for a custom range. The traveller's choice is sent as their next message."
+    },
+    "Next": {
+      "signature": "Next(title, steps, color)",
+      "description": "Follow-ups the traveller can tap to keep planning. Ends a plan."
+    },
+    "Book": {
+      "signature": "Book(title, hotels, checkIn, checkOut)",
+      "description": "Real trivago hotels for the trip's dates, with prices and booking links, shown on the closing page above the follow-ups. Not a page of its own."
+    },
+    "Map": {
+      "signature": "Map(title, places, near)",
+      "description": "A map of one day's stops in order, numbered, with the walk or ride between each. Use it when there's a route worth showing (a day's walk, a neighbourhood loop, a coast drive), at most once an entry. The app finds the real coordinates; never give any."
+    },
+    "Itinerary": {
+      "signature": "Itinerary(title)",
+      "description": "The trip as a day-by-day plan. You don't write the days: the app hands every place in this conversation to the itinerary planner, which arranges them on the traveller's board, and this spread shows that plan with a button to open the board."
+    },
+    "Journal": {
+      "signature": "Journal(pages)",
+      "description": "The root: one journal entry, its spreads in reading order, left to right."
+    }
+  },
+  "schema": {
+    "$defs": {
+      "Pen": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "A short handwritten aside, 2 to 7 words, lower case, like a friend's scrawl"
+          },
+          "arrow": {
+            "description": "A hand-drawn arrow beside the words; use sparingly",
+            "type": "string",
+            "enum": [
+              "line",
+              "swoop",
+              "loop",
+              "hook",
+              "squiggle",
+              "bounce",
+              "dash"
+            ]
+          },
+          "dir": {
+            "description": "Which way the arrow points, toward what the note is about",
+            "type": "string",
+            "enum": [
+              "right",
+              "left",
+              "down",
+              "up",
+              "down-right",
+              "down-left",
+              "up-right",
+              "up-left"
+            ]
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "Dish": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The dish's short name, 1 or 2 words"
+          },
+          "subject": {
+            "type": "string",
+            "description": "The exact English Wikipedia article title of a real place or dish, e.g. 'Fushimi Inari-taisha'"
+          },
+          "price": {
+            "description": "Its local price, e.g. '6 €' or '¥300'",
+            "type": "string"
+          },
+          "circled": {
+            "description": "Circle this one's price: the pick of the three",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "subject"
+        ],
+        "additionalProperties": false
+      },
+      "Stop": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The stop's short name, e.g. 'Florence'"
+          },
+          "subject": {
+            "type": "string",
+            "description": "The exact English Wikipedia article title of a real place or dish, e.g. 'Fushimi Inari-taisha'"
+          },
+          "leg": {
+            "description": "Handwritten note on the way to the next stop, e.g. '2h by fast train'",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "subject"
+        ],
+        "additionalProperties": false
+      },
+      "Side": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "A handwritten label, 1 to 3 words"
+          },
+          "subject": {
+            "type": "string",
+            "description": "The exact English Wikipedia article title of a real place or dish, e.g. 'Fushimi Inari-taisha'"
+          }
+        },
+        "required": [
+          "label",
+          "subject"
+        ],
+        "additionalProperties": false
+      },
+      "Item": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "A thing to do, 2 to 6 words"
+          },
+          "subject": {
+            "type": "string",
+            "description": "The exact English Wikipedia article title of a real place or dish, e.g. 'Fushimi Inari-taisha'"
+          },
+          "done": {
+            "description": "Highlight it as a must",
+            "type": "boolean"
+          },
+          "aside": {
+            "description": "A handwritten aside, 1 to 4 words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "subject"
+        ],
+        "additionalProperties": false
+      },
+      "Tile": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "description": "The exact English Wikipedia article title of a real place or dish, e.g. 'Fushimi Inari-taisha'"
+          },
+          "note": {
+            "description": "A handwritten note on the photo, 2 to 5 words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject"
+        ],
+        "additionalProperties": false
+      },
+      "Hotel": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "A hotel id from search_stays, e.g. 'hotel1'"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "Option": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "The answer in the traveller's own words, 1 to 6 words, e.g. 'Under $1,000' or 'A long weekend'. Tapping it sends exactly this"
+          },
+          "note": {
+            "description": "A handwritten aside, 1 to 4 words, lower case",
+            "type": "string"
+          },
+          "icon": {
+            "description": "Only in Next, with kind 'place' or 'landscape': the 3D icon of that place or landscape",
+            "type": "string",
+            "enum": [
+              "agra",
+              "amsterdam",
+              "angkor-wat",
+              "athens",
+              "bali",
+              "bangkok",
+              "barcelona",
+              "beach",
+              "beijing",
+              "berlin",
+              "cairo",
+              "cape-town",
+              "city",
+              "countryside",
+              "delhi",
+              "desert",
+              "dubai",
+              "easter-island",
+              "forest",
+              "goa",
+              "great-wall",
+              "hawaii",
+              "hills",
+              "hong-kong",
+              "iceland",
+              "island",
+              "istanbul",
+              "jaipur",
+              "kuala-lumpur",
+              "kyoto",
+              "lake",
+              "las-vegas",
+              "lisbon",
+              "london",
+              "machu-picchu",
+              "maldives",
+              "marrakech",
+              "mexico-city",
+              "moscow",
+              "mount-fuji",
+              "mountains",
+              "mumbai",
+              "new-york",
+              "paris",
+              "petra",
+              "pisa",
+              "prague",
+              "rio",
+              "rome",
+              "san-francisco",
+              "santorini",
+              "seattle",
+              "seoul",
+              "singapore",
+              "snow-peak",
+              "sydney",
+              "tokyo",
+              "toronto",
+              "varanasi",
+              "venice",
+              "village",
+              "waterfall"
+            ]
+          },
+          "kind": {
+            "description": "Only in Next, and always there: what the follow-up is about, the closest of the kinds",
+            "type": "string",
+            "enum": [
+              "place",
+              "landscape",
+              "stay",
+              "food",
+              "museum",
+              "schedule",
+              "budget",
+              "dates",
+              "transport",
+              "nightlife",
+              "market",
+              "work"
+            ]
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "additionalProperties": false
+      },
+      "Pick": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The destination's short name, e.g. 'Ubud'"
+          },
+          "subject": {
+            "type": "string",
+            "description": "The exact English Wikipedia article title of a real place or dish, e.g. 'Fushimi Inari-taisha'"
+          },
+          "note": {
+            "description": "Why it fits, handwritten, 2 to 6 words, lower case",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "subject"
+        ],
+        "additionalProperties": false
+      },
+      "When": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "A short name for the window, 1 to 3 words, e.g. 'Long weekend' or 'Early December'"
+          },
+          "from": {
+            "type": "string",
+            "description": "YYYY-MM-DD: the arrival day"
+          },
+          "to": {
+            "type": "string",
+            "description": "YYYY-MM-DD: the departure day"
+          },
+          "why": {
+            "type": "string",
+            "description": "Why then, 2 to 5 words, lower case, e.g. 'cool, dry days' or 'diwali lights'"
+          }
+        },
+        "required": [
+          "label",
+          "from",
+          "to",
+          "why"
+        ],
+        "additionalProperties": false
+      },
+      "Bleed": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The place, 1 to 3 words"
+          },
+          "subject": {
+            "type": "string",
+            "description": "The exact English Wikipedia article title of a real place or dish, e.g. 'Fushimi Inari-taisha'"
+          },
+          "note": {
+            "$ref": "#/$defs/Pen"
+          },
+          "color": {
+            "description": "The spread's colour; vary it across an entry",
+            "type": "string",
+            "enum": [
+              "coral",
+              "cobalt",
+              "emerald",
+              "magenta",
+              "amber",
+              "ink"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "subject"
+        ],
+        "additionalProperties": false
+      },
+      "Split": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "A short headline, 2 to 5 words. Mark at most one phrase: _underline_, ==highlight== or ((circle))"
+          },
+          "text": {
+            "type": "string",
+            "description": "One or two warm sentences"
+          },
+          "subject": {
+            "type": "string",
+            "description": "The exact English Wikipedia article title of a real place or dish, e.g. 'Fushimi Inari-taisha'"
+          },
+          "note": {
+            "$ref": "#/$defs/Pen"
+          },
+          "color": {
+            "description": "The spread's colour; vary it across an entry",
+            "type": "string",
+            "enum": [
+              "coral",
+              "cobalt",
+              "emerald",
+              "magenta",
+              "amber",
+              "ink"
+            ]
+          },
+          "photo": {
+            "type": "string",
+            "enum": [
+              "right",
+              "left"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "text",
+          "subject"
+        ],
+        "additionalProperties": false
+      },
+      "Trio": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "A headline, 2 to 5 words. Mark at most one phrase: _underline_, ==highlight== or ((circle))"
+          },
+          "dishes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Dish"
+            },
+            "description": "Exactly 3"
+          },
+          "note": {
+            "$ref": "#/$defs/Pen"
+          },
+          "color": {
+            "description": "The spread's colour; vary it across an entry",
+            "type": "string",
+            "enum": [
+              "coral",
+              "cobalt",
+              "emerald",
+              "magenta",
+              "amber",
+              "ink"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "dishes"
+        ],
+        "additionalProperties": false
+      },
+      "Sentence": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "One giant sentence, 8 to 16 words, with 2 or 3 photos set into the line as [Subject], e.g. 'Espresso [Espresso] standing up, then cannoli [Cannoli] in Palermo.' May mark one phrase with _underline_"
+          },
+          "note": {
+            "$ref": "#/$defs/Pen"
+          },
+          "color": {
+            "description": "The spread's colour; vary it across an entry",
+            "type": "string",
+            "enum": [
+              "coral",
+              "cobalt",
+              "emerald",
+              "magenta",
+              "amber",
+              "ink"
+            ]
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "Route": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "A headline, e.g. 'Italy by train'. Mark at most one phrase: _underline_, ==highlight== or ((circle))"
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Stop"
+            },
+            "description": "2 to 4 stops in travel order"
+          },
+          "arrow": {
+            "type": "string",
+            "enum": [
+              "line",
+              "swoop",
+              "loop",
+              "hook",
+              "squiggle",
+              "bounce",
+              "dash"
+            ]
+          },
+          "color": {
+            "description": "The spread's colour; vary it across an entry",
+            "type": "string",
+            "enum": [
+              "coral",
+              "cobalt",
+              "emerald",
+              "magenta",
+              "amber",
+              "ink"
+            ]
+          },
+          "dark": {
+            "description": "Black page instead of the canvas",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title",
+          "stops"
+        ],
+        "additionalProperties": false
+      },
+      "Quote": {
+        "type": "object",
+        "properties": {
+          "quote": {
+            "type": "string",
+            "description": "One vivid line, 6 to 14 words, no quote marks"
+          },
+          "subject": {
+            "type": "string",
+            "description": "The exact English Wikipedia article title of a real place or dish, e.g. 'Fushimi Inari-taisha'"
+          },
+          "reply": {
+            "$ref": "#/$defs/Pen"
+          },
+          "color": {
+            "description": "The spread's colour; vary it across an entry",
+            "type": "string",
+            "enum": [
+              "coral",
+              "cobalt",
+              "emerald",
+              "magenta",
+              "amber",
+              "ink"
+            ]
+          },
+          "photo": {
+            "type": "string",
+            "enum": [
+              "right",
+              "left"
+            ]
+          }
+        },
+        "required": [
+          "quote",
+          "subject"
+        ],
+        "additionalProperties": false
+      },
+      "Versus": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "One word, e.g. 'or', or the place"
+          },
+          "a": {
+            "$ref": "#/$defs/Side"
+          },
+          "b": {
+            "$ref": "#/$defs/Side"
+          },
+          "verdict": {
+            "$ref": "#/$defs/Pen"
+          },
+          "color": {
+            "description": "The spread's colour; vary it across an entry",
+            "type": "string",
+            "enum": [
+              "coral",
+              "cobalt",
+              "emerald",
+              "magenta",
+              "amber",
+              "ink"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "a",
+          "b"
+        ],
+        "additionalProperties": false
+      },
+      "Price": {
+        "type": "object",
+        "properties": {
+          "price": {
+            "type": "string",
+            "description": "A local price, short, e.g. '40k ₫'"
+          },
+          "item": {
+            "type": "string",
+            "description": "What it buys, e.g. 'Phở bò, on a plastic stool'"
+          },
+          "subject": {
+            "type": "string",
+            "description": "The exact English Wikipedia article title of a real place or dish, e.g. 'Fushimi Inari-taisha'"
+          },
+          "note": {
+            "description": "A handwritten verdict, 3 to 6 words",
+            "type": "string"
+          },
+          "color": {
+            "description": "The spread's colour; vary it across an entry",
+            "type": "string",
+            "enum": [
+              "coral",
+              "cobalt",
+              "emerald",
+              "magenta",
+              "amber",
+              "ink"
+            ]
+          }
+        },
+        "required": [
+          "price",
+          "item",
+          "subject"
+        ],
+        "additionalProperties": false
+      },
+      "Checklist": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "A headline, e.g. 'Istanbul, in order'. Mark at most one phrase: _underline_, ==highlight== or ((circle))"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Item"
+            },
+            "description": "3 to 5 rows"
+          },
+          "color": {
+            "description": "The spread's colour; vary it across an entry",
+            "type": "string",
+            "enum": [
+              "coral",
+              "cobalt",
+              "emerald",
+              "magenta",
+              "amber",
+              "ink"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "Mosaic": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "A headline, 2 to 5 words"
+          },
+          "tiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Tile"
+            },
+            "description": "Exactly 5"
+          },
+          "color": {
+            "description": "The spread's colour; vary it across an entry",
+            "type": "string",
+            "enum": [
+              "coral",
+              "cobalt",
+              "emerald",
+              "magenta",
+              "amber",
+              "ink"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "tiles"
+        ],
+        "additionalProperties": false
+      },
+      "Stays": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "A headline, e.g. 'Where to sleep in _Alfama_'. Mark at most one phrase: _underline_, ==highlight== or ((circle))"
+          },
+          "hotels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Hotel"
+            },
+            "description": "2 to 4 Hotels, best first"
+          },
+          "note": {
+            "$ref": "#/$defs/Pen"
+          },
+          "color": {
+            "description": "The spread's colour; vary it across an entry",
+            "type": "string",
+            "enum": [
+              "coral",
+              "cobalt",
+              "emerald",
+              "magenta",
+              "amber",
+              "ink"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "hotels"
+        ],
+        "additionalProperties": false
+      },
+      "Question": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "description": "One short question that narrows the search, 3 to 9 words, e.g. 'What's the budget, roughly?'"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Option"
+            },
+            "description": "3 to 5 answers, each a different direction"
+          },
+          "skip": {
+            "description": "A way to skip ahead, in the traveller's words, e.g. 'Just show me ideas'",
+            "type": "string"
+          },
+          "color": {
+            "description": "The spread's colour; vary it across an entry",
+            "type": "string",
+            "enum": [
+              "coral",
+              "cobalt",
+              "emerald",
+              "magenta",
+              "amber",
+              "ink"
+            ]
+          }
+        },
+        "required": [
+          "question",
+          "options"
+        ],
+        "additionalProperties": false
+      },
+      "Picks": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "A headline, e.g. 'Places to _slow down_'. Mark at most one phrase: _underline_, ==highlight== or ((circle))"
+          },
+          "picks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Pick"
+            },
+            "description": "3 to 5 real destinations"
+          },
+          "color": {
+            "description": "The spread's colour; vary it across an entry",
+            "type": "string",
+            "enum": [
+              "coral",
+              "cobalt",
+              "emerald",
+              "magenta",
+              "amber",
+              "ink"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "picks"
+        ],
+        "additionalProperties": false
+      },
+      "Dates": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "A short question, e.g. 'When are you going?'"
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/When"
+            },
+            "description": "3 or 4 date ranges you suggest for this trip, soonest first, each with real dates in the next six months and a reason from season, weather or events; their length fits the trip"
+          },
+          "nights": {
+            "description": "A sensible trip length, in nights, for a custom range",
+            "type": "number"
+          },
+          "from": {
+            "description": "YYYY-MM-DD: the arrival day if the traveller already named one, to pre-fill the calendar",
+            "type": "string"
+          },
+          "color": {
+            "description": "The spread's colour; vary it across an entry",
+            "type": "string",
+            "enum": [
+              "coral",
+              "cobalt",
+              "emerald",
+              "magenta",
+              "amber",
+              "ink"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "suggestions"
+        ],
+        "additionalProperties": false
+      },
+      "Next": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "A short heading, e.g. 'Where to from here?'"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Option"
+            },
+            "description": "2 to 4 follow-ups, each something the traveller would say next"
+          },
+          "color": {
+            "description": "The spread's colour; vary it across an entry",
+            "type": "string",
+            "enum": [
+              "coral",
+              "cobalt",
+              "emerald",
+              "magenta",
+              "amber",
+              "ink"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "steps"
+        ],
+        "additionalProperties": false
+      },
+      "Book": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Where, e.g. 'Stay in Porto'. No dates: the app shows them"
+          },
+          "hotels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Hotel"
+            },
+            "description": "2 to 4 Hotels from the search, best first"
+          },
+          "checkIn": {
+            "type": "string",
+            "description": "YYYY-MM-DD, exactly as passed to search_stays"
+          },
+          "checkOut": {
+            "type": "string",
+            "description": "YYYY-MM-DD, exactly as passed to search_stays"
+          }
+        },
+        "required": [
+          "title",
+          "hotels",
+          "checkIn",
+          "checkOut"
+        ],
+        "additionalProperties": false
+      },
+      "Itinerary": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "A short heading, e.g. 'Your Lisbon, day by day'"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "Map": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Where the walk goes, e.g. 'A slow day in Alfama'"
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "2 to 7 real places in the order to visit them, each by its name on OpenStreetMap or its Wikipedia title, e.g. 'Miradouro de Santa Luzia' or 'Lisbon Cathedral'. Only named places (a landmark, a market, a museum, a viewpoint), never a description like 'the riverside' or 'a café'"
+          },
+          "near": {
+            "type": "string",
+            "description": "The city they're in, just its name, e.g. 'Lisbon' or 'Jaipur', so only places there are found"
+          }
+        },
+        "required": [
+          "title",
+          "places",
+          "near"
+        ],
+        "additionalProperties": false
+      },
+      "Journal": {
+        "type": "object",
+        "properties": {
+          "pages": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Bleed"
+                },
+                {
+                  "$ref": "#/$defs/Split"
+                },
+                {
+                  "$ref": "#/$defs/Trio"
+                },
+                {
+                  "$ref": "#/$defs/Sentence"
+                },
+                {
+                  "$ref": "#/$defs/Route"
+                },
+                {
+                  "$ref": "#/$defs/Quote"
+                },
+                {
+                  "$ref": "#/$defs/Versus"
+                },
+                {
+                  "$ref": "#/$defs/Price"
+                },
+                {
+                  "$ref": "#/$defs/Checklist"
+                },
+                {
+                  "$ref": "#/$defs/Mosaic"
+                },
+                {
+                  "$ref": "#/$defs/Stays"
+                },
+                {
+                  "$ref": "#/$defs/Question"
+                },
+                {
+                  "$ref": "#/$defs/Picks"
+                },
+                {
+                  "$ref": "#/$defs/Dates"
+                },
+                {
+                  "$ref": "#/$defs/Next"
+                },
+                {
+                  "$ref": "#/$defs/Book"
+                },
+                {
+                  "$ref": "#/$defs/Itinerary"
+                },
+                {
+                  "$ref": "#/$defs/Map"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "properties": {
+      "Pen": {
+        "$ref": "#/$defs/Pen"
+      },
+      "Dish": {
+        "$ref": "#/$defs/Dish"
+      },
+      "Stop": {
+        "$ref": "#/$defs/Stop"
+      },
+      "Side": {
+        "$ref": "#/$defs/Side"
+      },
+      "Item": {
+        "$ref": "#/$defs/Item"
+      },
+      "Tile": {
+        "$ref": "#/$defs/Tile"
+      },
+      "Hotel": {
+        "$ref": "#/$defs/Hotel"
+      },
+      "Option": {
+        "$ref": "#/$defs/Option"
+      },
+      "Pick": {
+        "$ref": "#/$defs/Pick"
+      },
+      "When": {
+        "$ref": "#/$defs/When"
+      },
+      "Bleed": {
+        "$ref": "#/$defs/Bleed"
+      },
+      "Split": {
+        "$ref": "#/$defs/Split"
+      },
+      "Trio": {
+        "$ref": "#/$defs/Trio"
+      },
+      "Sentence": {
+        "$ref": "#/$defs/Sentence"
+      },
+      "Route": {
+        "$ref": "#/$defs/Route"
+      },
+      "Quote": {
+        "$ref": "#/$defs/Quote"
+      },
+      "Versus": {
+        "$ref": "#/$defs/Versus"
+      },
+      "Price": {
+        "$ref": "#/$defs/Price"
+      },
+      "Checklist": {
+        "$ref": "#/$defs/Checklist"
+      },
+      "Mosaic": {
+        "$ref": "#/$defs/Mosaic"
+      },
+      "Stays": {
+        "$ref": "#/$defs/Stays"
+      },
+      "Question": {
+        "$ref": "#/$defs/Question"
+      },
+      "Picks": {
+        "$ref": "#/$defs/Picks"
+      },
+      "Dates": {
+        "$ref": "#/$defs/Dates"
+      },
+      "Next": {
+        "$ref": "#/$defs/Next"
+      },
+      "Book": {
+        "$ref": "#/$defs/Book"
+      },
+      "Map": {
+        "$ref": "#/$defs/Map"
+      },
+      "Itinerary": {
+        "$ref": "#/$defs/Itinerary"
+      },
+      "Journal": {
+        "$ref": "#/$defs/Journal"
+      }
+    }
+  }
+}

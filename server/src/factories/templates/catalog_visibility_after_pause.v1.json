@@ -1,0 +1,113 @@
+{
+  "slug": "catalog_visibility_after_pause",
+  "version": 1,
+  "name": "Сверка задачи после короткой паузы",
+  "description": "Снимает состояние задачи, ждёт 5 секунд и снимает его снова. Показывает оба снимка без модели.",
+  "kind": "dag",
+  "finish_policy": "auto",
+  "nodes": [
+    {
+      "key": "start",
+      "kind": "trigger",
+      "title": "Ручной старт",
+      "config": {},
+      "output_contract": {
+        "artifact_key": "start",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "before",
+      "kind": "context",
+      "title": "Снять состояние до паузы",
+      "config": {
+        "sources": [
+          "task"
+        ],
+        "include": {
+          "task_fields": [
+            "title",
+            "status",
+            "priority",
+            "due_date"
+          ]
+        },
+        "max_tokens": 1000
+      },
+      "output_contract": {
+        "artifact_key": "before",
+        "kind": "context"
+      }
+    },
+    {
+      "key": "pause",
+      "kind": "wait",
+      "title": "Подождать 5 секунд",
+      "config": {
+        "seconds": 5
+      },
+      "output_contract": {
+        "artifact_key": "pause",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "after",
+      "kind": "context",
+      "title": "Снять состояние после паузы",
+      "config": {
+        "sources": [
+          "task"
+        ],
+        "include": {
+          "task_fields": [
+            "title",
+            "status",
+            "priority",
+            "due_date"
+          ]
+        },
+        "max_tokens": 1000
+      },
+      "output_contract": {
+        "artifact_key": "after",
+        "kind": "context"
+      }
+    },
+    {
+      "key": "compare",
+      "kind": "text",
+      "title": "Показать оба снимка",
+      "config": {
+        "text": "До паузы:\n{{artifacts.before.text}}\n\nПосле паузы:\n{{artifacts.after.text}}",
+        "format": "markdown"
+      },
+      "output_contract": {
+        "artifact_key": "report",
+        "kind": "text"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "start",
+      "to": "before",
+      "when": "on_success"
+    },
+    {
+      "from": "before",
+      "to": "pause",
+      "when": "on_success"
+    },
+    {
+      "from": "pause",
+      "to": "after",
+      "when": "on_success"
+    },
+    {
+      "from": "after",
+      "to": "compare",
+      "when": "on_success"
+    }
+  ]
+}

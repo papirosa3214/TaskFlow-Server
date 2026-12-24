@@ -1,0 +1,3545 @@
+{
+  "root": "Dashboard",
+  "components": {
+    "Treemap": {
+      "signature": "Treemap(labels, values, format, previous, groups)",
+      "description": "Dashboard Treemap"
+    },
+    "ChipFilter": {
+      "signature": "ChipFilter(value, options, label)",
+      "description": "Dashboard ChipFilter"
+    },
+    "Cohorts": {
+      "signature": "Cohorts(cohorts, periods, values, sizes, format, view, showValues)",
+      "description": "Dashboard Cohorts"
+    },
+    "Section": {
+      "signature": "Section(title, rows, description)",
+      "description": "Dashboard Section"
+    },
+    "Column": {
+      "signature": "Column(label, values, kind, format, tones, goodWhen, total)",
+      "description": "Dashboard Column"
+    },
+    "Leaderboard": {
+      "signature": "Leaderboard(labels, values, format, previous, goodWhen, limit)",
+      "description": "Dashboard Leaderboard"
+    },
+    "CompareToggle": {
+      "signature": "CompareToggle(label, defaultOn, value, options)",
+      "description": "Dashboard CompareToggle"
+    },
+    "PointMap": {
+      "signature": "PointMap(region, labels, lats, lons, values, format, previous, goodWhen, groups, valueLabel)",
+      "description": "Dashboard PointMap"
+    },
+    "Series": {
+      "signature": "Series(name, values, previous, mark, lows, highs)",
+      "description": "Dashboard Series"
+    },
+    "Marker": {
+      "signature": "Marker(label, at)",
+      "description": "Dashboard Marker"
+    },
+    "Distribution": {
+      "signature": "Distribution(labels, mins, q1s, medians, q3s, maxes, format)",
+      "description": "Dashboard Distribution"
+    },
+    "PeriodPicker": {
+      "signature": "PeriodPicker(value, options)",
+      "description": "Dashboard PeriodPicker"
+    },
+    "DateRangeFilter": {
+      "signature": "DateRangeFilter(value, options, label)",
+      "description": "Dashboard DateRangeFilter"
+    },
+    "Row": {
+      "signature": "Row(items, height)",
+      "description": "Dashboard Row"
+    },
+    "Kpi": {
+      "signature": "Kpi(label, value, format, previous, goodWhen, hint, chart, tone)",
+      "description": "Dashboard Kpi"
+    },
+    "MultiSelectFilter": {
+      "signature": "MultiSelectFilter(value, options, label)",
+      "description": "Dashboard MultiSelectFilter"
+    },
+    "Waterfall": {
+      "signature": "Waterfall(labels, values, format, endLabel, goodWhen, subtotals)",
+      "description": "Dashboard Waterfall"
+    },
+    "Flow": {
+      "signature": "Flow(from, to, values, format, previous)",
+      "description": "Dashboard Flow"
+    },
+    "Heatmap": {
+      "signature": "Heatmap(rows, columns, values, format, showValues, midpoint, view)",
+      "description": "Dashboard Heatmap"
+    },
+    "Scatter": {
+      "signature": "Scatter(labels, xs, ys, xLabel, yLabel, xFormat, yFormat, sizes, groups, references, sizeLabel, quadrants)",
+      "description": "Dashboard Scatter"
+    },
+    "Stat": {
+      "signature": "Stat(value, format, previous, goodWhen, label)",
+      "description": "Dashboard Stat"
+    },
+    "GeoMap": {
+      "signature": "GeoMap(region, labels, values, format, previous, goodWhen, limit, view)",
+      "description": "Dashboard GeoMap"
+    },
+    "Bars": {
+      "signature": "Bars(labels, series, format, orientation, stacked, goodWhen, references, diverging)",
+      "description": "Dashboard Bars"
+    },
+    "Table": {
+      "signature": "Table(columns, pageSize, totals, search, groupBy)",
+      "description": "Dashboard Table"
+    },
+    "Intervals": {
+      "signature": "Intervals(labels, estimates, lows, highs, format, baseline, baselineLabel, goodWhen)",
+      "description": "Dashboard Intervals"
+    },
+    "Progress": {
+      "signature": "Progress(target)",
+      "description": "Dashboard Progress"
+    },
+    "States": {
+      "signature": "States(states)",
+      "description": "Dashboard States"
+    },
+    "Donut": {
+      "signature": "Donut(labels, values, format, centerLabel, previous)",
+      "description": "Dashboard Donut"
+    },
+    "Funnel": {
+      "signature": "Funnel(labels, values, format, previous, shape, segments, basis)",
+      "description": "Dashboard Funnel"
+    },
+    "Kpis": {
+      "signature": "Kpis(items)",
+      "description": "Dashboard Kpis"
+    },
+    "KeyValue": {
+      "signature": "KeyValue(label, value, format, previous, goodWhen)",
+      "description": "Dashboard KeyValue"
+    },
+    "KeyValues": {
+      "signature": "KeyValues(rows)",
+      "description": "Dashboard KeyValues"
+    },
+    "Goal": {
+      "signature": "Goal(label, value, target, format, pace, goodWhen, previous)",
+      "description": "Dashboard Goal"
+    },
+    "SegmentedBar": {
+      "signature": "SegmentedBar(labels, values, format, previous)",
+      "description": "Dashboard SegmentedBar"
+    },
+    "Dashboard": {
+      "signature": "Dashboard(children)",
+      "description": "Dashboard Dashboard"
+    },
+    "Split": {
+      "signature": "Split(labels, values)",
+      "description": "Dashboard Split"
+    },
+    "Reference": {
+      "signature": "Reference(label, value, axis)",
+      "description": "Dashboard Reference"
+    },
+    "Card": {
+      "signature": "Card(title, content, width, subtitle, controls)",
+      "description": "Dashboard Card"
+    },
+    "Dumbbell": {
+      "signature": "Dumbbell(labels, before, after, format, beforeLabel, afterLabel, goodWhen)",
+      "description": "Dashboard Dumbbell"
+    },
+    "Trend": {
+      "signature": "Trend(values, previous)",
+      "description": "Dashboard Trend"
+    },
+    "SmallMultiples": {
+      "signature": "SmallMultiples(labels, series, type, format, columns)",
+      "description": "Dashboard SmallMultiples"
+    },
+    "SelectFilter": {
+      "signature": "SelectFilter(value, options, label)",
+      "description": "Dashboard SelectFilter"
+    },
+    "FilterBar": {
+      "signature": "FilterBar(filters)",
+      "description": "Dashboard FilterBar"
+    },
+    "TimeSeries": {
+      "signature": "TimeSeries(labels, series, type, format, stacked, references, goodWhen, markers, curve, forecastFrom)",
+      "description": "Dashboard TimeSeries"
+    },
+    "StatusTimeline": {
+      "signature": "StatusTimeline(labels, periods, states)",
+      "description": "Dashboard StatusTimeline"
+    }
+  },
+  "schema": {
+    "$defs": {
+      "Kpis": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Kpi"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "Row": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Card"
+            }
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "number",
+                "const": 240
+              },
+              {
+                "type": "number",
+                "const": 320
+              },
+              {
+                "type": "number",
+                "const": 400
+              },
+              {
+                "type": "number",
+                "const": 480
+              },
+              {
+                "type": "number",
+                "const": 560
+              },
+              {
+                "type": "number",
+                "const": 640
+              }
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "Card": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "content": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Stat"
+                },
+                {
+                  "$ref": "#/$defs/TimeSeries"
+                },
+                {
+                  "$ref": "#/$defs/SmallMultiples"
+                },
+                {
+                  "$ref": "#/$defs/Bars"
+                },
+                {
+                  "$ref": "#/$defs/Dumbbell"
+                },
+                {
+                  "$ref": "#/$defs/Distribution"
+                },
+                {
+                  "$ref": "#/$defs/Donut"
+                },
+                {
+                  "$ref": "#/$defs/Treemap"
+                },
+                {
+                  "$ref": "#/$defs/Waterfall"
+                },
+                {
+                  "$ref": "#/$defs/Intervals"
+                },
+                {
+                  "$ref": "#/$defs/StatusTimeline"
+                },
+                {
+                  "$ref": "#/$defs/Flow"
+                },
+                {
+                  "$ref": "#/$defs/Scatter"
+                },
+                {
+                  "$ref": "#/$defs/GeoMap"
+                },
+                {
+                  "$ref": "#/$defs/PointMap"
+                },
+                {
+                  "$ref": "#/$defs/Funnel"
+                },
+                {
+                  "$ref": "#/$defs/Cohorts"
+                },
+                {
+                  "$ref": "#/$defs/Heatmap"
+                },
+                {
+                  "$ref": "#/$defs/Table"
+                },
+                {
+                  "$ref": "#/$defs/Leaderboard"
+                },
+                {
+                  "$ref": "#/$defs/Goal"
+                },
+                {
+                  "$ref": "#/$defs/SegmentedBar"
+                },
+                {
+                  "$ref": "#/$defs/KeyValues"
+                }
+              ]
+            }
+          },
+          "width": {
+            "type": "string",
+            "enum": [
+              "quarter",
+              "third",
+              "half",
+              "two-thirds",
+              "three-quarters",
+              "full"
+            ]
+          },
+          "subtitle": {
+            "type": "string"
+          },
+          "controls": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ChipFilter"
+                },
+                {
+                  "$ref": "#/$defs/SelectFilter"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "title",
+          "content"
+        ],
+        "additionalProperties": false
+      },
+      "Trend": {
+        "type": "object",
+        "properties": {
+          "values": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "previous": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "Progress": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "additionalProperties": false
+      },
+      "Split": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "labels",
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "States": {
+        "type": "object",
+        "properties": {
+          "states": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "good",
+                    "warning",
+                    "bad"
+                  ]
+                },
+                {
+                  "type": "null",
+                  "const": null
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "states"
+        ],
+        "additionalProperties": false
+      },
+      "Reference": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number"
+          },
+          "axis": {
+            "type": "string",
+            "enum": [
+              "y",
+              "x"
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "Series": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "previous": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "mark": {
+            "type": "string",
+            "enum": [
+              "line",
+              "area",
+              "bar"
+            ]
+          },
+          "lows": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "highs": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        "required": [
+          "name",
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "Column": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null",
+                  "const": null
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "primary",
+              "number",
+              "bar",
+              "delta",
+              "badge",
+              "sparkline",
+              "chip",
+              "date",
+              "progress",
+              "states",
+              "link",
+              "person"
+            ]
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "tones": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "good",
+                "bad",
+                "warning",
+                "info",
+                "neutral"
+              ]
+            }
+          },
+          "goodWhen": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "neutral"
+            ]
+          },
+          "total": {
+            "type": "string",
+            "enum": [
+              "sum",
+              "average"
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "Kpi": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "number",
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "previous": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "goodWhen": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "neutral"
+            ]
+          },
+          "hint": {
+            "type": "string"
+          },
+          "chart": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Trend"
+              },
+              {
+                "$ref": "#/$defs/Progress"
+              },
+              {
+                "$ref": "#/$defs/Split"
+              },
+              {
+                "$ref": "#/$defs/States"
+              }
+            ]
+          },
+          "tone": {
+            "type": "string",
+            "enum": [
+              "good",
+              "bad",
+              "warning",
+              "info",
+              "neutral"
+            ]
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "additionalProperties": false
+      },
+      "KeyValue": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "number",
+              "string"
+            ]
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "previous": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "goodWhen": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "neutral"
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "FilterBar": {
+        "type": "object",
+        "properties": {
+          "filters": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PeriodPicker"
+                },
+                {
+                  "$ref": "#/$defs/DateRangeFilter"
+                },
+                {
+                  "$ref": "#/$defs/ChipFilter"
+                },
+                {
+                  "$ref": "#/$defs/SelectFilter"
+                },
+                {
+                  "$ref": "#/$defs/MultiSelectFilter"
+                },
+                {
+                  "$ref": "#/$defs/CompareToggle"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "filters"
+        ],
+        "additionalProperties": false
+      },
+      "Section": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Kpis"
+                },
+                {
+                  "$ref": "#/$defs/Row"
+                }
+              ]
+            }
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "Stat": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "previous": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "goodWhen": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "neutral"
+            ]
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "TimeSeries": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Series"
+            }
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "line",
+              "area",
+              "bar"
+            ]
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "stacked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "absolute",
+                  "percent"
+                ]
+              }
+            ]
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Reference"
+            }
+          },
+          "goodWhen": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "neutral"
+            ]
+          },
+          "markers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Marker"
+            }
+          },
+          "curve": {
+            "type": "string",
+            "enum": [
+              "smooth",
+              "linear",
+              "step"
+            ]
+          },
+          "forecastFrom": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "labels",
+          "series"
+        ],
+        "additionalProperties": false
+      },
+      "SmallMultiples": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Series"
+            }
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "area",
+              "line"
+            ]
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "columns": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "labels",
+          "series"
+        ],
+        "additionalProperties": false
+      },
+      "Bars": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Series"
+            }
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "orientation": {
+            "type": "string",
+            "enum": [
+              "horizontal",
+              "vertical"
+            ]
+          },
+          "stacked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "absolute",
+                  "percent"
+                ]
+              }
+            ]
+          },
+          "goodWhen": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "neutral"
+            ]
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Reference"
+            }
+          },
+          "diverging": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "labels",
+          "series"
+        ],
+        "additionalProperties": false
+      },
+      "Dumbbell": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "before": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "after": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "beforeLabel": {
+            "type": "string"
+          },
+          "afterLabel": {
+            "type": "string"
+          },
+          "goodWhen": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "neutral"
+            ]
+          }
+        },
+        "required": [
+          "labels",
+          "before",
+          "after"
+        ],
+        "additionalProperties": false
+      },
+      "Distribution": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mins": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "q1s": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "medians": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "q3s": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "maxes": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "required": [
+          "labels",
+          "mins",
+          "q1s",
+          "medians",
+          "q3s",
+          "maxes"
+        ],
+        "additionalProperties": false
+      },
+      "Donut": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "centerLabel": {
+            "type": "string"
+          },
+          "previous": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "labels",
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "Treemap": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "previous": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "labels",
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "Waterfall": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "endLabel": {
+            "type": "string"
+          },
+          "goodWhen": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "neutral"
+            ]
+          },
+          "subtotals": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "labels",
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "Intervals": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "estimates": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "lows": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "highs": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "baseline": {
+            "type": "number"
+          },
+          "baselineLabel": {
+            "type": "string"
+          },
+          "goodWhen": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "neutral"
+            ]
+          }
+        },
+        "required": [
+          "labels",
+          "estimates",
+          "lows",
+          "highs"
+        ],
+        "additionalProperties": false
+      },
+      "StatusTimeline": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "states": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "good",
+                    "warning",
+                    "bad"
+                  ]
+                },
+                {
+                  "type": "null",
+                  "const": null
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "labels",
+          "periods",
+          "states"
+        ],
+        "additionalProperties": false
+      },
+      "Flow": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "previous": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "Scatter": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "xs": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "ys": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "xLabel": {
+            "type": "string"
+          },
+          "yLabel": {
+            "type": "string"
+          },
+          "xFormat": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "yFormat": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "sizes": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Reference"
+            }
+          },
+          "sizeLabel": {
+            "type": "string"
+          },
+          "quadrants": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "labels",
+          "xs",
+          "ys",
+          "xLabel",
+          "yLabel"
+        ],
+        "additionalProperties": false
+      },
+      "GeoMap": {
+        "type": "object",
+        "properties": {
+          "region": {
+            "type": "string",
+            "enum": [
+              "world",
+              "us"
+            ]
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "previous": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "goodWhen": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "neutral"
+            ]
+          },
+          "limit": {
+            "type": "number"
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "count",
+              "total"
+            ]
+          }
+        },
+        "required": [
+          "region",
+          "labels",
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "PointMap": {
+        "type": "object",
+        "properties": {
+          "region": {
+            "type": "string",
+            "enum": [
+              "world",
+              "us"
+            ]
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "lats": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "lons": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "previous": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "goodWhen": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "neutral"
+            ]
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "valueLabel": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "region",
+          "labels",
+          "lats",
+          "lons",
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "Funnel": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "previous": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "bars",
+              "funnel"
+            ]
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Series"
+            }
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "step",
+              "start"
+            ]
+          }
+        },
+        "required": [
+          "labels",
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "Cohorts": {
+        "type": "object",
+        "properties": {
+          "cohorts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "sizes": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "percent",
+              "people"
+            ]
+          },
+          "showValues": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cohorts",
+          "periods",
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "Heatmap": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "showValues": {
+            "type": "boolean"
+          },
+          "midpoint": {
+            "type": "number"
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "count",
+              "total",
+              "row"
+            ]
+          }
+        },
+        "required": [
+          "rows",
+          "columns",
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "Table": {
+        "type": "object",
+        "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Column"
+            }
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "totals": {
+            "type": "boolean"
+          },
+          "search": {
+            "type": "string"
+          },
+          "groupBy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "columns"
+        ],
+        "additionalProperties": false
+      },
+      "Leaderboard": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "previous": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "goodWhen": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "neutral"
+            ]
+          },
+          "limit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "labels",
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "Goal": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number"
+          },
+          "target": {
+            "type": "number"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "pace": {
+            "type": "number"
+          },
+          "goodWhen": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "neutral"
+            ]
+          },
+          "previous": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "target"
+        ],
+        "additionalProperties": false
+      },
+      "SegmentedBar": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "compact",
+                  "currency",
+                  "currency-compact",
+                  "currency-precise",
+                  "percent",
+                  "ratio",
+                  "multiplier",
+                  "duration",
+                  "ms",
+                  "days"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "compact",
+                      "currency",
+                      "currency-compact",
+                      "currency-precise",
+                      "percent",
+                      "ratio",
+                      "multiplier",
+                      "duration",
+                      "ms",
+                      "days"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "number"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "suffix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "previous": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "labels",
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "KeyValues": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/KeyValue"
+            }
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "ChipFilter": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "options"
+        ],
+        "additionalProperties": false
+      },
+      "SelectFilter": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "options",
+          "label"
+        ],
+        "additionalProperties": false
+      },
+      "PeriodPicker": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "value",
+          "options"
+        ],
+        "additionalProperties": false
+      },
+      "DateRangeFilter": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "MultiSelectFilter": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "options",
+          "label"
+        ],
+        "additionalProperties": false
+      },
+      "CompareToggle": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "defaultOn": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "Marker": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "at"
+        ],
+        "additionalProperties": false
+      },
+      "Dashboard": {
+        "type": "object",
+        "properties": {
+          "children": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FilterBar"
+                },
+                {
+                  "$ref": "#/$defs/Section"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "children"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "properties": {
+      "Treemap": {
+        "$ref": "#/$defs/Treemap"
+      },
+      "ChipFilter": {
+        "$ref": "#/$defs/ChipFilter"
+      },
+      "Cohorts": {
+        "$ref": "#/$defs/Cohorts"
+      },
+      "Section": {
+        "$ref": "#/$defs/Section"
+      },
+      "Column": {
+        "$ref": "#/$defs/Column"
+      },
+      "Leaderboard": {
+        "$ref": "#/$defs/Leaderboard"
+      },
+      "CompareToggle": {
+        "$ref": "#/$defs/CompareToggle"
+      },
+      "PointMap": {
+        "$ref": "#/$defs/PointMap"
+      },
+      "Series": {
+        "$ref": "#/$defs/Series"
+      },
+      "Marker": {
+        "$ref": "#/$defs/Marker"
+      },
+      "Distribution": {
+        "$ref": "#/$defs/Distribution"
+      },
+      "PeriodPicker": {
+        "$ref": "#/$defs/PeriodPicker"
+      },
+      "DateRangeFilter": {
+        "$ref": "#/$defs/DateRangeFilter"
+      },
+      "Row": {
+        "$ref": "#/$defs/Row"
+      },
+      "Kpi": {
+        "$ref": "#/$defs/Kpi"
+      },
+      "MultiSelectFilter": {
+        "$ref": "#/$defs/MultiSelectFilter"
+      },
+      "Waterfall": {
+        "$ref": "#/$defs/Waterfall"
+      },
+      "Flow": {
+        "$ref": "#/$defs/Flow"
+      },
+      "Heatmap": {
+        "$ref": "#/$defs/Heatmap"
+      },
+      "Scatter": {
+        "$ref": "#/$defs/Scatter"
+      },
+      "Stat": {
+        "$ref": "#/$defs/Stat"
+      },
+      "GeoMap": {
+        "$ref": "#/$defs/GeoMap"
+      },
+      "Bars": {
+        "$ref": "#/$defs/Bars"
+      },
+      "Table": {
+        "$ref": "#/$defs/Table"
+      },
+      "Intervals": {
+        "$ref": "#/$defs/Intervals"
+      },
+      "Progress": {
+        "$ref": "#/$defs/Progress"
+      },
+      "States": {
+        "$ref": "#/$defs/States"
+      },
+      "Donut": {
+        "$ref": "#/$defs/Donut"
+      },
+      "Funnel": {
+        "$ref": "#/$defs/Funnel"
+      },
+      "Kpis": {
+        "$ref": "#/$defs/Kpis"
+      },
+      "KeyValue": {
+        "$ref": "#/$defs/KeyValue"
+      },
+      "KeyValues": {
+        "$ref": "#/$defs/KeyValues"
+      },
+      "Goal": {
+        "$ref": "#/$defs/Goal"
+      },
+      "SegmentedBar": {
+        "$ref": "#/$defs/SegmentedBar"
+      },
+      "Dashboard": {
+        "$ref": "#/$defs/Dashboard"
+      },
+      "Split": {
+        "$ref": "#/$defs/Split"
+      },
+      "Reference": {
+        "$ref": "#/$defs/Reference"
+      },
+      "Card": {
+        "$ref": "#/$defs/Card"
+      },
+      "Dumbbell": {
+        "$ref": "#/$defs/Dumbbell"
+      },
+      "Trend": {
+        "$ref": "#/$defs/Trend"
+      },
+      "SmallMultiples": {
+        "$ref": "#/$defs/SmallMultiples"
+      },
+      "SelectFilter": {
+        "$ref": "#/$defs/SelectFilter"
+      },
+      "FilterBar": {
+        "$ref": "#/$defs/FilterBar"
+      },
+      "TimeSeries": {
+        "$ref": "#/$defs/TimeSeries"
+      },
+      "StatusTimeline": {
+        "$ref": "#/$defs/StatusTimeline"
+      }
+    }
+  }
+}

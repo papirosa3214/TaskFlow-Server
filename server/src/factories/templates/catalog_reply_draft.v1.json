@@ -1,0 +1,85 @@
+{
+  "slug": "catalog_reply_draft",
+  "version": 1,
+  "name": "Подготовить черновик ответа",
+  "description": "Модель составляет один черновик по карточке. Сообщение никуда не отправляется. Нужен один модельный шаг.",
+  "kind": "dag",
+  "finish_policy": "auto",
+  "nodes": [
+    {
+      "key": "start",
+      "kind": "trigger",
+      "title": "Ручной старт",
+      "config": {},
+      "output_contract": {
+        "artifact_key": "start",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "task_context",
+      "kind": "context",
+      "title": "Взять задачу и ожидаемый результат",
+      "config": {
+        "sources": [
+          "task"
+        ],
+        "include": {
+          "task_fields": [
+            "title",
+            "description",
+            "expected_result"
+          ]
+        },
+        "max_tokens": 2500
+      },
+      "output_contract": {
+        "artifact_key": "context",
+        "kind": "context"
+      }
+    },
+    {
+      "key": "draft",
+      "kind": "worker",
+      "title": "Написать черновик",
+      "config": {
+        "instruction": "По карточке составь короткий черновик ответа адресату. Не выдумывай факты, не отправляй сообщение, не меняй файлы. Сохрани в артефакт draft объект с полем text.",
+        "tool_preset": "read_only"
+      },
+      "output_contract": {
+        "artifact_key": "draft",
+        "kind": "text"
+      }
+    },
+    {
+      "key": "draft_report",
+      "kind": "text",
+      "title": "Показать черновик",
+      "config": {
+        "text": "# Черновик ответа\n\n{{artifacts.draft.text}}",
+        "format": "markdown"
+      },
+      "output_contract": {
+        "artifact_key": "report",
+        "kind": "text"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "start",
+      "to": "task_context",
+      "when": "on_success"
+    },
+    {
+      "from": "task_context",
+      "to": "draft",
+      "when": "on_success"
+    },
+    {
+      "from": "draft",
+      "to": "draft_report",
+      "when": "on_success"
+    }
+  ]
+}

@@ -1,0 +1,181 @@
+{
+  "slug": "product_feature",
+  "version": 1,
+  "name": "Продуктовая фича",
+  "description": "Спецификация, архитектура и UX-решение, реализация и проверка фичи.",
+  "finish_policy": "auto",
+  "input_schema": {},
+  "output_schema": {},
+  "nodes": [
+    {
+      "key": "context",
+      "kind": "context",
+      "title": "Контекст задачи",
+      "config": {
+        "sources": [
+          "task"
+        ],
+        "include": {
+          "task_fields": [
+            "title",
+            "description",
+            "status",
+            "priority",
+            "due_date"
+          ]
+        },
+        "max_tokens": 8000
+      },
+      "output_contract": {
+        "artifact_key": "context",
+        "kind": "context"
+      }
+    },
+    {
+      "key": "analysis",
+      "kind": "worker",
+      "title": "Спецификация фичи",
+      "config": {
+        "prompt": "Сформулируй feature_spec: scope, out_of_scope, acceptance_criteria, nfr, open_questions. Верни артефакт feature_spec (kind=json) с одноимёнными полями payload и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": {
+          "tier": "standard"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 16,
+        "timeout_sec": 600
+      },
+      "output_contract": {
+        "artifact_key": "feature_spec",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "architecture",
+      "kind": "worker",
+      "title": "Архитектурное решение",
+      "config": {
+        "prompt": "Прими архитектурное решение по feature_spec: контекст, варианты, решение, последствия, rollout/rollback. Верни артефакт architecture_decision (kind=json) с payload {\"context\":[],\"options\":[],\"decision\":\"...\",\"consequences\":[],\"rollout_rollback\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": {
+          "tier": "strong"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 16,
+        "timeout_sec": 600
+      },
+      "output_contract": {
+        "artifact_key": "architecture_decision",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "design",
+      "kind": "worker",
+      "title": "UX-спецификация",
+      "config": {
+        "prompt": "Опиши UX-спецификацию фичи по feature_spec: экраны/шаги, state matrix, доступность, открытые вопросы. Верни артефакт feature_ux_spec (kind=json) с payload {\"screens\":[],\"state_matrix\":[],\"accessibility\":[],\"open_questions\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": {
+          "tier": "standard"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 16,
+        "timeout_sec": 600
+      },
+      "output_contract": {
+        "artifact_key": "feature_ux_spec",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "delivery",
+      "kind": "worker",
+      "title": "Реализация фичи",
+      "config": {
+        "prompt": "Реализуй фичу по feature_spec, architecture_decision и feature_ux_spec. Внеси минимальные правки в рабочей папке и выполни доступные проверки. Верни артефакт implementation_pack (kind=result) с payload {\"change_refs\":[],\"build_id\":\"...\",\"test_report\":[],\"deployment_notes\":[],\"known_limitations\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "edit_test",
+        "model_policy": {
+          "tier": "standard"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 30,
+        "timeout_sec": 1500
+      },
+      "output_contract": {
+        "artifact_key": "implementation_pack",
+        "kind": "result"
+      }
+    },
+    {
+      "key": "qa",
+      "kind": "worker",
+      "title": "Приёмка фичи",
+      "config": {
+        "prompt": "Проверь фичу по feature_spec, feature_ux_spec и implementation_pack: матрица приёмки, доказательства, дефекты, рекомендация. Верни артефакт feature_test_report (kind=report) с payload {\"acceptance_matrix\":[],\"evidence\":[],\"defects\":[],\"recommendation\":\"...\"} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "edit_test",
+        "model_policy": {
+          "tier": "standard"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 20,
+        "timeout_sec": 1200
+      },
+      "output_contract": {
+        "artifact_key": "feature_test_report",
+        "kind": "report"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "context",
+      "to": "analysis",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "analysis",
+      "to": "architecture",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "analysis",
+      "to": "design",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "analysis",
+      "to": "delivery",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "architecture",
+      "to": "delivery",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "design",
+      "to": "delivery",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "delivery",
+      "to": "qa",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    }
+  ]
+}

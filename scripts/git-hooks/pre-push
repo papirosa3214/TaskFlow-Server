@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+remote=$1
+root=$(git rev-parse --show-toplevel)
+zero=0000000000000000000000000000000000000000
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = refs/heads/main ]; then
+    echo "TaskFlow: direct main push blocked. Open a PR, wait for CI and review, merge on GitHub." >&2
+    exit 1
+  fi
+  [ "$local_sha" = "$zero" ] && continue
+  base=$remote_sha
+  if [ "$base" = "$zero" ]; then base=$(git rev-parse --verify "refs/remotes/$remote/main"); fi
+  python3 "$root/scripts/git-hooks/check-private-files.py" --range "$base" "$local_sha"
+  gitleaks git --log-opts "$base..$local_sha" --redact=100 --no-banner
+done

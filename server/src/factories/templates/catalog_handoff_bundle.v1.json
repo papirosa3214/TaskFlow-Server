@@ -1,0 +1,110 @@
+{
+  "slug": "catalog_handoff_bundle",
+  "version": 1,
+  "name": "Собрать пакет для передачи",
+  "description": "Параллельно собирает описание задачи и список файлов, объединяет их в один пакет. Без модели.",
+  "kind": "dag",
+  "finish_policy": "auto",
+  "nodes": [
+    {
+      "key": "start",
+      "kind": "trigger",
+      "title": "Ручной старт",
+      "config": {},
+      "output_contract": {
+        "artifact_key": "start",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "task_context",
+      "kind": "context",
+      "title": "Взять задачу и ожидаемый результат",
+      "config": {
+        "sources": [
+          "task"
+        ],
+        "include": {
+          "task_fields": [
+            "title",
+            "description",
+            "expected_result"
+          ]
+        },
+        "max_tokens": 2500
+      },
+      "output_contract": {
+        "artifact_key": "context",
+        "kind": "context"
+      }
+    },
+    {
+      "key": "files",
+      "kind": "attachment",
+      "title": "Собрать список вложений",
+      "config": {
+        "include_task_attachments": true
+      },
+      "output_contract": {
+        "artifact_key": "files",
+        "kind": "file"
+      }
+    },
+    {
+      "key": "bundle",
+      "kind": "merge",
+      "title": "Объединить задачу и файлы",
+      "config": {
+        "mode": "all",
+        "include": [
+          "context",
+          "files"
+        ]
+      },
+      "output_contract": {
+        "artifact_key": "bundle",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "handoff",
+      "kind": "text",
+      "title": "Сформировать пакет",
+      "config": {
+        "text": "# Пакет для передачи\n\n{{artifacts.bundle.merged.context.text}}\n\nВложения: {{artifacts.bundle.merged.files.attachments}}",
+        "format": "markdown"
+      },
+      "output_contract": {
+        "artifact_key": "report",
+        "kind": "text"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "start",
+      "to": "task_context",
+      "when": "on_success"
+    },
+    {
+      "from": "start",
+      "to": "files",
+      "when": "on_success"
+    },
+    {
+      "from": "task_context",
+      "to": "bundle",
+      "when": "on_success"
+    },
+    {
+      "from": "files",
+      "to": "bundle",
+      "when": "on_success"
+    },
+    {
+      "from": "bundle",
+      "to": "handoff",
+      "when": "on_success"
+    }
+  ]
+}

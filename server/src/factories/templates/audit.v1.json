@@ -1,0 +1,115 @@
+{
+  "slug": "audit",
+  "version": 1,
+  "name": "Аудит",
+  "description": "Определение рамок аудита, сбор находок и независимая проверка выводов.",
+  "finish_policy": "auto",
+  "input_schema": {},
+  "output_schema": {},
+  "nodes": [
+    {
+      "key": "context",
+      "kind": "context",
+      "title": "Контекст задачи",
+      "config": {
+        "sources": [
+          "task"
+        ],
+        "include": {
+          "task_fields": [
+            "title",
+            "description",
+            "status",
+            "priority",
+            "due_date"
+          ]
+        },
+        "max_tokens": 8000
+      },
+      "output_contract": {
+        "artifact_key": "context",
+        "kind": "context"
+      }
+    },
+    {
+      "key": "scope",
+      "kind": "worker",
+      "title": "Рамки аудита",
+      "config": {
+        "prompt": "Определи рамки аудита по задаче: объект, версия/границы, критерии, исключения, план покрытия. Верни артефакт audit_scope (kind=json) с payload {\"object\":\"...\",\"version\":\"...\",\"criteria\":[],\"exclusions\":[],\"coverage_plan\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": {
+          "tier": "standard"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 16,
+        "timeout_sec": 600
+      },
+      "output_contract": {
+        "artifact_key": "audit_scope",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "inspection",
+      "kind": "worker",
+      "title": "Проверка",
+      "config": {
+        "prompt": "Проведи аудит по audit_scope: находки с доказательствами, серьёзностью, покрытием и пробелами. Верни артефакт audit_findings (kind=report) с payload {\"findings\":[],\"evidence\":[],\"severity\":[],\"coverage\":[],\"gaps\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": {
+          "tier": "strong"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 16,
+        "timeout_sec": 600
+      },
+      "output_contract": {
+        "artifact_key": "audit_findings",
+        "kind": "report"
+      }
+    },
+    {
+      "key": "review",
+      "kind": "worker",
+      "title": "Проверка выводов",
+      "config": {
+        "prompt": "Проверь audit_findings по задаче и audit_scope: подтверждённые находки, ложные срабатывания, покрытие, рекомендации, ограничения. Ничего не меняй. Верни артефакт review_result (kind=json) с payload {\"confirmed\":[],\"false_positives\":[],\"coverage\":[],\"recommendations\":[],\"limitations\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": {
+          "tier": "strong"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 12,
+        "timeout_sec": 600
+      },
+      "output_contract": {
+        "artifact_key": "review_result",
+        "kind": "json"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "context",
+      "to": "scope",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "scope",
+      "to": "inspection",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "inspection",
+      "to": "review",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    }
+  ]
+}

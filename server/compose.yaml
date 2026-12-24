@@ -1,0 +1,19 @@
+# API container proposal; see README.md before connecting live data/roles.
+services:
+  api:
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3001:3001"
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?Supply a persistent JWT_SECRET outside git}
+      HOST: 0.0.0.0
+      PORT: 3001
+      DB_PATH: /data/taskflow.db
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      - taskflow-data:/data
+    stop_grace_period: 11m
+volumes:
+  taskflow-data:

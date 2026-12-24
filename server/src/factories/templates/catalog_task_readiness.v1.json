@@ -1,0 +1,106 @@
+{
+  "slug": "catalog_task_readiness",
+  "version": 1,
+  "name": "Проверить постановку задачи",
+  "description": "Без модели проверяет, указан ли ожидаемый результат. Возвращает краткую постановку или просит заполнить пропуск.",
+  "kind": "dag",
+  "finish_policy": "auto",
+  "nodes": [
+    {
+      "key": "start",
+      "kind": "trigger",
+      "title": "Ручной старт",
+      "config": {},
+      "output_contract": {
+        "artifact_key": "start",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "task_context",
+      "kind": "context",
+      "title": "Взять задачу и ожидаемый результат",
+      "config": {
+        "sources": [
+          "task"
+        ],
+        "include": {
+          "task_fields": [
+            "title",
+            "description",
+            "expected_result"
+          ]
+        },
+        "max_tokens": 2500
+      },
+      "output_contract": {
+        "artifact_key": "context",
+        "kind": "context"
+      }
+    },
+    {
+      "key": "is_ready",
+      "kind": "condition",
+      "title": "Указан ожидаемый результат?",
+      "config": {
+        "source": "artifacts.context",
+        "path": "refs",
+        "op": "contains",
+        "expected": "task:expected_result",
+        "true_key": "ready",
+        "false_key": "incomplete"
+      },
+      "output_contract": {}
+    },
+    {
+      "key": "ready_text",
+      "kind": "text",
+      "title": "Показать постановку",
+      "config": {
+        "text": "# Задача готова к разбору\n\n{{artifacts.context.text}}",
+        "format": "markdown"
+      },
+      "output_contract": {
+        "artifact_key": "report",
+        "kind": "text"
+      }
+    },
+    {
+      "key": "missing_text",
+      "kind": "text",
+      "title": "Показать, что нужно дописать",
+      "config": {
+        "text": "Укажи в карточке, какой результат должен получиться.",
+        "format": "markdown"
+      },
+      "output_contract": {
+        "artifact_key": "report",
+        "kind": "text"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "start",
+      "to": "task_context",
+      "when": "on_success"
+    },
+    {
+      "from": "task_context",
+      "to": "is_ready",
+      "when": "on_success"
+    },
+    {
+      "from": "is_ready",
+      "to": "ready_text",
+      "when": "on_artifact",
+      "artifact_key": "ready"
+    },
+    {
+      "from": "is_ready",
+      "to": "missing_text",
+      "when": "on_artifact",
+      "artifact_key": "incomplete"
+    }
+  ]
+}

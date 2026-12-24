@@ -1,0 +1,89 @@
+{
+  "slug": "research",
+  "version": 1,
+  "name": "Исследование",
+  "description": "Собрать факты и источники, затем превратить их в проверяемые выводы и требования.",
+  "finish_policy": "auto",
+  "input_schema": {},
+  "output_schema": {},
+  "nodes": [
+    {
+      "key": "context",
+      "kind": "context",
+      "title": "Контекст задачи",
+      "config": {
+        "sources": [
+          "task"
+        ],
+        "include": {
+          "task_fields": [
+            "title",
+            "description",
+            "status",
+            "priority",
+            "due_date"
+          ]
+        },
+        "max_tokens": 8000
+      },
+      "output_contract": {
+        "artifact_key": "context",
+        "kind": "context"
+      }
+    },
+    {
+      "key": "research",
+      "kind": "worker",
+      "title": "Исследование",
+      "config": {
+        "prompt": "Проведи исследование по карточке: какие факты, источники, ограничения и варианты уже известны из задачи и рабочей папки. Проверь то, что можно проверить доступными инструментами. Верни артефакт research (kind=report) с payload {\"facts\":[],\"sources\":[],\"limitations\":[],\"open_questions\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": {
+          "tier": "standard"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 18,
+        "timeout_sec": 900
+      },
+      "output_contract": {
+        "artifact_key": "research",
+        "kind": "report"
+      }
+    },
+    {
+      "key": "analysis",
+      "kind": "worker",
+      "title": "Анализ и требования",
+      "config": {
+        "prompt": "На основе карточки и артефакта research сформулируй требования, выводы, критерии приёмки и риски. Верни артефакт analysis (kind=report) с payload {\"conclusions\":[],\"requirements\":[],\"acceptance_criteria\":[],\"risks\":[],\"recommendation\":\"...\"} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты, пути и результаты проверок; если данных или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": {
+          "tier": "standard"
+        },
+        "workspace_policy": "task_worktree",
+        "max_turns": 16,
+        "timeout_sec": 900
+      },
+      "output_contract": {
+        "artifact_key": "analysis",
+        "kind": "report"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "context",
+      "to": "research",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    },
+    {
+      "from": "research",
+      "to": "analysis",
+      "when": "on_success",
+      "artifact_key": null,
+      "input_map": {}
+    }
+  ]
+}

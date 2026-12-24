@@ -1,0 +1,45 @@
+# Role routing для TaskFlow. Сгенерировано автоматически Pi
+# runtime (карточка be9cf712, фаза 2). При правке руками — не
+# забывайте порядок: defaults, fallbacks, models.
+defaults:
+  researcher: pi_runtime
+  analyst: pi_runtime
+  critic_verifier: pi_runtime
+  architect: pi_runtime
+  builder: pi_runtime
+  qa: pi_runtime
+  designer: pi_runtime
+  secretary: pi_runtime
+  code_orchestrator: pi_runtime
+  infra_engineer: pi_runtime
+  claude_code: pi_runtime
+  hermes: pi_runtime
+  gemini: pi_runtime
+fallbacks:
+  researcher: []
+  analyst: []
+  critic_verifier: []
+  architect: []
+  builder: []
+  qa: []
+  designer: []
+  secretary: []
+  code_orchestrator: []
+  infra_engineer: []
+  claude_code: []
+  hermes: []
+  gemini: []
+models:
+  researcher: modelgo/gemini-3.5-flash-lite
+  analyst: modelgo/gemini-3.5-flash-lite
+  critic_verifier: modelgo/gemini-3.5-flash-lite
+  architect: modelgo/gemini-3.5-flash-lite
+  builder: modelgo/gemini-3.5-flash-lite
+  qa: modelgo/gemini-3.5-flash-lite
+  designer: modelgo/gemini-3.5-flash-lite
+  secretary: modelgo/gemini-3.5-flash-lite
+  code_orchestrator: modelgo/gemini-3.5-flash-lite
+  infra_engineer: modelgo/gemini-3.5-flash-lite
+  claude_code: modelgo/gemini-3.5-flash-lite
+  hermes: modelgo/gemini-3.5-flash-lite
+  gemini: modelgo/gemini-3.5-flash-lite

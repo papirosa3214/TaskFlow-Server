@@ -1,0 +1,30 @@
+{
+  "enabled": true,
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "Inject operating rules once per session",
+            "command": "\"${MINIMAX_HOOKS_DIR}/hook-session-start.sh\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "bash|read|grep|glob|edit",
+        "hooks": [
+          {
+            "type": "command",
+            "name": "Nudge toward batched work after repeated single calls",
+            "command": "\"${MINIMAX_HOOKS_DIR}/hook-tool-cadence.sh\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

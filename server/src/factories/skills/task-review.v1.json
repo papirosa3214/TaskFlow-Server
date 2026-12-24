@@ -1,0 +1,13 @@
+{
+  "id": "task-review",
+  "version": 1,
+  "title": "Проверить результат по карточке",
+  "description": "Безличный проверяющий узла: сверяет результат исполнителя с задачей и выносит вердикт.",
+  "instructions": "Ты проверяешь результат по карточке TaskFlow в фабричном процессе.\n1. Сравни задачу (и её критерии готовности во входе/контексте) с результатом исполнителя из контекста и файлов рабочей папки.\n2. Ничего не исправляй и не меняй файлы — у тебя только чтение.\n3. Верни артефакт review_result (kind=json) с payload {\"verdict\":\"approved|changes_requested|blocked\",\"summary\":\"...\",\"findings\":[\"...\"]} и продублируй этот payload в output.\n4. approved — только если результат действительно закрывает задачу; иначе changes_requested с конкретными замечаниями (что не сделано/не проверено). Если не хватает входных данных или прав — blocked с причиной.",
+  "tool_preset": "read_only",
+  "output_contract": { "artifact_key": "review_result", "kind": "json" },
+  "workspace_policy": "task_worktree",
+  "model_policy": { "tier": "strong" },
+  "max_turns": 12,
+  "timeout_sec": 600
+}

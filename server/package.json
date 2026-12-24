@@ -1,0 +1,58 @@
+{
+  "name": "taskflow-server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "npm run start",
+    "build": "node scripts/committed-build.mjs",
+    "start": "node scripts/production-start.mjs",
+    "reset-password": "tsx scripts/reset-password.ts",
+    "pretest": "node -e \"if (parseInt(process.versions.node) < 22) { console.error('Нужен Node 22+ (nvm use 22, см. .nvmrc); текущий ' + process.versions.node); process.exit(1); }\"",
+    "test": "vitest run",
+    "lint": "eslint",
+    "audit:unused": "knip --production --files",
+    "audit:map": "node scripts/audit/code-map.mjs",
+    "audit:tests": "node scripts/audit/test-map.mjs",
+    "audit:boundary": "node scripts/audit/boundary.mjs",
+    "audit:gate": "node scripts/audit/gate.mjs"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "^2.0.2",
+    "@composio/core": "0.22.0",
+    "@earendil-works/pi-coding-agent": "^1.11.0",
+    "@fastify/compress": "^9.2.2",
+    "@fastify/cors": "^11.3.0",
+    "@fastify/jwt": "^10.2.1",
+    "@fastify/rate-limit": "^11.2.0",
+    "@fastify/websocket": "^11.3.0",
+    "@modelcontextprotocol/sdk": "1.31.0",
+    "@openuidev/lang-core": "1.2.1",
+    "bcryptjs": "^3.0.3",
+    "better-sqlite3": "^13.0.3",
+    "fastify": "^5.11.3",
+    "livekit-server-sdk": "^2.19.1",
+    "quickjs-emscripten": "^0.32.0",
+    "tsx": "^4.23.15",
+    "typebox": "1.3.7",
+    "undici": "^7.30.1",
+    "ws": "^8.21.3",
+    "yaml": "^2.8.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.11",
+    "eslint": "^10.15.0",
+    "knip": "^6.48.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^4.1.10"
+  },
+  "allowScripts": {
+    "better-sqlite3@13.0.3": true,
+    "esbuild@0.28.2": true
+  }
+}

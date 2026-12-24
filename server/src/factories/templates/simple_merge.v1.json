@@ -1,0 +1,163 @@
+{
+  "slug": "simple_merge",
+  "version": 1,
+  "name": "Выбор с объединением",
+  "description": "Один классификатор выбирает одну из трёх веток — разбор причины, эскиз решения или ответ, — затем ветки снова сходятся в единый итоговый отчёт.",
+  "finish_policy": "auto",
+  "input_schema": {},
+  "output_schema": {},
+  "nodes": [
+    {
+      "key": "context",
+      "kind": "context",
+      "title": "Контекст задачи",
+      "config": {
+        "sources": ["task"],
+        "include": {
+          "task_fields": ["title", "description", "status", "priority", "due_date"]
+        },
+        "max_tokens": 8000
+      },
+      "output_contract": {
+        "artifact_key": "context",
+        "kind": "context"
+      }
+    },
+    {
+      "key": "classify",
+      "kind": "worker",
+      "title": "Классификация",
+      "config": {
+        "prompt": "Классифицируй запрос и выбери одну ветку: BUG (найти причину проблемы), FEATURE (набросать, как это строить) или QUESTION (ответить на вопрос). Сначала кратко объясни рассуждение, затем реши. Верни артефакт route (kind=json) с payload {\"kind\":\"BUG|FEATURE|QUESTION\",\"reason\":\"...\"} и продублируй payload в output. В поле kind укажи ровно одно из трёх значений заглавными буквами.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты; если неясно — выбери QUESTION и объясни сомнение в reason. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": { "tier": "standard" },
+        "workspace_policy": "task_worktree",
+        "max_turns": 10,
+        "timeout_sec": 600
+      },
+      "output_contract": {
+        "artifact_key": "route",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "is_bug",
+      "kind": "condition",
+      "title": "Это баг?",
+      "config": {
+        "source": "artifacts",
+        "path": "route.kind",
+        "op": "equals",
+        "expected": "BUG",
+        "true_key": "bug",
+        "false_key": "other"
+      }
+    },
+    {
+      "key": "is_feature",
+      "kind": "condition",
+      "title": "Это фича?",
+      "config": {
+        "source": "artifacts",
+        "path": "route.kind",
+        "op": "equals",
+        "expected": "FEATURE",
+        "true_key": "feature",
+        "false_key": "question"
+      }
+    },
+    {
+      "key": "bug",
+      "kind": "worker",
+      "title": "Разбор причины",
+      "config": {
+        "prompt": "Проследи причину проблемы в коде. Пока ничего не исправляй. Верни артефакт investigation (kind=report) с payload {\"cause\":\"...\",\"evidence\":[],\"affected\":[],\"next_step\":\"...\"} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts (включая route). Не выдумывай факты, пути и результаты проверок; если причину нельзя подтвердить — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": { "tier": "standard" },
+        "workspace_policy": "task_worktree",
+        "max_turns": 18,
+        "timeout_sec": 900
+      },
+      "output_contract": {
+        "artifact_key": "investigation",
+        "kind": "report"
+      }
+    },
+    {
+      "key": "feature",
+      "kind": "worker",
+      "title": "Эскиз решения",
+      "config": {
+        "prompt": "Набросай, как это можно было бы построить: пронумерованные шаги, затрагиваемые части и риски. Не реализуй изменение. Верни артефакт shape (kind=report) с payload {\"steps\":[],\"components\":[],\"risks\":[],\"open_questions\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts (включая route). Не выдумывай факты и результаты проверок; если требований не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": { "tier": "standard" },
+        "workspace_policy": "task_worktree",
+        "max_turns": 16,
+        "timeout_sec": 900
+      },
+      "output_contract": {
+        "artifact_key": "shape",
+        "kind": "report"
+      }
+    },
+    {
+      "key": "answer",
+      "kind": "worker",
+      "title": "Ответ на вопрос",
+      "config": {
+        "prompt": "Ответь на вопрос прямо, опираясь на код и документацию, где это возможно. Ничего не меняй. Верни артефакт answer (kind=report) с payload {\"answer\":\"...\",\"evidence\":[],\"assumptions\":[],\"limitations\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts (включая route). Не выдумывай факты, пути и результаты проверок; если данных не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": { "tier": "standard" },
+        "workspace_policy": "task_worktree",
+        "max_turns": 16,
+        "timeout_sec": 900
+      },
+      "output_contract": {
+        "artifact_key": "answer",
+        "kind": "report"
+      }
+    },
+    {
+      "key": "merge",
+      "kind": "merge",
+      "title": "Сбор выбранной ветки",
+      "config": {
+        "include": ["investigation", "shape", "answer"],
+        "mode": "any"
+      },
+      "output_contract": {
+        "artifact_key": "branch_result",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "report",
+      "kind": "worker",
+      "title": "Итоговый отчёт",
+      "config": {
+        "prompt": "Оформи итог по той ветке, которая отработала, в понятных читателю терминах. Пустые разделы означают, что ветка не выполнялась, — не упоминай их. Верни артефакт final_report (kind=result) с payload {\"kind\":\"BUG|FEATURE|QUESTION\",\"summary\":\"...\",\"findings\":[],\"next_steps\":[],\"limitations\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts (включая route и branch_result). Не выдумывай факты, пути и результаты проверок; если данных не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": { "tier": "strong" },
+        "workspace_policy": "task_worktree",
+        "max_turns": 12,
+        "timeout_sec": 600
+      },
+      "output_contract": {
+        "artifact_key": "final_report",
+        "kind": "result"
+      }
+    }
+  ],
+  "edges": [
+    { "from": "context", "to": "classify", "when": "on_success", "artifact_key": null, "input_map": {} },
+    { "from": "classify", "to": "is_bug", "when": "on_success", "artifact_key": null, "input_map": {} },
+    { "from": "is_bug", "to": "bug", "when": "on_artifact", "artifact_key": "bug", "input_map": {} },
+    { "from": "is_bug", "to": "is_feature", "when": "on_artifact", "artifact_key": "other", "input_map": {} },
+    { "from": "is_feature", "to": "feature", "when": "on_artifact", "artifact_key": "feature", "input_map": {} },
+    { "from": "is_feature", "to": "answer", "when": "on_artifact", "artifact_key": "question", "input_map": {} },
+    { "from": "bug", "to": "merge", "when": "always", "artifact_key": null, "input_map": {} },
+    { "from": "feature", "to": "merge", "when": "always", "artifact_key": null, "input_map": {} },
+    { "from": "answer", "to": "merge", "when": "always", "artifact_key": null, "input_map": {} },
+    { "from": "merge", "to": "report", "when": "on_success", "artifact_key": null, "input_map": {} }
+  ]
+}

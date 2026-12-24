@@ -1,0 +1,1172 @@
+{
+  "root": "Stack",
+  "components": {
+    "DriverAvatar": {
+      "signature": "DriverAvatar(driver, size, photo)",
+      "description": "Round driver avatar on the team colour: number and code, or the 2026 portrait when photo is true. driver: code (\"LEC\"), number (\"16\") or surname. size: \"s\" | \"m\" (default) | \"l\"."
+    },
+    "TeamLogo": {
+      "signature": "TeamLogo(team, size)",
+      "description": "Official 2026 team logo. team: name such as \"Ferrari\", \"Red Bull Racing\", \"McLaren\". size: \"s\" | \"m\" (default) | \"l\"."
+    },
+    "TeamChip": {
+      "signature": "TeamChip(team)",
+      "description": "Inline team label: a bar in the team colour and the team name. team: name such as \"Ferrari\". Good in lists and beside numbers."
+    },
+    "CircuitMap": {
+      "signature": "CircuitMap(circuit, size)",
+      "description": "Track outline of a 2026 circuit with the start marked. circuit: place, Grand Prix or circuit name, e.g. \"Monza\", \"Miami\", \"Abu Dhabi\". size: \"s\" | \"m\" (default) | \"l\"."
+    },
+    "CountryFlag": {
+      "signature": "CountryFlag(country, size)",
+      "description": "Country flag. country: ISO 3166-1 alpha-2 code (\"it\") or a circuit place (\"Monza\") for its host country. size: \"s\" | \"m\" (default) | \"l\"."
+    },
+    "CarSilhouette": {
+      "signature": "CarSilhouette(team, view, size)",
+      "description": "Flat car silhouette in the team colour. team: team name. view: \"side\" (default) | \"top\". size: \"s\" | \"m\" (default) | \"l\"."
+    },
+    "Car3D": {
+      "signature": "Car3D(team, size)",
+      "description": "Illustrated top-down car in the team colour, nose down, in the house print style. team: team name. size: \"s\" | \"m\" (default) | \"l\"."
+    },
+    "Helmet": {
+      "signature": "Helmet(team, size)",
+      "description": "Race helmet in the team colour. team: team name. size: \"s\" | \"m\" (default) | \"l\"."
+    },
+    "Mascot": {
+      "signature": "Mascot(size, mood)",
+      "description": "The F1 Design mascot, the agent's own face. Use it only to introduce yourself or greet the user, beside a short hello; never inside answers about data. size: \"s\" | \"m\" (default) | \"l\". mood: \"neutral\" (default) | \"happy\" | \"thinking\" | \"excited\" | \"sad\"."
+    },
+    "GapChart": {
+      "signature": "GapChart(session, drivers, title, reference, data)",
+      "description": "Each car's gap by lap in a race, line ends labelled, pit laps marked. session: the tools' words, \"latest\" (default), \"Baku\", \"2025 Spa\", \"round 5\", \"Miami qualifying\". drivers: up to six codes (default: the top four finishers). reference: a driver code to measure against instead of the leader. The chart fetches its own data from the F1 tools; never paste series into it. data: raw rows only when a tool can't produce them. (get_gaps rows)."
+    },
+    "RaceTrace": {
+      "signature": "RaceTrace(session, drivers, title, data)",
+      "description": "Race trace: each car's running time against the winner's average pace, lap by lap. Above zero is ahead of that pace; pit stops and safety cars show as drops and bunching. session: the tools' words, \"latest\" (default), \"Baku\", \"2025 Spa\", \"round 5\", \"Miami qualifying\". drivers: up to eight codes (default: the top six finishers). The chart fetches its own data from the F1 tools; never paste series into it. data: raw rows only when a tool can't produce them. (get_lap_times rows)."
+    },
+    "LapTimes": {
+      "signature": "LapTimes(session, drivers, title, data)",
+      "description": "Lap times by lap for one or two drivers, dots coloured by tyre compound, pit laps flagged. session: the tools' words, \"latest\" (default), \"Baku\", \"2025 Spa\", \"round 5\", \"Miami qualifying\". drivers: one or two codes (default: the winner). The chart fetches its own data from the F1 tools; never paste series into it. data: raw rows only when a tool can't produce them. (get_lap_times rows)."
+    },
+    "RankedBars": {
+      "signature": "RankedBars(session, measure, title, top, data, format)",
+      "description": "Horizontal bars ranking drivers on one measure, in team colours with avatars. session: the tools' words, \"latest\" (default), \"Baku\", \"2025 Spa\", \"round 5\", \"Miami qualifying\". measure: \"gap to pole\" or \"best lap\" (a qualifying session), \"fastest lap\", \"positions gained\" or \"race points\" (a race), \"championship points\" (season, session ignored). top: how many drivers (default 10). The chart fetches its own data from the F1 tools; never paste series into it. data: raw rows only when a tool can't produce them. data: [{ code, value }] in rank order, with format \"gap\" | \"time\" | \"number\"."
+    },
+    "HeadToHeadBars": {
+      "signature": "HeadToHeadBars(drivers, session, title, data)",
+      "description": "Two drivers side by side across several measures, the better side highlighted. drivers: two codes [\"LEC\", \"HAM\"]. session: \"season\" (default) compares points, wins, podiums, who finished ahead and average finish so far; a race (\"Baku\") compares finish, grid, places gained, fastest lap and points. The chart fetches its own data from the F1 tools; never paste series into it. data: raw rows only when a tool can't produce them. data: [{ label, values: [a, b], better: \"higher\" | \"lower\" }]."
+    },
+    "StintBar": {
+      "signature": "StintBar(session, drivers, title, top, data)",
+      "description": "Tyre strategy: one bar per driver split into stints by compound colour, with stint lengths. session: the tools' words, \"latest\" (default), \"Baku\", \"2025 Spa\", \"round 5\", \"Miami qualifying\". drivers: codes to show; otherwise the top finishers in order. top: how many finishers (default 10). The chart fetches its own data from the F1 tools; never paste series into it. data: raw rows only when a tool can't produce them. (get_stints rows)."
+    },
+    "ChampionshipProgress": {
+      "signature": "ChampionshipProgress(drivers, title, mode, data)",
+      "description": "Drivers' championship points by round this season, a line per driver, the circuit in the tooltip. drivers: up to eight codes (default: the top five). mode: \"points\" (default) cumulative points, \"gap\" points behind the leader. The chart fetches its own data from the F1 tools; never paste series into it. data: raw rows only when a tool can't produce them. (get_standings view \"progression\" rows)."
+    },
+    "StatCallout": {
+      "signature": "StatCallout(label, value, unit, note, driver)",
+      "description": "One big number with its label, for the headline figure of an answer, using a value from a tool result. value is text as shown (\"0.196\", \"1:44.916\"). unit: e.g. \"s\". note: one short line of context. driver: a code, which adds the driver's number disc beside the label."
+    },
+    "Sparkline": {
+      "signature": "Sparkline(driver, data, labels)",
+      "description": "A small inline trend of a driver's championship points through the season, for a table cell or beside a StatCallout. driver: a code, which also sets the team colour. The chart fetches its own data from the F1 tools; never paste series into it. data: raw rows only when a tool can't produce them. data: numbers in order, with labels naming each one."
+    },
+    "FollowUpItem": {
+      "signature": "FollowUpItem(text, subject)",
+      "description": "Clickable follow-up question, drawn as a picture card; clicking sends text as the next message. subject: what the card paints: a driver code (\"LEC\"), two codes for a head to head (\"LEC vs RUS\"), a team (\"Ferrari\"), a circuit place (\"Monza\") or a lap (\"lap 31\")."
+    },
+    "FollowUpBlock": {
+      "signature": "FollowUpBlock(items)",
+      "description": "Two or three follow-up question cards placed at the end of a response."
+    },
+    "SpotlightItem": {
+      "signature": "SpotlightItem(text, subject)",
+      "description": "One display tile: text is a short statement about the subject, not a question. subject: a driver code (\"LEC\"), two codes (\"LEC vs RUS\"), a team (\"Ferrari\"), a circuit place (\"Monza\") or a lap (\"lap 31\")."
+    },
+    "Spotlight": {
+      "signature": "Spotlight(items)",
+      "description": "One to three picture tiles that make a point expressive inside an answer. Display only, not clickable."
+    },
+    "Col": {
+      "signature": "Col(label, data, type)",
+      "description": "Table column"
+    },
+    "Table": {
+      "signature": "Table(columns, start)",
+      "description": "Data table, column-oriented: each Col holds its own data array (type \"number\" right-aligns timing and points). start: optional components shown before the first column, one per row in row order, e.g. [DriverAvatar(\"RUS\", \"s\"), DriverAvatar(\"LEC\", \"s\")] or [TeamLogo(\"Mercedes\", \"s\")]."
+    },
+    "TextContent": {
+      "signature": "TextContent(text, size)",
+      "description": "Text with markdown. size: \"h1\" (the headline of an answer) | \"h2\" (a card's title or an intro line) | \"h3\" (a section title or a driver's name) | \"default\" (body) | \"small\" (a caption or the scope of a card, muted) | \"small-heavy\" (a short bold label above a table)."
+    },
+    "Stack": {
+      "signature": "Stack(children, direction?, gap?, align?, justify?, wrap?)",
+      "description": "Official F1 shared Stack"
+    },
+    "Card": {
+      "signature": "Card(children, variant?, direction?, gap?, align?, justify?, wrap?)",
+      "description": "Official F1 shared Card"
+    },
+    "CardHeader": {
+      "signature": "CardHeader(title?, subtitle?)",
+      "description": "Official F1 shared CardHeader"
+    },
+    "Series": {
+      "signature": "Series(category, values)",
+      "description": "Official F1 shared Series"
+    },
+    "LineChart": {
+      "signature": "LineChart(labels, series, variant?, xLabel?, yLabel?, title?, height?)",
+      "description": "Official F1 shared LineChart"
+    },
+    "BarChart": {
+      "signature": "BarChart(labels, series, variant?, xLabel?, yLabel?, title?, height?)",
+      "description": "Official F1 shared BarChart"
+    },
+    "SegmentedControl": {
+      "signature": "SegmentedControl(value, options, block?)",
+      "description": "Two to four driver choices in one row; value is a $variable, and the server re-renders the whole race view without a model call."
+    }
+  },
+  "schema": {
+    "$defs": {
+      "FollowUpItem": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "SpotlightItem": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "subject"
+        ],
+        "additionalProperties": false
+      },
+      "Col": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "data": {},
+          "type": {
+            "type": "string",
+            "enum": [
+              "string",
+              "number",
+              "action"
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "DriverAvatar": {
+        "type": "object",
+        "properties": {
+          "driver": {
+            "type": "string",
+            "description": "Driver code (\"LEC\"), number (\"16\") or surname (\"Leclerc\")."
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "s",
+              "m",
+              "l"
+            ]
+          },
+          "photo": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "driver"
+        ],
+        "additionalProperties": false
+      },
+      "TeamLogo": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "type": "string",
+            "description": "Team name, e.g. \"Ferrari\", \"Red Bull Racing\", \"McLaren\"."
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "s",
+              "m",
+              "l"
+            ]
+          }
+        },
+        "required": [
+          "team"
+        ],
+        "additionalProperties": false
+      },
+      "TeamChip": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "type": "string",
+            "description": "Team name, e.g. \"Ferrari\", \"Red Bull Racing\", \"McLaren\"."
+          }
+        },
+        "required": [
+          "team"
+        ],
+        "additionalProperties": false
+      },
+      "CircuitMap": {
+        "type": "object",
+        "properties": {
+          "circuit": {
+            "type": "string",
+            "description": "Place, Grand Prix or circuit, e.g. \"Monza\", \"Miami\", \"Silverstone\", \"Abu Dhabi\"."
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "s",
+              "m",
+              "l"
+            ]
+          }
+        },
+        "required": [
+          "circuit"
+        ],
+        "additionalProperties": false
+      },
+      "CountryFlag": {
+        "type": "object",
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "ISO 3166-1 alpha-2 code (\"it\") or a circuit place (\"Monza\") for the host country."
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "s",
+              "m",
+              "l"
+            ]
+          }
+        },
+        "required": [
+          "country"
+        ],
+        "additionalProperties": false
+      },
+      "CarSilhouette": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "type": "string",
+            "description": "Team name, e.g. \"Ferrari\", \"Red Bull Racing\", \"McLaren\"."
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "side",
+              "top"
+            ]
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "s",
+              "m",
+              "l"
+            ]
+          }
+        },
+        "required": [
+          "team"
+        ],
+        "additionalProperties": false
+      },
+      "Car3D": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "type": "string",
+            "description": "Team name, e.g. \"Ferrari\", \"Red Bull Racing\", \"McLaren\"."
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "s",
+              "m",
+              "l"
+            ]
+          }
+        },
+        "required": [
+          "team"
+        ],
+        "additionalProperties": false
+      },
+      "Helmet": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "type": "string",
+            "description": "Team name, e.g. \"Ferrari\", \"Red Bull Racing\", \"McLaren\"."
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "s",
+              "m",
+              "l"
+            ]
+          }
+        },
+        "required": [
+          "team"
+        ],
+        "additionalProperties": false
+      },
+      "Mascot": {
+        "type": "object",
+        "properties": {
+          "size": {
+            "type": "string",
+            "enum": [
+              "s",
+              "m",
+              "l"
+            ]
+          },
+          "mood": {
+            "type": "string",
+            "enum": [
+              "neutral",
+              "happy",
+              "thinking",
+              "excited",
+              "sad"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "GapChart": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string"
+          },
+          "drivers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "RaceTrace": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string"
+          },
+          "drivers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "type": "string"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "LapTimes": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string"
+          },
+          "drivers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "type": "string"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "RankedBars": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string"
+          },
+          "measure": {
+            "type": "string",
+            "enum": [
+              "gap to pole",
+              "best lap",
+              "fastest lap",
+              "positions gained",
+              "race points",
+              "championship points"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "top": {
+            "type": "number"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "code",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "gap",
+              "time",
+              "number"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "HeadToHeadBars": {
+        "type": "object",
+        "properties": {
+          "drivers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "session": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "better": {
+                  "type": "string",
+                  "enum": [
+                    "higher",
+                    "lower"
+                  ]
+                }
+              },
+              "required": [
+                "label",
+                "values"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "drivers"
+        ],
+        "additionalProperties": false
+      },
+      "StintBar": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string"
+          },
+          "drivers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "type": "string"
+          },
+          "top": {
+            "type": "number"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "compound": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "lapStart": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "lapEnd": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "laps": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "tyreAgeAtStart": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "stint": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "code",
+                "compound",
+                "lapStart",
+                "lapEnd"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChampionshipProgress": {
+        "type": "object",
+        "properties": {
+          "drivers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "points",
+              "gap"
+            ]
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "StatCallout": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "driver": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "Sparkline": {
+        "type": "object",
+        "properties": {
+          "driver": {
+            "type": "string"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "driver"
+        ],
+        "additionalProperties": false
+      },
+      "FollowUpBlock": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/FollowUpItem"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "Spotlight": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/SpotlightItem"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "Table": {
+        "type": "object",
+        "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Col"
+            }
+          },
+          "start": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        "required": [
+          "columns"
+        ],
+        "additionalProperties": false
+      },
+      "TextContent": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "h1",
+              "h2",
+              "h3",
+              "default",
+              "small",
+              "small-heavy"
+            ]
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "Stack": {
+        "type": "object",
+        "properties": {
+          "children": {
+            "type": "array",
+            "items": {}
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "row",
+              "column"
+            ]
+          },
+          "gap": {
+            "type": "string",
+            "enum": [
+              "none",
+              "xs",
+              "s",
+              "m",
+              "l",
+              "xl",
+              "2xl"
+            ]
+          },
+          "align": {
+            "type": "string",
+            "enum": [
+              "start",
+              "center",
+              "end",
+              "stretch",
+              "baseline"
+            ]
+          },
+          "justify": {
+            "type": "string",
+            "enum": [
+              "start",
+              "center",
+              "end",
+              "between",
+              "around",
+              "evenly"
+            ]
+          },
+          "wrap": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "children"
+        ]
+      },
+      "Card": {
+        "type": "object",
+        "properties": {
+          "children": {
+            "type": "array",
+            "items": {}
+          },
+          "variant": {
+            "type": "string",
+            "enum": [
+              "card",
+              "sunk",
+              "clear"
+            ]
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "row",
+              "column"
+            ]
+          },
+          "gap": {
+            "type": "string",
+            "enum": [
+              "none",
+              "xs",
+              "s",
+              "m",
+              "l",
+              "xl",
+              "2xl"
+            ]
+          },
+          "align": {
+            "type": "string",
+            "enum": [
+              "start",
+              "center",
+              "end",
+              "stretch",
+              "baseline"
+            ]
+          },
+          "justify": {
+            "type": "string",
+            "enum": [
+              "start",
+              "center",
+              "end",
+              "between",
+              "around",
+              "evenly"
+            ]
+          },
+          "wrap": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "children"
+        ]
+      },
+      "CardHeader": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "Series": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        "required": [
+          "category",
+          "values"
+        ]
+      },
+      "LineChart": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Series"
+            }
+          },
+          "variant": {
+            "type": "string",
+            "enum": [
+              "linear",
+              "natural",
+              "step"
+            ]
+          },
+          "xLabel": {
+            "type": "string"
+          },
+          "yLabel": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "height": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "labels",
+          "series"
+        ]
+      },
+      "BarChart": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Series"
+            }
+          },
+          "variant": {
+            "type": "string",
+            "enum": [
+              "grouped",
+              "stacked"
+            ]
+          },
+          "xLabel": {
+            "type": "string"
+          },
+          "yLabel": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "height": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "labels",
+          "series"
+        ]
+      },
+      "SegmentedControl": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "label"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "block": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "value",
+          "options"
+        ],
+        "additionalProperties": false,
+        "description": "2 to 4 short choices in a row."
+      }
+    },
+    "properties": {
+      "DriverAvatar": {
+        "$ref": "#/$defs/DriverAvatar"
+      },
+      "TeamLogo": {
+        "$ref": "#/$defs/TeamLogo"
+      },
+      "TeamChip": {
+        "$ref": "#/$defs/TeamChip"
+      },
+      "CircuitMap": {
+        "$ref": "#/$defs/CircuitMap"
+      },
+      "CountryFlag": {
+        "$ref": "#/$defs/CountryFlag"
+      },
+      "CarSilhouette": {
+        "$ref": "#/$defs/CarSilhouette"
+      },
+      "Car3D": {
+        "$ref": "#/$defs/Car3D"
+      },
+      "Helmet": {
+        "$ref": "#/$defs/Helmet"
+      },
+      "Mascot": {
+        "$ref": "#/$defs/Mascot"
+      },
+      "GapChart": {
+        "$ref": "#/$defs/GapChart"
+      },
+      "RaceTrace": {
+        "$ref": "#/$defs/RaceTrace"
+      },
+      "LapTimes": {
+        "$ref": "#/$defs/LapTimes"
+      },
+      "RankedBars": {
+        "$ref": "#/$defs/RankedBars"
+      },
+      "HeadToHeadBars": {
+        "$ref": "#/$defs/HeadToHeadBars"
+      },
+      "StintBar": {
+        "$ref": "#/$defs/StintBar"
+      },
+      "ChampionshipProgress": {
+        "$ref": "#/$defs/ChampionshipProgress"
+      },
+      "StatCallout": {
+        "$ref": "#/$defs/StatCallout"
+      },
+      "Sparkline": {
+        "$ref": "#/$defs/Sparkline"
+      },
+      "FollowUpItem": {
+        "$ref": "#/$defs/FollowUpItem"
+      },
+      "FollowUpBlock": {
+        "$ref": "#/$defs/FollowUpBlock"
+      },
+      "SpotlightItem": {
+        "$ref": "#/$defs/SpotlightItem"
+      },
+      "Spotlight": {
+        "$ref": "#/$defs/Spotlight"
+      },
+      "Col": {
+        "$ref": "#/$defs/Col"
+      },
+      "Table": {
+        "$ref": "#/$defs/Table"
+      },
+      "TextContent": {
+        "$ref": "#/$defs/TextContent"
+      },
+      "Stack": {
+        "$ref": "#/$defs/Stack"
+      },
+      "Card": {
+        "$ref": "#/$defs/Card"
+      },
+      "CardHeader": {
+        "$ref": "#/$defs/CardHeader"
+      },
+      "Series": {
+        "$ref": "#/$defs/Series"
+      },
+      "LineChart": {
+        "$ref": "#/$defs/LineChart"
+      },
+      "BarChart": {
+        "$ref": "#/$defs/BarChart"
+      },
+      "SegmentedControl": {
+        "$ref": "#/$defs/SegmentedControl"
+      }
+    }
+  }
+}

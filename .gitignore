@@ -1,0 +1,237 @@
+# Зависимости
+node_modules/
+
+# Сборка веба
+dist/
+
+# Веб-бандл внутри iOS-проекта — генерируется `vite build` + `cap sync ios`,
+# в репозитории не нужен. ВАЖНО при сборке из чистого клона: собирать с
+# явным адресом API, иначе приложение откроется, но не загрузит данные
+# (same-origin fallback молча ломается в native-режиме):
+#   VITE_API_URL=http://192.0.2.110:3001 npx vite build && npx cap sync ios
+ios/App/App/public/
+
+# Xcode
+ios/App/build/
+ios/App/DerivedData/
+*.xcuserstate
+xcuserdata/
+ios/App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/configuration/
+
+# Локальная БД разработки
+db.sqlite
+*.sqlite-journal
+
+# macOS
+.DS_Store
+
+# Логи и окружение
+*.log
+# Ротированные логи (logrotate: server/dev-server.log.1 и далее) — тоже мусор,
+# не репозиторий: без этого правила ротация делает дерево «грязным», а
+# сторож выкладки на этом останавливается (29.10.2026).
+*.log.*
+.env
+.env.local
+
+# Служебные каталоги Claude Code. В worktrees/ оседают брошенные рабочие
+# копии — внутри полный дубль самого проекта, к TaskFlow отношения не имеет.
+# В репозитории — только общие сторожа и настройки хуков (19.11.2026), чтобы
+# правила были одинаковыми у всех агентов. Личные настройки остаются вне git.
+.claude/*
+!.claude/settings.json
+!.claude/hooks/
+!.claude/hooks/*
+
+# Мусор macOS от SMB/Dropbox (AppleDouble-спутники файлов)
+._*
+.AppleDouble
+
+# Сохранённая сессия браузерного харнесса — внутри живой JWT. Учётные данные
+# в репозиторий не кладём: то же правило, по которому пароль в
+# scripts/screenshot.mjs берётся только из окружения, а зашитый JWT_SECRET
+# убран из server/src/env.ts.
+scripts/auth-state.json
+
+# ═══════ Сохранено из копии на .110 при слиянии 18.08.2026 ═══════
+# Живые данные сервера: база и загруженные файлы лежат рядом с кодом, но
+# принадлежат работающему приложению, а не репозиторию.
+logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+node_modules
+dist
+dist-ssr
+*.local
+.vscode/*
+!.vscode/extensions.json
+.idea
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+server/taskflow.db*
+server/node_modules
+mockup-reference/__pycache__
+server/uploads/
+server/.env
+
+# Полные ответы провайдера при HTTP-ошибках — локальная диагностика, не git.
+.runtime/
+scripts/*.png
+ios/App/Pods/
+ios/App/output/
+ios/DerivedData/
+ios/**/xcuserdata/
+ios/**/*.xcuserstate
+
+# Артефакты прогонов playwright — не код
+test-results/
+server/scripts/__pycache__/
+.hermes/
+
+# Домашний каталог DeepSeek Harness и его отладочные дампы — 200+ МБ чужого
+# состояния, осевшего рядом с кодом. Опасно именно размером: один `git add -A`
+# затягивает их в историю навсегда.
+.dsh-home/
+server/scripts/.dsh-debug/
+
+# Черновики агента по интерфейсу и временные копии базы из ручных прогонов.
+.ui-craft/
+zzz.db
+
+# Отладочные снимки прогонов по референсу — 7,6 МБ, воспроизводятся screenshot.mjs
+mockup-reference/nav-artifact/_shots/
+
+# Байткод Python и состояние сторожа будильника: следы работы, а не код.
+# Отслеживались с самого начала и пачкали дерево на каждом запуске —
+# каждый прогон trigger.py показывался как «изменения» (08.09.2026).
+server/scripts/__pycache__/
+server/agent-watch.state.json
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
+
+# Локальная БД разработки (SQLite, регенерируется миграциями)
+server/dev.db
+server/taskflow-test.db*
+
+# Артефактные БД тестов vitest, которые tsc иногда оставляет в test/. Регенерируются.
+server/test/test.db*
+server/test/*.db-journal
+
+# Кэш инкрементальной компиляции TypeScript — регенерируется tsc
+*.tsbuildinfo
+
+# Сторож планировщика расписания — состояние между прогонами (не в репо, как agent-watch).
+server/scheduler-watch.state.json
+server/agents/secretary-voice/__pycache__/
+server/secretary-voice-watch.state.json
+
+# Superdesign временные файлы (HTML-шаблоны компонентов)
+.superdesign/tmp/
+
+# Временные TypeScript-скрипты разработчика в корне server/ — консольные
+# диагностики заметок по notesFolders/migration (эксплораторские, не тесты).
+# Использовался шаблон именования *_tmp.ts в коммите 0a73a7b3 (wip-снимок);
+# в main они не нужны, чтобы не попадать под vitest/tsc и не мусорить кодовую
+# базу. При переносе отобранных правок в main такие файлы не подтягиваем.
+server/test_*_tmp.ts
+
+# Резервные копии баз: уже записанные остаются в git, новые не подхватывать (13.10.2026)
+server/backups/
+*.db-shm
+*.db-wal
+scripts/orchestrator/__pycache__/
+
+# Пустая база, которую оставляют локальные прогоны сервера
+server/data.db
+# Тестовая база, брошенная в корне репозитория: 0 байт, создаётся прогоном
+# с относительным DB_PATH. Иначе она числится незакоммиченной и автосторож
+# выкладки отказывается пушить main (02.12.2026).
+/taskflow-test.db*
+
+# Каталог данных сервера: локальные файлы прогонов (базы, кэши).
+# В нём же лежит файл с буквальным именем `*.db` (0 байт) — его создаёт
+# локальный прогон, и без правила он попал бы в коммит при `git add -A`.
+server/data/
+
+# Локальный прототип подагентов (не в сборке и не в выкладке)
+server/prototype/
+/agent-secret-broker/
+
+# Рабочая копия инфра-панели для задач этой карточки (клон репозитория)
+/infra-panel/
+
+# Файловый слой библиотеки TaskFlow (мост БД ↔ .md, генерируется скриптом)
+kb-files/
+kb-state/
+
+# Граф graft сервера — генерируется, в репозиторий не идёт
+server/graft/
+
+# Кэши: байткод Python и индекс graphify
+__pycache__/
+graphify-out/cache/
+
+# Резервные копии БД и рабочие копии агентов в корне — не в git (20.11.2026)
+/backups/
+/.worktrees/
+
+# Корзина уборки и локальные рабочие копии
+_trash-*/
+
+# Прежний _archive (untracked история) — не в git
+/archive/2026-archive-prev/
+
+# Полный JSON карты кода — генерируемые данные на 4 МБ (01.12.2026):
+# пересоздаётся одним прогоном `node server/scripts/audit/code-map.mjs`.
+/docs/2026-12-01-code-map.json
+
+# 24.12.2026: runtime/private data NEVER belong to source repositories.
+# Rules apply to every directory; existing tracked files require explicit removal.
+*.db
+*.db-*
+*.db.*
+*.sqlite
+*.sqlite-*
+*.sqlite.*
+*.sqlite3
+*.sqlite3-*
+*.sqlite3.*
+*.bak
+*.bak.*
+*.backup
+*.backup.*
+*.log
+*.log.*
+*.pem
+*.key
+*.p12
+*.pfx
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+backups/
+backup/
+uploads/
+.runtime/
+kb-state/
+node_modules/
+.venv/
+__pycache__/
+dist/
+.worktrees/
+
+# Generated operator material, never source
+/archive/
+/workspace/
+/qa/
+/reports/
+/tmp/

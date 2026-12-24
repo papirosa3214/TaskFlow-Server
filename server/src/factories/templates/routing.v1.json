@@ -1,0 +1,129 @@
+{
+  "slug": "routing",
+  "version": 1,
+  "name": "Маршрутизация",
+  "description": "Один узел классифицирует задачу, условные переходы отправляют её подходящему специалисту: диагностика и исправление бага, реализация фичи или обоснованный ответ на вопрос.",
+  "finish_policy": "auto",
+  "input_schema": {},
+  "output_schema": {},
+  "nodes": [
+    {
+      "key": "context",
+      "kind": "context",
+      "title": "Контекст задачи",
+      "config": {
+        "sources": ["task"],
+        "include": {
+          "task_fields": ["title", "description", "status", "priority", "due_date"]
+        },
+        "max_tokens": 8000
+      },
+      "output_contract": {
+        "artifact_key": "context",
+        "kind": "context"
+      }
+    },
+    {
+      "key": "classify",
+      "kind": "worker",
+      "title": "Классификация",
+      "config": {
+        "prompt": "Классифицируй задачу строго в одну категорию: BUG (баг или регрессия), FEATURE (новая возможность или изменение поведения) или QUESTION (вопрос, ответ на который есть в коде или документации). Верни артефакт route (kind=json) с payload {\"kind\":\"BUG|FEATURE|QUESTION\",\"reason\":\"...\"} и продублируй payload в output. В поле kind укажи ровно одно из трёх значений заглавными буквами.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts. Не выдумывай факты; если задачу нельзя однозначно отнести к категории — выбери QUESTION и объясни сомнение в reason. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": { "tier": "standard" },
+        "workspace_policy": "task_worktree",
+        "max_turns": 10,
+        "timeout_sec": 600
+      },
+      "output_contract": {
+        "artifact_key": "route",
+        "kind": "json"
+      }
+    },
+    {
+      "key": "is_bug",
+      "kind": "condition",
+      "title": "Это баг?",
+      "config": {
+        "source": "artifacts",
+        "path": "route.kind",
+        "op": "equals",
+        "expected": "BUG",
+        "true_key": "bug",
+        "false_key": "other"
+      }
+    },
+    {
+      "key": "is_feature",
+      "kind": "condition",
+      "title": "Это фича?",
+      "config": {
+        "source": "artifacts",
+        "path": "route.kind",
+        "op": "equals",
+        "expected": "FEATURE",
+        "true_key": "feature",
+        "false_key": "question"
+      }
+    },
+    {
+      "key": "bug",
+      "kind": "worker",
+      "title": "Диагностика и исправление",
+      "config": {
+        "prompt": "Это баг или регрессия. Найди причину в коде, внеси минимальное исправление и выполни доступные проверки. Верни артефакт bug_result (kind=result) с payload {\"diagnosis\":\"...\",\"root_cause\":\"...\",\"changes\":[],\"verification\":[],\"limitations\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts (включая route). Не выдумывай факты, пути и результаты проверок; если причину или доступ подтвердить нельзя — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "edit_test",
+        "model_policy": { "tier": "standard" },
+        "workspace_policy": "task_worktree",
+        "max_turns": 30,
+        "timeout_sec": 1500
+      },
+      "output_contract": {
+        "artifact_key": "bug_result",
+        "kind": "result"
+      }
+    },
+    {
+      "key": "feature",
+      "kind": "worker",
+      "title": "Реализация фичи",
+      "config": {
+        "prompt": "Это новая возможность. Реализуй минимальное рабочее изменение в рабочей папке и выполни доступные проверки. Верни артефакт feature_result (kind=result) с payload {\"summary\":\"...\",\"changes\":[],\"checks\":[],\"limitations\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts (включая route). Не выдумывай факты, пути и результаты проверок; если требований или доступа не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "edit_test",
+        "model_policy": { "tier": "standard" },
+        "workspace_policy": "task_worktree",
+        "max_turns": 30,
+        "timeout_sec": 1500
+      },
+      "output_contract": {
+        "artifact_key": "feature_result",
+        "kind": "result"
+      }
+    },
+    {
+      "key": "answer",
+      "kind": "worker",
+      "title": "Ответ на вопрос",
+      "config": {
+        "prompt": "Ответь на вопрос по существу, опираясь на код и документацию, где это возможно. Ничего не меняй. Верни артефакт answer_result (kind=result) с payload {\"answer\":\"...\",\"evidence\":[],\"assumptions\":[],\"limitations\":[]} и продублируй payload в output.\n\nИспользуй задачу из envelope.context.text и артефакты предыдущих шагов из input.artifacts (включая route). Не выдумывай факты, пути и результаты проверок; если данных не хватает — верни status=blocked или needs_input с причиной. Не трогай доску TaskFlow, чаты и чужие папки.",
+        "tool_preset": "read_only",
+        "model_policy": { "tier": "standard" },
+        "workspace_policy": "task_worktree",
+        "max_turns": 16,
+        "timeout_sec": 900
+      },
+      "output_contract": {
+        "artifact_key": "answer_result",
+        "kind": "result"
+      }
+    }
+  ],
+  "edges": [
+    { "from": "context", "to": "classify", "when": "on_success", "artifact_key": null, "input_map": {} },
+    { "from": "classify", "to": "is_bug", "when": "on_success", "artifact_key": null, "input_map": {} },
+    { "from": "is_bug", "to": "bug", "when": "on_artifact", "artifact_key": "bug", "input_map": {} },
+    { "from": "is_bug", "to": "is_feature", "when": "on_artifact", "artifact_key": "other", "input_map": {} },
+    { "from": "is_feature", "to": "feature", "when": "on_artifact", "artifact_key": "feature", "input_map": {} },
+    { "from": "is_feature", "to": "answer", "when": "on_artifact", "artifact_key": "question", "input_map": {} }
+  ]
+}

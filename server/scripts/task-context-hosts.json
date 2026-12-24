@@ -1,0 +1,6 @@
+{
+  "_comment": "Example only. Real mappings are read from TASKFLOW_CONFIG_DIR.",
+  "projects": {},
+  "roleDefaults": {},
+  "machineDefaults": {}
+}

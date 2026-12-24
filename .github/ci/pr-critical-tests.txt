@@ -48,3 +48,8 @@ test/modelRetirement.test.ts
 test/liveModelCatalog.test.ts
 test/jevHardening.test.ts
 test/essenceFreeModel.test.ts
+
+test/openCodeWarmChat.test.ts
+test/acpAgentSession.test.ts
+test/runTools.test.ts
+test/agentMail.test.ts

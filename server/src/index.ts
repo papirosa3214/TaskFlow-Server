@@ -207,6 +207,7 @@ import { registerServerEventsRoutes } from "./routes/serverEvents.js";
 import { setVisorDelivery, stopAllVisor } from "./runtime/taskflowVisor.js";
 import { postVisorSummary, visorQuestionPayload, visorQuestionText } from "./runtime/visorSummary.js";
 import { piRuntime } from "./runtime/PiRuntimeAdapter.js";
+import { openCodeWarmChats } from "./runtime/openCodeWarmChat.js";
 import { ensurePersonalRoom } from "./lib/chatRooms.js";
 import { roleUserId } from "./roleRouting.js";
 import { loadChatMessage } from "./lib/chatMessages.js";
@@ -1162,6 +1163,7 @@ if (isMain) {
       stopChatQueueSweep?.();
       stopEventsRetention?.stop();
       stopAllVisor();
+      openCodeWarmChats.close();
       if (stopPreparation) await stopPreparation();
       if (stopRoleRuns) await stopRoleRuns();
       if (stopFactoryNodes) await stopFactoryNodes();

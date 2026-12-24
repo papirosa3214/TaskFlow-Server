@@ -26,6 +26,8 @@ export interface ExternalRunTools {
   /** Пропуск участника (JWT) — им мост ходит на сервер. */
   token: string;
   tools: RunTool[];
+  /** Warm OpenCode chat: bridge lifetime belongs to its leased turn registry. */
+  leaseManaged?: boolean;
 }
 
 function bridgeEnv(run: ExternalRunTools): Record<string, string> {
@@ -34,6 +36,15 @@ function bridgeEnv(run: ExternalRunTools): Record<string, string> {
     TASKFLOW_RUN_ID: run.runId,
     TASKFLOW_TOKEN: run.token,
   };
+}
+
+/** Exactly the same two injected servers on cold start and native session/load. */
+export function externalRunMcpServers(run: ExternalRunTools) {
+  const env = Object.entries(bridgeEnv(run)).map(([name,value])=>({name,value}));
+  return [
+    {name: RUN_MCP_SERVER, command: process.execPath, args: [BRIDGE], env},
+    {name: MAIL_MCP_SERVER, command: process.execPath, args: [MAIL_BRIDGE], env},
+  ];
 }
 
 const MODELS_TTL_MS = 10 * 60_000;
@@ -203,7 +214,7 @@ export async function createExternalAgentSession(
       rest.thinkingLevel = undefined;
     }
   }
-  const unregister = runTools ? registerRunTools(runTools.runId, runTools.userId, runTools.tools) : () => {};
+  const unregister = runTools && !runTools.leaseManaged ? registerRunTools(runTools.runId, runTools.userId, runTools.tools) : () => {};
   try {
     const env = runTools ? bridgeEnv(runTools) : null;
     const mergedEnv = { ...(rest.env ?? {}), ...(agent.env ?? {}) };
@@ -253,12 +264,7 @@ export async function createExternalAgentSession(
             args: agent.acpArgs ?? [],
             env: mergedEnv,
             ...(agent.runtime === "pi-acp" ? {publicPiActions:true} : {}),
-            mcpServers: env
-              ? [
-                  { name: RUN_MCP_SERVER, command: process.execPath, args: [BRIDGE], env: Object.entries(env).map(([name, value]) => ({ name, value })) },
-                  { name: MAIL_MCP_SERVER, command: process.execPath, args: [MAIL_BRIDGE], env: Object.entries(env).map(([name, value]) => ({ name, value })) },
-                ]
-              : [],
+            mcpServers: runTools ? externalRunMcpServers(runTools) : [],
           })
         : createCliAgentSession({
             ...rest,

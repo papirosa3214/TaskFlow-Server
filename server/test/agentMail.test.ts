@@ -5,6 +5,7 @@ import db, { migrate } from "../src/db.js";
 import { runMigrations } from "../src/migrations.js";
 import { refreshRoles } from "../src/roleRouting.js";
 import { registerAgentMailRoutes } from "../src/routes/agentMail.js";
+import { registerRunTools, EXTERNAL_BRIDGE_TOKEN_PREFIX } from "../src/runtime/runToolRegistry.js";
 
 const IDS = { a: "role_mail_probe_a", b: "role_mail_probe_b", c: "role_mail_probe_c" };
 const KEYS = { a: "mail_probe_a", b: "mail_probe_b", c: "mail_probe_c" };
@@ -134,4 +135,23 @@ describe("agent-mail: отдельная почта внешних агенто�
     const res = await app.inject({ method: "GET", url: "/api/agent-mail/journal", headers: auth(IDS.a) });
     expect(res.statusCode).toBe(403);
   });
+  it("a run-scoped mail credential is revoked at turn end and cannot carry into the next turn", async () => {
+    const token1=EXTERNAL_BRIDGE_TOKEN_PREFIX+"one", token2=EXTERNAL_BRIDGE_TOKEN_PREFIX+"two";
+    const grant1=registerRunTools("mail-run1",IDS.a,[],token1);
+    const headers=(token:string,run:string)=>({authorization:"Bearer "+token,"x-taskflow-run-id":run});
+    const send=(token:string,run:string,text:string)=>app.inject({method:"POST",url:"/api/agent-mail/messages",headers:headers(token,run),payload:{to:KEYS.b,text}});
+    expect((await send(token1,"mail-run1","one")).statusCode).toBe(201);
+    grant1();
+    const grant2=registerRunTools("mail-run2",IDS.a,[],token2);
+    try {
+      expect((await send(token1,"mail-run1","late")).statusCode).toBe(401);
+      expect((await send(token1,"mail-run2","stale token")).statusCode).toBe(401);
+      expect((await send(token2,"mail-run1","wrong run")).statusCode).toBe(401);
+      expect((await send(token2,"mail-run2","two")).statusCode).toBe(201);
+      expect((await app.inject({method:"POST",url:"/api/agent-mail/messages",headers:{...auth(IDS.a),"x-taskflow-run-id":"mail-run2"},payload:{to:KEYS.b,text:"wrong lease credential"}})).statusCode).toBe(401);
+      expect((await app.inject({method:"GET",url:"/api/agent-mail/messages",headers:{authorization:"Bearer "+token2}})).statusCode).toBe(401);
+    } finally { grant2(); }
+    expect((await send(token2,"mail-run2","after end")).statusCode).toBe(401);
+  });
+
 });

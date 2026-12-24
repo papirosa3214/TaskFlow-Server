@@ -18,14 +18,16 @@ export interface RunTool {
 interface Entry {
   userId: string;
   tools: RunTool[];
+  bridgeToken?: string;
+  inFlight: number;
 }
 
 const runs = new Map<string, Entry>();
 let callCounter = 0;
 
 /** Зарегистрировать операции запуска. Возвращает снятие регистрации. */
-export function registerRunTools(runId: string, userId: string, tools: RunTool[]): () => void {
-  const entry = { userId, tools };
+export function registerRunTools(runId: string, userId: string, tools: RunTool[], bridgeToken?: string): () => void {
+  const entry: Entry = { userId, tools, bridgeToken, inFlight: 0 };
   runs.set(runId, entry);
   return () => {
     if (runs.get(runId) === entry) runs.delete(runId);
@@ -36,6 +38,28 @@ export function registerRunTools(runId: string, userId: string, tools: RunTool[]
 export function runToolsFor(runId: string, userId: string): RunTool[] | null {
   const entry = runs.get(runId);
   return entry && entry.userId === userId ? entry.tools : null;
+}
+
+export const EXTERNAL_BRIDGE_TOKEN_PREFIX = "tf-mcp-run-";
+export function runRequiresBridgeToken(runId: string): boolean { return Boolean(runs.get(runId)?.bridgeToken); }
+export function bridgeUserFor(runId: string, token: string): string | null {
+  const entry = runs.get(runId);
+  return entry?.bridgeToken && entry.bridgeToken === token ? entry.userId : null;
+}
+
+export function runToolsInFlight(runId: string): number {
+  return runs.get(runId)?.inFlight ?? 0;
+}
+
+export async function callRegisteredRunTool(bridgeId: string, userId: string, name: string, args: Record<string, unknown>) {
+  const entry = runs.get(bridgeId);
+  if (!entry || entry.userId !== userId) return null;
+  entry.inFlight++;
+  try {
+    return await callRunTool(entry.tools, bridgeId, name, args);
+  } finally {
+    entry.inFlight--;
+  }
 }
 
 /** Описание операции в виде инструмента MCP. */

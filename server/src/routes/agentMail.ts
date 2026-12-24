@@ -1,6 +1,7 @@
 // HTTP API почты внешних агентов (taskflow_mail): отдельный канал агент ↔ агент.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { authOrApiToken } from "../auth.js";
+import { authRunBridgeOrApi, runBridgeStillActive } from "../runtime/runToolBridgeAuth.js";
 import { isOwner } from "../access.js";
 import {
   AgentMailError,
@@ -17,7 +18,8 @@ function failure(reply: FastifyReply, error: unknown) {
 }
 
 export function registerAgentMailRoutes(app: FastifyInstance): void {
-  app.get("/api/agent-mail/agents", { preHandler: authOrApiToken }, async (req, reply) => {
+  app.get("/api/agent-mail/agents", { preHandler: authRunBridgeOrApi }, async (req, reply) => {
+    if (!runBridgeStillActive(req, reply)) return reply;
     try {
       return mailAgents((req as any).userId);
     } catch (error) {
@@ -27,8 +29,9 @@ export function registerAgentMailRoutes(app: FastifyInstance): void {
 
   app.post<{ Body: { to?: unknown; text?: unknown; reply_to?: unknown } }>(
     "/api/agent-mail/messages",
-    { preHandler: authOrApiToken },
+    { preHandler: authRunBridgeOrApi },
     async (req, reply) => {
+      if (!runBridgeStillActive(req, reply)) return reply;
       try {
         const body = req.body ?? {};
         return reply.code(201).send(sendMail((req as any).userId, body));
@@ -40,8 +43,9 @@ export function registerAgentMailRoutes(app: FastifyInstance): void {
 
   app.get<{ Querystring: { box?: string; unread?: string; thread_id?: string; limit?: string } }>(
     "/api/agent-mail/messages",
-    { preHandler: authOrApiToken },
+    { preHandler: authRunBridgeOrApi },
     async (req, reply) => {
+      if (!runBridgeStillActive(req, reply)) return reply;
       try {
         return listMail((req as any).userId, req.query ?? {});
       } catch (error) {
@@ -52,8 +56,9 @@ export function registerAgentMailRoutes(app: FastifyInstance): void {
 
   app.post<{ Params: { id: string } }>(
     "/api/agent-mail/messages/:id/read",
-    { preHandler: authOrApiToken },
+    { preHandler: authRunBridgeOrApi },
     async (req: FastifyRequest<{ Params: { id: string } }>, reply) => {
+      if (!runBridgeStillActive(req, reply)) return reply;
       try {
         return readMail((req as any).userId, req.params.id);
       } catch (error) {

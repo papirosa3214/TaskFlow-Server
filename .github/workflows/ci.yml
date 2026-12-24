@@ -57,6 +57,9 @@ jobs:
           npm ci --prefix server
           npm ci --prefix host
           python3 -m pip install --quiet markdown==3.5.2
+      - name: Reject high and critical runtime dependency vulnerabilities
+        working-directory: server
+        run: npm audit --omit=dev --audit-level=high
       - name: Type safety
         run: |
           cd server && npx tsc -p tsconfig.json --noEmit

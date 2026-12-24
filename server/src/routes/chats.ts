@@ -121,6 +121,7 @@ import {
   fullerConclusion,
   selectChatReply,
   liveTurnsOfChat,
+  liveV1MessagesOfChat,
   liveStepOfChat,
   LiveTurn,
   liveTurnForClient,
@@ -1583,7 +1584,8 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
     const composer = composerStatus(req.params.id);
     let turns = liveTurnsOfChat(req.params.id);
     if (!turns.length) turns = composer.running.filter(r => r.state === "working").flatMap(r => liveTurnsOfChat(r.chat_id));
-    return { activity: roomActivity(title, turns, composer, chatPlanTree(req.params.id).flat) };
+    return { activity: roomActivity(title, turns, composer, chatPlanTree(req.params.id).flat),
+      ...(req.query?.include_v1 === "1" ? { messages_v1: liveV1MessagesOfChat(req.params.id) } : {}) };
   });
 
   // Отложенные сообщения и запуски роли из этого чата (под полем ввода).

@@ -79,12 +79,12 @@ describe("TextMessageStreamV1 — живое размышление", () => {
     const firstDelta = s.appendThinking("th-1", "Смотрю ");
     expect(firstDelta.map((event) => event.type)).toEqual(["block.delta"]);
     expect(eventOf(firstDelta[0], "block.delta").payload).toMatchObject({
-      block_id: "th-1", append_text: "Смотрю ", revision: 2,
+      block_id: "th-1", block_type: "thinking", append_text: "Смотрю ", revision: 2,
     });
 
     const secondDelta = s.appendThinking("th-1", "файлы.");
     expect(eventOf(secondDelta[0], "block.delta").payload).toMatchObject({
-      block_id: "th-1", append_text: "файлы.", revision: 3,
+      block_id: "th-1", block_type: "thinking", append_text: "файлы.", revision: 3,
     });
 
     const closed = s.completeThinking("th-1");

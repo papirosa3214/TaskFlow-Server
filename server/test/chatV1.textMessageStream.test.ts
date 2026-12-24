@@ -219,7 +219,7 @@ describe("TextMessageStreamV1 — полный текстовый путь", () 
     expect(delta.payload.block_id).toBe("b-1");
     expect(delta.payload.append_text).toBe("Привет, **мир**");
     expect(delta.payload.revision).toBe(2);
-    expect(Object.keys(delta.payload).sort()).toEqual(["append_text", "block_id", "revision"]);
+    expect(Object.keys(delta.payload).sort()).toEqual(["append_text", "block_id", "block_type", "revision"]);
     expect(delta.payload).not.toHaveProperty("content");
     expect(delta.payload).not.toHaveProperty("message");
     expect(delta.payload).not.toHaveProperty("render_blocks");
@@ -369,7 +369,7 @@ describe("TextMessageStreamV1 — текст одной формой, без в�
     const events = stream.appendText("b-1", "Первый текст");
     const delta = eventOf(events[1], "block.delta");
     expect(delta.payload.append_text).toBe("Первый текст");
-    expect(Object.keys(delta.payload).sort()).toEqual(["append_text", "block_id", "revision"]);
+    expect(Object.keys(delta.payload).sort()).toEqual(["append_text", "block_id", "block_type", "revision"]);
     expectNoRenderBlocks(events, "первая дельта");
   });
 
@@ -382,7 +382,7 @@ describe("TextMessageStreamV1 — текст одной формой, без в�
     const paragraph = eventOf(stream.appendText("b-1", "\n\nНовый абзац")[0], "block.delta");
 
     for (const delta of [first, second, paragraph]) {
-      expect(Object.keys(delta.payload).sort()).toEqual(["append_text", "block_id", "revision"]);
+      expect(Object.keys(delta.payload).sort()).toEqual(["append_text", "block_id", "block_type", "revision"]);
       expect(delta.payload).not.toHaveProperty("render_blocks");
     }
     expect(second.payload.revision).toBeGreaterThan(first.payload.revision);
@@ -667,7 +667,7 @@ describe("TextMessageStreamV1 — границы текста без второ�
       stream.appendText("b", left!);
       const events = stream.appendText("b", right!);
       const delta = eventOf(events[events.length - 1]!, "block.delta");
-      expect(Object.keys(delta.payload).sort()).toEqual(["append_text", "block_id", "revision"]);
+      expect(Object.keys(delta.payload).sort()).toEqual(["append_text", "block_id", "block_type", "revision"]);
       expect(delta.payload).not.toHaveProperty("render_blocks");
       expect(textOf(stream.snapshot().blocks[0]!)).toBe(left! + right!);
       expectNoRenderBlocks(events, "дельта с разорванным абзацем");

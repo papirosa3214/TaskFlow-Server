@@ -42,8 +42,8 @@ export function roleHomeInstruction(role: string): string {
       : []),
     ...(role === "builder"
       ? [
-          "Нативный iOS-клиент (TaskFlowNativeBuild): единственный исходник на Mac — /Users/taskflow/Projects/TaskFlowNativeBuild. Работай через taskflow_host_* в рабочей копии карточки; локальный клон на .110 не создавай.",
-          "Перед первой правкой прочитай AGENT-CYCLE.md на Mac через host. Git публикуется в origin; main — через taskflow_host_push с branch=main. Сборка, симулятор и установка требуют отдельного поручения владельца.",
+          "Нативный iOS-клиент (TaskFlowNativeBuild): исходник на настроенном Mac. Сначала получи разрешённую папку через taskflow_hosts, не угадывай абсолютный путь и не создавай локальный клон на сервере.",
+          "Перед первой правкой прочитай AGENT-CYCLE.md на Mac через host. Отдельная рабочая ветка → Pull Request в main → CI и ревью → merge. Прямой push main запрещён. Сборка, симулятор и установка требуют отдельного поручения владельца.",
         ]
       : []),
     ...roleScriptsList(home.scripts),

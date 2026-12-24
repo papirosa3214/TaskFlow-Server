@@ -1,3 +1,4 @@
+import {assertModelNotRetired} from "../runtime/modelRetirement.js";
 // Разовый запрос к обычной модели ролей (MiniMax-M3 и её цепочка) через тот же ModelRuntime, что
 // и у ролей, — без локальной Ollama. Нужен фоновым помощникам вроде подготовки плана (владелец
 // 07.10.2026: «убери локальную модель, поставь наш MiniMax, чтобы быстро»). Модель берётся из
@@ -15,6 +16,7 @@ export async function callRuntimeModel(opts: { systemPrompt: string; userPrompt:
   // (поручение владельца 12.10.2026). Без неё берётся цепочка роли «аналитик».
   const ref = opts.modelRef || pickStartModel(loadRoleRouting(), "analyst");
   const { provider, id } = parseModelRef(ref);
+  assertModelNotRetired(provider,id);
   const rt: any = await getModelRuntime();
   const model = rt.getModel?.(provider, id) ?? ((await rt.getAvailable?.()) ?? []).find((m: any) => m.id === id);
   if (!model) throw new Error(`Модель ${ref} недоступна в рантайме.`);

@@ -1,3 +1,4 @@
+import {assertModelNotRetired,isModelRetired,noteModelRetirement} from "../runtime/modelRetirement.js";
 import {randomUUID as usageRequestId} from "node:crypto";
 import {admitModelRequest,currentModelRequestScope,withModelPurpose} from "../runtime/chatModelRequests.js";
 // Оценщик JEV (TypeSafe) — отдельная категория, не провайдер моделей ролей.
@@ -243,7 +244,9 @@ async function call(
     }, budget);
   });
   const request = (async () => {
-  if (method==="POST" && (path==="/api/v1/decisions" || path==="/v1/systemone")) {
+  const inference = method==="POST" && (path==="/api/v1/decisions" || path==="/v1/systemone");
+  if (inference) {
+    assertModelNotRetired("jev",r.model);
     withModelPurpose(purpose==="chatIntent" ? "routing" : "service",()=>
       admitModelRequest(currentModelRequestScope(),usageRequestId(),{provider:"jev",model:r.model},"jev"));
   }
@@ -266,6 +269,7 @@ async function call(
     /* оставляем текстом */
   }
   if (!res.ok) {
+    if(inference) noteModelRetirement("jev",r.model,res.status,parsed?.error ?? parsed);
     // Тело ошибки провайдера наружу не отдаём целиком — только статус и
     // короткое сообщение: в нём может оказаться эхо запроса.
     const msg =
@@ -376,6 +380,7 @@ export async function evaluateJev(
   const key = apiKey(r);
   const observationId=startObservation("jev",opts.scenario??"unspecified",{keyId:key?keyIdentity(r.base_url,key):undefined});
   if (!key) { finishObservation(observationId,{status:"skipped",reason:"no_key"});return null; }
+  if (isModelRetired("jev",r.model)) { finishObservation(observationId,{status:"skipped",reason:"model_retired"});return null; }
   try {
     const body = { model: r.model, state, questions };
     const limit = opts.timeoutMs

@@ -1,3 +1,4 @@
+import {isModelRetired} from "../runtime/modelRetirement.js";
 // Живой каталог моделей шлюзов OpenCode и подключённых провайдеров.
 //
 // Каталог models.dev (его отдаёт Pi SDK) содержит модели, которые шлюзы уже
@@ -108,8 +109,8 @@ export function filterByLiveCatalog<T extends { id: string; provider: string }>(
   models: T[],
   live: Map<LiveGateway, Set<string>>,
 ): T[] {
-  if (live.size === 0) return models;
   return models.filter((m) => {
+    if (isModelRetired(m.provider,m.id)) return false;
     if (!isLiveGateway(m.provider)) return true;
     const ids = live.get(m.provider);
     return !ids || ids.has(m.id);

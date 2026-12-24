@@ -1,3 +1,4 @@
+import {assertModelNotRetired} from "./modelRetirement.js";
 // Journal-only cloud route. Exact free SKU; never fall back to another model.
 import { randomUUID } from "node:crypto";
 
@@ -16,6 +17,7 @@ const defaults: Dependencies = {
 
 export async function askFreeEssenceModel(ref: string, system: string, user: string, deps: Dependencies = defaults): Promise<string> {
   if (ref !== ESSENCE_FREE_REF) throw new Error("Для журнала разрешена только указанная бесплатная SubQ Savant.");
+  assertModelNotRetired(PROVIDER,MODEL_ID);
   // Fresh public pricing metadata, no chat content, no account credentials. Fail closed if the free offer ends.
   const response = await deps.request(CATALOG, { signal: AbortSignal.timeout(8_000), redirect: "error" });
   if (!response.ok) throw new Error("Не удалось подтвердить бесплатную цену журнала.");

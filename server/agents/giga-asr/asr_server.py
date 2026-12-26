@@ -31,7 +31,6 @@ import asyncio
 import json
 import logging
 import os
-import re
 import time
 from http import HTTPStatus
 from pathlib import Path
@@ -79,7 +78,6 @@ def load_model() -> None:
 # GigaAM's _publish_packet/_publish already returns the exact new suffix:
 # its decoder state tracks the previously published text. Never reconstruct
 # words, normalize whitespace, collapse repetitions or change punctuation.
-_WHITESPACE = re.compile(r"\s+")
 
 
 class StreamSession:
@@ -92,7 +90,6 @@ class StreamSession:
     def _reset_fields(self) -> None:
         self.buf = np.zeros(0, dtype=np.float32)
         self.text = ""  # already released to the client; immutable prefix
-        self.pending_text = ""  # unfinished final word, including its whitespace
         self.head: str | None = None
         self.finished = False
         self.audio_samples = 0
@@ -123,27 +120,12 @@ class StreamSession:
         return result.text
 
     def _append(self, delta: str, *, final: bool = False) -> str:
-        self.pending_text += delta
-        if final:
-            self.text += self.pending_text
-            self.pending_text = ""
-            return self.text
-
-        # The next whitespace is the reliable word boundary. Punctuation
-        # alone isn't one: the next delta can complete "12.5", "т.е." or "…".
-        # Retain the separator and unfinished word including its punctuation
-        # until the next boundary (or flush). No character is rewritten.
-        end = 0
-        for match in _WHITESPACE.finditer(self.pending_text):
-            end = match.start()
-        if not end:
-            return ""
-        prefix = self.pending_text[:end]
-        if not prefix.strip():
-            return ""
-        self.text += prefix
-        self.pending_text = self.pending_text[end:]
-        return self.text
+        # The decoder publishes immutable character suffixes, not speculative
+        # whole words. Waiting for the next space hides the last spoken word.
+        # Append exactly what the decoder committed, even inside a word.
+        if delta:
+            self.text += delta
+        return self.text if delta or final else ""
 
     def push(self, pcm: np.ndarray) -> str:
         """Consume PCM once; return a new cumulative stable prefix, or empty."""

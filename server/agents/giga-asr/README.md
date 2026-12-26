@@ -4,7 +4,8 @@ Versioned source for the separate GigaAM-v4 RNN-T WebSocket service used by
 TaskFlow. This is not the TaskFlow HTTP server or the voice-call worker.
 
 The native decoder emits incremental text with its own spacing and punctuation.
-Only completed words are published as an immutable cumulative prefix; `flush`
+Every committed native character suffix is published immediately as an immutable
+cumulative prefix (including word fragments); `flush`
 consumes the residual audio on the same decoder and appends the remaining text.
 Repeated `flush` returns the cached final. Existing PCM WebSocket and WAV gateway
 clients retain the cumulative `partial`/`final` JSON contract.

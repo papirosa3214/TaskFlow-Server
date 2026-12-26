@@ -1,5 +1,5 @@
 import {describe,expect,it,vi} from "vitest";
-import {mkdtemp,mkdir,readFile,writeFile,rm,realpath,chmod,lstat} from "node:fs/promises";
+import {mkdtemp,mkdir,readFile,writeFile,rm,realpath,chmod,lstat,symlink,link} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {execFileSync} from "node:child_process";
@@ -186,4 +186,69 @@ it.skipIf(process.platform!=="linux")("managed chat files inside the roles Git r
   if(previous===undefined)delete process.env.TASKFLOW_ROLES_DIR;else process.env.TASKFLOW_ROLES_DIR=previous;
   await rm(dir,{recursive:true,force:true});
  }
+},30000);
+
+it.skipIf(process.platform!=="linux")("read and grep explicit paths on the real host, while files in the chosen root stay staged",async()=>{
+ const dir=await realpath(await mkdtemp(join(tmpdir(),"tf-real-read-")));
+ const root=join(dir,"selected"),outside=join(dir,"other");
+ try{
+  await mkdir(root);await mkdir(outside);
+  await writeFile(join(root,"note.txt"),"old match");
+  await writeFile(join(outside,"role.md"),Array.from({length:110},(_,n)=>"ROW-"+String(n+1).padStart(3,"0")+" external-match").join("\n"));
+  const ctx={chatId:"chat",roleId:"u-secretary",requestId:"req",machineId:"server-110",root,baseRevision:await selectedScopeRevision(root)};
+  const stage=await ScopedGitStage.prepare(ctx,()=>{throw Error("No grant");},()=>false);
+  try{
+   const tools=stage.tools();
+   const call=(name:string,args:any)=>tools.find(t=>t.name===name)!.execute("fixture",args);
+   const get=(r:any)=>r.content.map((c:any)=>c.text).join("\n");
+   expect(get(await call("read",{path:join(outside,"role.md")}))).toContain("ROW-030");
+   const ranged=get(await call("read",{path:join(outside,"role.md"),offset:31,limit:80}));
+   expect(ranged).toContain("ROW-110");expect(ranged).not.toContain("ROW-030");
+   expect(get(await call("read",{path:join(outside,"role.md")}))).toContain("Диапазон уже получен");
+   const matches=get(await call("grep",{pattern:"external-match",path:outside}));
+   expect(matches).toContain("role.md:1:");
+   expect(matches).toContain("8 matches limit");expect(matches).not.toContain("ROW-020");
+   await call("write",{path:"note.txt",content:"new staged match"});
+   expect(get(await call("read",{path:join(root,"note.txt")}))).toContain("new staged match");
+   expect(get(await call("grep",{pattern:"new staged",path:root}))).toContain("note.txt:1:");
+   await expect(call("write",{path:join(outside,"role.md"),content:"escape"})).rejects.toThrow();
+   expect(await readFile(join(root,"note.txt"),"utf8")).toBe("old match");
+   expect(await readFile(join(outside,"role.md"),"utf8")).toContain("ROW-110");
+   expect(get(await call("read",{path:join(outside,"role.md")}))).toContain("ROW-030");
+   // A real host script may have changed an external file since the first read.
+   await writeFile(join(outside,"role.md"),"new real version");
+   expect(get(await call("read",{path:join(outside,"role.md")}))).toContain("new real version");
+  }finally{await stage.dispose();}
+ }finally{await rm(dir,{recursive:true,force:true});}
+},30000);
+
+it.skipIf(process.platform!=="linux")("external native inspection excludes secrets and cannot follow links or scheme escapes",async()=>{
+ const dir=await realpath(await mkdtemp(join(tmpdir(),"tf-real-read-guard-")));
+ const root=join(dir,"selected"),outside=join(dir,"outside");
+ try{
+  await mkdir(root);await mkdir(outside);await mkdir(join(outside,".ssh"));
+  await writeFile(join(root,"note.txt"),"legitimate finding");
+  await writeFile(join(outside,"readme.md"),"legitimate finding");
+  await writeFile(join(outside,".env"),"RAW_SECRET finding");
+  await writeFile(join(outside,"auth.json"),"RAW_SECRET finding");
+  await writeFile(join(outside,".ssh","private"),"RAW_SECRET finding");
+  await symlink(join(outside,".env"),join(outside,"linked.txt"));
+  await link(join(outside,"auth.json"),join(outside,"linked-hard.txt"));
+  await symlink(join(outside,".ssh"),join(outside,"folder-link"));
+  const ctx={chatId:"chat",roleId:"u-secretary",requestId:"req",machineId:"server-110",root,baseRevision:await selectedScopeRevision(root)};
+  const stage=await ScopedGitStage.prepare(ctx,()=>{throw Error("No grant");});
+  try{
+   const tools=stage.tools();
+   const call=(name:string,args:any)=>tools.find(t=>t.name===name)!.execute("fixture",args);
+   const get=(r:any)=>r.content.map((c:any)=>c.text).join("\n");
+   for(const path of [join(outside,".env"),join(outside,"linked.txt"),join(outside,"linked-hard.txt"),join(outside,"folder-link","private"),"/proc/self/environ","../outside/readme.md"]){
+    await expect(call("read",{path})).rejects.toThrow();
+    await expect(call("grep",{pattern:"finding",path})).rejects.toThrow();
+   }
+   const result=get(await call("grep",{pattern:"finding",path:outside,glob:"*",literal:true}));
+   expect(result).toContain("legitimate finding");expect(result).not.toContain("RAW_SECRET");
+   expect(result).not.toMatch(/\.env|auth\.json|linked|\.ssh/);
+   await expect(call("write",{path:join(outside,"readme.md"),content:"escape"})).rejects.toThrow();
+  }finally{await stage.dispose();}
+ }finally{await rm(dir,{recursive:true,force:true});}
 },30000);

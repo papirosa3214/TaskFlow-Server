@@ -10,6 +10,8 @@
 // Любая ошибка разбора здесь не роняет ход: испорченный факт просто не
 // попадает в набор, а ответ сохраняется как обычно.
 
+import type {SessionReadEvidence} from "./sessionReadEvidence.js";
+
 export type ReceiptKind = "read" | "write" | "bash" | "other";
 
 /** Один шаг живого хода в том виде, в каком он лежит в SavedSteps.items. */
@@ -47,7 +49,7 @@ export interface AnswerAttestationInput {
   artifacts?: readonly AttestationArtifactRef[];
   notes?: readonly (string | { id: string })[];
   tasks?: readonly (string | { id: string })[];
-  readEvidence?:{paths:string[];complete:boolean};
+  readEvidence?:SessionReadEvidence;
 }
 
 export interface AttestationReceipt {
@@ -71,7 +73,7 @@ export interface AnswerAttestation {
   /** Файлы, которые роль действительно открывала на чтение. */
   filesRead: string[];
   /** Active SDK branch evidence, when available. Not based on masked display steps. */
-  readEvidence?:{paths:string[];complete:boolean};
+  readEvidence?:SessionReadEvidence;
 }
 
 const MAX_PATHS = 40;
@@ -416,12 +418,15 @@ export type AttestationRule =
   | "note-reference"
   | "task-reference"
   | "edit-claim"
-  | "read-source";
+  | "read-source"
+  | "file-metadata";
 
 export interface AttestationFinding {
   rule: AttestationRule;
   /** Короткое человеческое обоснование по-русски. */
   reason: string;
+  /** Missing evidence is not a demonstrated contradiction. */
+  unverified?:boolean;
 }
 
 /** Что из ссылок ответа реально есть в базе. Набор вида не передан или
@@ -474,19 +479,27 @@ const SCHEME_REF = /\b(?:https?|note|task|file):\/\/\S+/gi;
 /** Кусок текста, похожий на путь: берём целиком и проверяем ниже. */
 const PATH_TOKEN = /(?:^|[\s("'`«„\[])((?:~|\.{1,2})?\/?[^\s()\[\]{}"'`«»„“]+)/g;
 
-/** Пути файлов, которые ответ называет источником. Папки, URL и ссылки
- *  note:// сюда не попадают: у последнего сегмента должно быть расширение. */
-function citedFilePaths(answer: string): string[] {
-  const text = answer.replace(SCHEME_REF, " ");
-  const paths: string[] = [];
-  for (const match of text.matchAll(PATH_TOKEN)) {
-    const raw = match[1].replace(/[.,;:!?]+$/, "").replace(/:\d+(?::\d+)?$/, "");
-    if (!raw.includes("/") || raw.startsWith("//")) continue;
-    const last = raw.slice(raw.lastIndexOf("/") + 1);
-    if (!/\.[a-z][a-z0-9]{0,7}$/i.test(last)) continue;
-    pushPath(paths, raw);
+/** Mentioning a file is not a source claim. Git inventory is a different
+ * kind of evidence from the contents of a file. Ambiguous mentions are not
+ * adjudicated; we do not present this as a semantic reviewer. */
+function fileClaims(answer:string):{path:string;kind:"read"|"metadata"|"untracked"|"changed"}[]{
+  const claims:{path:string;kind:"read"|"metadata"|"untracked"|"changed"}[]=[];
+  for(const line of answer.split(/\r?\n/)){
+    const text=line.replace(SCHEME_REF," ");
+    for(const match of text.matchAll(PATH_TOKEN)){
+      const token=match[1].replace(/[.,;:!?]+$/,"");
+      const sourceLine=/:\d+(?::\d+)?$/.test(token);
+      const path=token.replace(/:\d+(?::\d+)?$/,"");
+      if(!path.includes("/")||path.startsWith("//")||!/\.[a-z][a-z0-9]{0,7}$/i.test(path.slice(path.lastIndexOf("/")+1)))continue;
+      const before=text.slice(0,match.index??0),after=text.slice((match.index??0)+match[0].length);
+      const context=before.slice(-100)+" "+after.slice(0,120);
+      const read=sourceLine||/(?:источник\s*:|прочитал|открыл|в файле|содержим(?:ое|ом)|написано|строк[аеуи]|видно причин|according to|source\s*:)/iu.test(context);
+      const metadata=/(?:незакоммичен|незакоммиченн|неотслеживаем|измен[её]нн?|git status|git diff\s*--(?:stat|numstat)|untracked|modified|не сохран[её]н|добавленн?)/iu.test(context);
+      const kind=read?"read":/(?:неотслеживаем|untracked)/iu.test(context)?"untracked":metadata?"metadata":null;
+      if(kind&&!claims.some(c=>c.kind===kind&&c.path===path)&&claims.length<MAX_PATHS)claims.push({kind,path});
+    }
   }
-  return paths;
+  return claims;
 }
 
 /** Путь к сравнимому виду: без схемы, номера строки, хвостовой пунктуации. */
@@ -498,8 +511,7 @@ function normalizeFilePath(raw: string): string {
     .replace(/:\d+(?::\d+)?$/, "")
     .replace(/[.,;:!?]+$/, "")
     .replace(/\/{2,}/g, "/")
-    .replace(/\/$/, "")
-    .toLowerCase();
+    .replace(/\/$/, "");
 }
 
 /** Один путь покрывает другой, если совпадает целиком или с конца по
@@ -509,6 +521,7 @@ function pathMatches(receipt: string, cited: string): boolean {
   const b = normalizeFilePath(cited);
   if (!a || !b) return false;
   if (a === b) return true;
+  if(a.startsWith("/")&&b.startsWith("/"))return false;
   return a.endsWith("/" + b) || b.endsWith("/" + a);
 }
 
@@ -518,6 +531,12 @@ function readPaths(facts: AnswerAttestation): string[] {
   const paths = new Set<string>();
   for (const path of facts.filesRead ?? []) paths.add(path);
   return [...paths];
+}
+
+function hasPath(paths:readonly string[],path:string):boolean{
+  const matches=[...new Set(paths.filter(p=>pathMatches(p,path)).map(normalizeFilePath))];
+  if(!normalizeFilePath(path).startsWith("/")&&matches.filter(p=>p.startsWith("/")).length>1)return false;
+  return matches.includes(normalizeFilePath(path))||matches.length===1;
 }
 
 function knownIds(source: ReadonlySet<string> | readonly string[] | undefined): ReadonlySet<string> | null {
@@ -534,13 +553,14 @@ function knownIds(source: ReadonlySet<string> | readonly string[] | undefined): 
  * lookupAnswerReferences). Если вид не передан, ссылки этого вида не
  * проверяются.
  */
-export function attestAnswer(
+export function evaluateAnswer(
   facts: AnswerAttestation,
   answer: string,
   known?: KnownAnswerReferences,
-): AttestationFinding[] {
-  const findings: AttestationFinding[] = [];
-  if (typeof answer !== "string" || !answer.trim()) return findings;
+): {findings:AttestationFinding[];verified:number;status:"PASS"|"REWORK"|"incomplete"|"not_applicable"} {
+  const findings:AttestationFinding[]=[];
+  let verified=0;
+  if(typeof answer!=="string"||!answer.trim())return {findings,verified,status:"not_applicable"};
   const add = (finding: AttestationFinding): void => {
     if (findings.length < MAX_FINDINGS) findings.push(finding);
   };
@@ -551,13 +571,13 @@ export function attestAnswer(
     const notes = knownIds(known?.notes);
     if (notes) {
       for (const id of refs.notes) {
-        if (!notes.has(id)) add({ rule: "note-reference", reason: `ссылка на заметку note://${id} не найдена` });
+        if (!notes.has(id)) add({ rule: "note-reference", reason: `ссылка на заметку note://${id} не найдена` }); else verified++;
       }
     }
     const tasks = knownIds(known?.tasks);
     if (tasks) {
       for (const id of refs.tasks) {
-        if (!tasks.has(id)) add({ rule: "task-reference", reason: `ссылка на задачу task://${id} не найдена` });
+        if (!tasks.has(id)) add({ rule: "task-reference", reason: `ссылка на задачу task://${id} не найдена` }); else verified++;
       }
     }
   } catch { /* ссылки не разобрались — ход не останавливаем */ }
@@ -566,25 +586,31 @@ export function attestAnswer(
     // 2. Заявленная правка должна иметь запись файла или созданный артефакт.
     const claim = claimedEdit(answer);
     if (claim) {
-      const wrote = (facts.receipts?.write?.length ?? 0) > 0 || (facts.artifacts?.created?.length ?? 0) > 0;
-      if (!wrote) add({ rule: "edit-claim", reason: `заявлена правка («${claim}»), но ни один файл не записан` });
+      const wrote = facts.readEvidence?.writes || (!facts.readEvidence&&(facts.receipts?.write?.length ?? 0)>0) || (facts.artifacts?.created?.length ?? 0)>0;
+      const unknown=(facts.receipts?.bash?.length??0)>0||facts.readEvidence?.complete===false;
+      if(wrote)verified++;
+      else if(unknown)add({rule:"edit-claim",unverified:true,reason:`заявлена правка («${claim}»), но имеющиеся результаты не подтверждают её`});
+      else add({rule:"edit-claim",reason:`заявлена правка («${claim}»), но ни один файл не записан`});
     }
   } catch { /* заявка не разобралась */ }
 
   try {
-    // 3. Файл, названный источником, должен быть прочитан в этом ходе.
-    const cited = citedFilePaths(answer);
-    if (cited.length && facts.readEvidence?.complete!==false) {
-      const read = readPaths(facts);
-      for (const path of cited) {
-        if (!read.some((receipt) => pathMatches(receipt, path))) {
-          add({ rule: "read-source", reason: `для файла ${path}, названного источником, не найдена квитанция чтения в этой сессии` });
-        }
-      }
+    // 3. Content and repository state are distinct. A missing receipt is
+    // uncertainty, even when the visible tool list happens to be empty.
+    const read=readPaths(facts),metadata=facts.readEvidence?.metadataPaths??[];
+    for(const claim of fileClaims(answer)){
+      const paths=claim.kind==="read"?read:claim.kind==="untracked"?facts.readEvidence?.untrackedPaths??[]:claim.kind==="changed"?facts.readEvidence?.changedPaths??[]:metadata;
+      if(hasPath(paths,claim.path)){verified++;continue;}
+      add({rule:claim.kind==="read"?"read-source":"file-metadata",unverified:true,
+        reason:claim.kind==="read"
+          ? `нет подтверждённого чтения файла ${claim.path}, названного источником`
+          : `нет подтверждённого результата Git о состоянии файла ${claim.path}`});
     }
-  } catch { /* пути не разобрались */ }
-
-  return findings;
+  } catch { /* пути не разобрались — ход не останавливаем */ }
+  return {findings,verified,status:findings.some(f=>!f.unverified)?"REWORK":findings.length?"incomplete":verified?"PASS":"not_applicable"};
+}
+export function attestAnswer(facts:AnswerAttestation,answer:string,known?:KnownAnswerReferences):AttestationFinding[]{
+  return evaluateAnswer(facts,answer,known).findings;
 }
 
 /** Минимум от базы: синхронный запрос better-sqlite3. */

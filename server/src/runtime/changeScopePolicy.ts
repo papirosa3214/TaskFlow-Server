@@ -9,7 +9,7 @@ import {join,posix} from "node:path";
 import {promisify} from "node:util";
 import type {QuestionPayload} from "../lib/chatQuestions.js";
 
-export type ScopeContext={chatId:string;roleId:string;requestId:string;machineId:string;root:string;baseRevision:string};
+export type ScopeContext={chatId:string;roleId:string;requestId:string;machineId:string;root:string;baseRevision:string;workspaceRoot?:string};
 export type Range={start:number;end:number};
 export type FileRule={path:string;type:"modify"|"create"|"delete";ranges?:Range[]};
 export type SnapshotEntry={text:string;mode:number}|{text:null;digest:string;bytes:number;mode:number};
@@ -63,9 +63,9 @@ export function scopeSnapshotHash(tree:TreeSnapshot):string {
  return sha(JSON.stringify(rows));
 }
 function identity(ctx:ScopeContext) {
- if(Object.values(ctx).some(v=>typeof v!=="string"||!v.trim())||!posix.isAbsolute(ctx.root)||posix.normalize(ctx.root)!==ctx.root)
+ if(Object.values(ctx).some(v=>typeof v!=="string"||!v.trim())||!posix.isAbsolute(ctx.root)||posix.normalize(ctx.root)!==ctx.root|| (ctx.workspaceRoot!==undefined&&(!posix.isAbsolute(ctx.workspaceRoot)||posix.normalize(ctx.workspaceRoot)!==ctx.workspaceRoot)))
   fail("Нужна точная машина, канонический корень, запрос и базовая ревизия.");
- return JSON.stringify([ctx.chatId,ctx.roleId,ctx.requestId,ctx.machineId,ctx.root,ctx.baseRevision]);
+ return JSON.stringify([ctx.chatId,ctx.roleId,ctx.requestId,ctx.machineId,ctx.root,ctx.baseRevision,ctx.workspaceRoot??ctx.root]);
 }
 const lineCount=(text:string)=>text===""?0:text.split("\n").length-(text.endsWith("\n")?1:0);
 function mergeRanges(ranges:Range[],max:number):Range[]{
@@ -230,13 +230,30 @@ function eligible(c:Candidate){
  return c.kind==="modify" && /\.(?:[cm]?[jt]sx?|swift|m|mm|h|hpp|c|cpp|py|rs|go|java|kt|cs|css|scss|html|vue|svelte|rb|php|sql|md)$/i.test(c.path)
   && !c.path.split("/").some(p=>p.startsWith(".")||/secret|credential|password|token|keychain|auth|permission|security|migration|systemd|deploy|config|settings|workflow|lockfile/i.test(p));
 }
+export function extensionSupported(c:Candidate){
+ return !protectedScopePath(c.path)&&["modify","create","delete"].includes(c.kind)&&/^[a-f0-9]{64}$/.test(c.id);
+}
 export class ScopeVerifier {
  private decisions=new Map<string,ExtensionJudgment>();
+ private ownerExtensions=new Set<string>();
+ /** Called only by the server after an exact owner answer, never by a tool or
+  * the local judge. The candidate ID covers original digest, operation and
+  * actual patch; changing a single line invalidates this additional approval. */
+ recordOwnerExtension(grant:ApprovedScope,candidates:readonly Candidate[]){
+  verifyProposal(grant.proposal);
+  if(!grant.questionId||!candidates.length||candidates.length>50||candidates.some(c=>!extensionSupported(c)))fail("Дополнительное изменение требует отдельной операции.");
+  for(const candidate of candidates)this.ownerExtensions.add(grant.proposal.id+":"+candidate.id);
+ }
  constructor(private readonly judge:ExtensionJudge){}
- async verify(grant:ApprovedScope,context:ScopeContext,base:TreeSnapshot,staged:TreeSnapshot,live:TreeSnapshot,reason:string,now=Date.now(),freePaths:ReadonlySet<string>=new Set()){
+ async verify(grant:ApprovedScope,context:ScopeContext,base:TreeSnapshot,staged:TreeSnapshot,live:TreeSnapshot,reason:string,now=Date.now(),freePaths:ReadonlySet<string>=new Set(),approvedBaseline:TreeSnapshot=base){
   const p=grant.proposal;verifyProposal(p);
   if(identity(p.context)!==identity(context)||now<grant.approvedAt||!grant.questionId)fail("Согласование другой машины, папки или поручения.");
-  if(scopeSnapshotHash(base)!==p.baseline)fail("Изменился исходный снимок согласованного пакета.");
+  if(scopeSnapshotHash(approvedBaseline)!==p.baseline)fail("Изменился исходный снимок согласованного пакета.");
+  // Remote workers may capture additional existing text files during an approved
+  // related-change allowance. The original owner-approved baseline is immutable.
+  for(const [path,entry]of approvedBaseline)if(scopeEntryHash(entry)!==scopeEntryHash(base.get(path)))fail("Изменился исходный снимок согласованного пакета: "+path);
+  for(const rule of p.rules)if(scopeEntryHash(base.get(rule.path))!==rule.baseline)fail("Изменилась согласованная основа файла: "+rule.path);
+  if(base.size!==approvedBaseline.size&&!p.related)fail("Дополнительные файлы за пределами согласованного пакета.");
   scopeSnapshotHash(staged);scopeSnapshotHash(live);
   const changes=await actualChanges(base,staged,live);
   type ChangeDecision=Candidate&{decision:Decision;reason:string};
@@ -244,6 +261,7 @@ export class ScopeVerifier {
   const extra:Candidate[]=[];
   for(const c of changes){
    if(!protectedScopePath(c.path)&&c.kind!=="mode"&&freePaths.has(c.path)){out.push({...c,decision:"approved",reason:"Обычный документ вне кодовой базы."});continue;}
+   if(this.ownerExtensions.has(p.id+":"+c.id)&&extensionSupported(c)){out.push({...c,decision:"approved",reason:"Точное дополнение согласовано владельцем."});continue;}
    if(covers(p.rules.find(r=>r.path===c.path),c)){out.push({...c,decision:"approved",reason:"Диапазон согласован владельцем."});continue;}
    if(!p.related||!eligible(c)){out.push({...c,decision:"owner",reason:"Выход за область исходного разрешения."});continue;}
    extra.push(c);

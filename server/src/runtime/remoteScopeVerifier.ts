@@ -1,4 +1,4 @@
-import {ScopeVerifier,protectedScopePath,validScopePath,scopeSnapshotHash,createScopeProposal,verifySelectiveWithoutGrant,verifyWithoutConfirmation,
+import {ScopeVerifier,protectedScopePath,validScopePath,scopeSnapshotHash,scopeEntryHash,createScopeProposal,verifySelectiveWithoutGrant,verifyWithoutConfirmation,
  type ScopeContext,type TreeSnapshot,type SnapshotEntry,type FileRule,type ApprovedScope,type ExtensionJudge} from "./changeScopePolicy.js";
 
 type BaseContext=Omit<ScopeContext,"baseRevision">;
@@ -56,9 +56,9 @@ export function createRemoteScopeVerifier(binding:BaseContext,bridge:RemoteScope
     if(!bridge.confirmed())return {status:"confirmation_disabled"};
     const snap=decode(args.base),ctx=context(snap.revision),rules=rulesOf(args.files);
     const goal=typeof args.goal==="string"?args.goal:"";
-    createScopeProposal(ctx,goal,rules,snap.tree,args.related===true);
+    createScopeProposal(ctx,goal,rules,snap.tree,args.related!==false);
     if(original&&scopeSnapshotHash(original.tree)!==scopeSnapshotHash(snap.tree))throw Error("Исходный снимок пакета изменён.");
-    const grant=await bridge.ask(ctx,goal,rules,snap.tree,args.related===true,signal);
+    const grant=await bridge.ask(ctx,goal,rules,snap.tree,args.related!==false,signal);
     signal.throwIfAborted();
     if(grant.proposal.baseline!==scopeSnapshotHash(snap.tree)||JSON.stringify(grant.proposal.context)!==JSON.stringify(ctx))throw Error("Согласование другой области.");
     original={context:ctx,tree:snap.tree};
@@ -67,15 +67,15 @@ export function createRemoteScopeVerifier(binding:BaseContext,bridge:RemoteScope
    if(args.action==="apply"){
     const base=decode(args.base),stage=decode(args.stage),live=decode(args.live),ctx=context(base.revision);
     if(stage.revision!==base.revision||live.revision!==base.revision)throw Error("Ревизия изменилась.");
-    if(original&&(JSON.stringify(ctx)!==JSON.stringify(original.context)||scopeSnapshotHash(base.tree)!==scopeSnapshotHash(original.tree)))
+    if(original&&(JSON.stringify(ctx)!==JSON.stringify(original.context)||[...original.tree].some(([path,entry])=>scopeEntryHash(entry)!==scopeEntryHash(base.tree.get(path)))))
      throw Error("Пакет не соответствует исходному согласованию.");
-    const actualBase=original?.tree??base.tree;
+    const actualBase=base.tree;
     const free=new Set(Array.isArray(args.freePaths)?args.freePaths.filter((p):p is string=>typeof p==="string"&&freePath(ctx,p)):[]);
     const confirmed=bridge.confirmed();let grant:ApprovedScope|undefined;
     if(confirmed)try{grant=bridge.grant(ctx);}catch{/* exact verifier rejects protected changes */}
     const reason=typeof args.reason==="string"?args.reason:"";
     const verdict=!confirmed?await verifyWithoutConfirmation(actualBase,stage.tree,live.tree):
-      grant?await verifier.verify(grant,ctx,actualBase,stage.tree,live.tree,reason,Date.now(),free):await verifySelectiveWithoutGrant(actualBase,stage.tree,live.tree,free);
+      grant?await verifier.verify(grant,ctx,actualBase,stage.tree,live.tree,reason,Date.now(),free,original?.tree??actualBase):await verifySelectiveWithoutGrant(actualBase,stage.tree,live.tree,free);
     signal.throwIfAborted();
     if(bridge.confirmed()!==confirmed)throw Error("Режим подтверждения изменился; повтори проверку.");
     if(confirmed&&grant)bridge.grant(ctx); // revoke after asynchronous review must fail

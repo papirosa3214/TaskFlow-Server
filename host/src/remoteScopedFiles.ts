@@ -25,7 +25,7 @@ async function revision(root:string){
 export async function createRemoteScopedFiles(options:{root:string;confirmation:boolean;signal?:AbortSignal;request:(args:Record<string,unknown>)=>Promise<Record<string,unknown>>}){
  const root=options.root,originalRevision=await revision(root);
  const base=new Map<string,Entry>(),stage=new Map<string,Entry>(),tracked=new Set<string>();
- let grant=false,applied=false,verifying=false;
+ let grant=false,relatedAllowed=false,applied=false,verifying=false;
  const normalize=(input:string)=>{
   if(typeof input!=="string"||input.includes("\0"))throw Error("Некорректный путь.");
   const p=path.relative(root,path.resolve(root,input)).split(path.sep).join("/");
@@ -69,9 +69,10 @@ export async function createRemoteScopedFiles(options:{root:string;confirmation:
  async function capture(p:string){
   check();
   if(tracked.has(p))return;
-  if(grant)throw Error("Файл не входил в согласованный пакет; новые защищённые диапазоны не добавляются молча.");
+  if(grant&&!relatedAllowed)throw Error("Файл не входил в согласованный пакет.");
   if(tracked.size>=50)throw Error("Пакет должен включать до 50 файлов.");
   const entry=await liveEntry(p);
+  if(grant&&!entry)throw Error("Создание нового файла требует отдельного согласования.");
   tracked.add(p);if(entry){base.set(p,entry);stage.set(p,{...entry});}
  }
  async function isFree(p:string){
@@ -99,7 +100,7 @@ export async function createRemoteScopedFiles(options:{root:string;confirmation:
   for(const rule of normalized)if(!await isFree(rule.path))protectedRules.push(rule);
   if(!protectedRules.length)return {status:"approval_not_needed"};
   const r=await options.request({action:"propose",goal,files:protectedRules,related,base:wire(base)});
-  grant=r.status==="approved";return r;
+  grant=r.status==="approved";relatedAllowed=grant&&related;return r;
  }
  async function write(input:string,text:string){
   const p=normalize(input);await canWrite(p);
@@ -176,7 +177,7 @@ export async function createRemoteScopedFiles(options:{root:string;confirmation:
    const updates=new Map<string,Entry|undefined>();
    for(const p of new Set([...before.keys(),...after.keys()])){
     if(JSON.stringify(before.get(p))===JSON.stringify(after.get(p)))continue;
-    if(grant&&!tracked.has(p))throw Error("Bash изменил файл вне согласованного пакета: "+p);
+    if(grant&&!tracked.has(p)&&(!relatedAllowed||!originals.has(p)||!after.has(p)))throw Error("Создание, удаление или изменение за пределом пакета требует отдельного согласования: "+p);
     const entry=after.get(p);
     if(entry){
      if(entry.size>512*1024)throw Error("Команда изменила слишком большой текстовый файл: "+p);

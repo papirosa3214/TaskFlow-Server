@@ -50,6 +50,16 @@ describe("одно согласование и проверка фактичес
   expect((await v.verify(make(),ctx,base,staged,base,"test failed",3000)).allowed).toBe(false);
   await expect(v.verify(make(),ctx,base,staged,live,"test failed",3000)).rejects.toThrow("изменил");
  });
+ it("explicit supplemental owner decision binds the exact candidate, not the next edit",async()=>{
+  const verifier=new ScopeVerifier(async()=>null),grant=make([rule],true);
+  const changed=tree({"src/A.ts":"a\nB\nc\nd\ne\nf\n","src/B.ts":"first\nnew\nlast\n","config/credentials.json":"{}\n"});
+  const before=await verifier.verify(grant,ctx,base,changed,base,"need dependency",3000);
+  expect(before.allowed).toBe(false);const extra=before.changes.filter(x=>x.decision==="owner");
+  verifier.recordOwnerExtension(grant,extra);
+  expect((await verifier.verify(grant,ctx,base,changed,base,"need dependency",3000)).allowed).toBe(true);
+  const different=tree({"src/A.ts":"a\nB\nc\nd\ne\nf\n","src/B.ts":"first\nother\nlast\n","config/credentials.json":"{}\n"});
+  expect((await verifier.verify(grant,ctx,base,different,base,"need dependency",3000)).allowed).toBe(false);
+ });
  it("не принимает обход пути и вставку вне согласованного участка",async()=>{
   expect(()=>createScopeProposal(ctx,"x",[{path:"../outside",type:"modify",ranges:[{start:1,end:1}]}],base,true,1000)).toThrow();
   const staged=tree({"src/A.ts":"insert\na\nb\nc\nd\ne\nf\n","src/B.ts":"first\nold\nlast\n","config/credentials.json":"{}\n"});
@@ -64,7 +74,7 @@ describe("локальный арбитр дополнительных изме�
   const request=vi.fn<typeof fetch>(async(url,init)=>{
    expect(url).toBe("http://127.0.0.1:11434/api/chat");
    const body=JSON.parse(String(init?.body));
-   expect(body.model).toBe("qwen3.5:9b");expect(init?.redirect).toBe("error");
+   expect(body.model).toBe("qwen3:8b");expect(init?.redirect).toBe("error");
    const e=JSON.parse(body.messages[1].content);
    return new Response(JSON.stringify({done:true,done_reason:"stop",message:{content:JSON.stringify({decisions:e.candidates.map((c:any)=>({id:c.id,verdict:"related",reason:"Связанный тест",confidence:0.98}))})}}));
   });

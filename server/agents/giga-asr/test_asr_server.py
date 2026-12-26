@@ -38,13 +38,16 @@ class StreamTest(unittest.TestCase):
         ])
         frame = np.ones(asr.CHUNK, dtype=np.float32)
         previews = [stream.push(frame) for _ in range(11)]
-        # Never publish half a word at the chunk boundary; punctuation belongs
-        # to its word; the previous complete prefix is never rewritten.
-        self.assertEqual(previews[:5], ["", "", "", "Привет,", ""])
-        self.assertEqual(previews[5:9], ["Привет, Максим.", "Привет, Максим. Сегодня", "Привет, Максим. Сегодня проверим", ""])
+        # Native decoder fragments are committed character suffixes. The last
+        # word is visible immediately, without awaiting the next whitespace.
+        self.assertEqual(previews[:5], ["При", "Привет", "Привет,", "Привет, Мак", "Привет, Максим."])
+        self.assertEqual(previews[5:9], [
+            "Привет, Максим. Сегодня", "Привет, Максим. Сегодня проверим",
+            "Привет, Максим. Сегодня проверим поток", "Привет, Максим. Сегодня проверим потоковое"
+        ])
         self.assertEqual(previews[9:], [
-            "Привет, Максим. Сегодня проверим потоковое",
             "Привет, Максим. Сегодня проверим потоковое распознавание",
+            "Привет, Максим. Сегодня проверим потоковое распознавание речи",
         ])
         final, method = stream.flush()
         self.assertEqual(final, "Привет, Максим. Сегодня проверим потоковое распознавание речи.")
@@ -61,7 +64,7 @@ class StreamTest(unittest.TestCase):
         stream, _, _ = self.make_stream(["Цена 12.", "5 руб.", " и т.", "е. ", "Всё...", ""])
         frame=np.ones(asr.CHUNK,dtype=np.float32)
         self.assertEqual([stream.push(frame) for _ in range(5)],[
-            "Цена", "Цена 12.5", "Цена 12.5 руб. и", "Цена 12.5 руб. и т.е.", ""
+            "Цена 12.", "Цена 12.5 руб.", "Цена 12.5 руб. и т.", "Цена 12.5 руб. и т.е. ", "Цена 12.5 руб. и т.е. Всё..."
         ])
         self.assertEqual(stream.flush()[0],"Цена 12.5 руб. и т.е. Всё...")
 
@@ -92,7 +95,7 @@ class StreamTest(unittest.TestCase):
         self.assertEqual(stream.flush()[0],"")
         self.assertEqual(len(decoder.calls),0)
         stream.reset()
-        self.assertEqual(stream.push(np.ones(asr.CHUNK,dtype=np.float32)),"")
+        self.assertEqual(stream.push(np.ones(asr.CHUNK,dtype=np.float32)),"Эй!")
         self.assertEqual(stream.flush()[0],"Эй! Да.")
         stream.reset()
         self.assertEqual(stream.flush()[0],"")
@@ -125,6 +128,7 @@ class StreamTest(unittest.TestCase):
         with patch.object(asr,"OnnxGigaAMStreaming",return_value=decoder) as factory:
             asyncio.run(asr.handler(ws))
         self.assertEqual(ws.sent[0],{"type":"ready","chunkMs":320})
+        self.assertEqual(ws.sent[1],{"type":"partial","text":"Привет"})
         self.assertEqual(ws.sent[-2:],[
             {"type":"final","text":"Привет, Максим."},
             {"type":"final","text":"Привет, Максим."},

@@ -1,3 +1,4 @@
+import {ActiveTurnCeiling,withoutOwnerWaitClock} from "../lib/activeTurnCeiling.js";
 import {withChatModelRequestScope} from "./chatModelRequests.js";
 import {remoteThreadState,remoteThreadPilotEnabled} from "./remoteThreadAccess.js";
 import {runRemoteAssistantTurn} from "./remoteThreadRuntime.js";
@@ -1422,7 +1423,7 @@ export interface StartChatRunInput {
   /** Сохранённый ранее pi_session_id — продолжит ту же сессию. Если
    *  null/undefined — стартует новую. */
   sessionId?: string | null;
-  /** Общий потолок на один ход (стена сверху). По умолчанию 30 минут.
+  /** Общий потолок на один ход (у Помощника — время работы без ожидания владельца). По умолчанию 30 минут.
    *  Обрывает ход раньше не он, а тишина — см. idleMs. */
   timeoutMs?: number;
   /** Сколько роль может молчать (ни одного события рантайма), прежде чем
@@ -1669,6 +1670,10 @@ function persistChatRunSession(input: StartChatRunInput, sessionId: string): voi
 }
 
 export async function startChatRun(input: StartChatRunInput): Promise<StartChatRunResult> {
+  return withoutOwnerWaitClock(()=>startChatRunUnbound(input));
+}
+
+async function startChatRunUnbound(input: StartChatRunInput): Promise<StartChatRunResult> {
   // A fresh goal requires identity from the chat route, not a trailing line
   // written by the model. Formatting a saved answer remains a one-shot call.
   if (input.mode === "goal" && !input.compactOnly && !input.goalFormatRetryOnly &&
@@ -1937,7 +1942,9 @@ async function startChatRunOnce(
       const run:ActiveChatRun={runId,chatId:input.chatId,role,roleId:input.roleId,
         abort:async()=>{controller.abort();},waitIdle:async()=>{},finished:runFinished,startedAt:new Date().toISOString(),cancelled:false};
       activeChatRuns.set(runId,run);
-      const ceiling=setTimeout(()=>controller.abort(),input.timeoutMs??30*60*1000);ceiling.unref?.();
+      let ceilingError:ChatRunTimeoutError|undefined;
+      const limit=resolveChatRunTimeout(input.timeoutMs);
+      const ceiling=new ActiveTurnCeiling(limit,()=>{ceilingError=new ChatRunTimeoutError("CHAT_RUN_CEILING",limit);controller.abort();});
       try{
         const thinking=(await validateChatThinking(piModel,input.thinkingLevel))??resolveThinkingLevel(piModel,role);
         const rulesInFile=piGoalRulesInSystem(roleFiles.sections.preamble);
@@ -1956,7 +1963,7 @@ async function startChatRunOnce(
           messageId,deliveryId,generation:generationAtStart,runId,
           sessionId:input.sessionId??null,prompt:remotePrompt,systemPrompt,model:piModel,runtime,mode:input.mode??"work",goal,manualCompact:!!input.compactOnly,
           thinking:thinking==="off"?undefined:thinking??undefined,
-          signal:controller.signal,onEvent:emitEvent,onStep:input.onStep,onSession:id=>{
+          signal:controller.signal,activeCeiling:ceiling,onEvent:emitEvent,onStep:input.onStep,onSession:id=>{
             if(currentChatGeneration(input.chatId,input.roleId)!==generationAtStart)throw chatRunCancelledError();
             persistChatRunSession(input,id);
           }});
@@ -1966,8 +1973,8 @@ async function startChatRunOnce(
           (job.state==="queued"||job.state==="running"||Boolean(db.prepare("SELECT 1 FROM chat_message_queue WHERE chat_id=? AND role_id=? AND delivery_id=? AND status IN ('pending','picked')").get(input.chatId,input.roleId,"bg:"+job.id))));
         if(!input.compactOnly&&input.mode!=="plan"&&!goalRun&&!input.goalFormatRetryOnly&&!backgroundPending)ensurePlanItemClosed(input.chatId,input.roleId,closeFence);
         return {runId,sessionId:result.sessionId,text:result.text,freshAnswer:!input.compactOnly};
-      }catch(error){if(run.cancelled||controller.signal.aborted)throw chatRunCancelledError();throw error;}
-      finally{clearTimeout(ceiling);activeChatRuns.delete(runId);}
+      }catch(error){if(run.cancelled)throw chatRunCancelledError();if(ceilingError)throw ceilingError;if(controller.signal.aborted)throw chatRunCancelledError();throw error;}
+      finally{ceiling.dispose();activeChatRuns.delete(runId);}
     }
 
     // Ход чата — внутри сервера (владелец 02.10.2026: «у нас всё должно быть
@@ -2239,6 +2246,11 @@ async function startChatRunOnce(
     let budgetFailure: Error | null = null;
     let budgetRefusals = 0;
     const budgetEvents: unknown[] = [];
+    let activeCeiling:ActiveTurnCeiling|undefined;
+    const withActiveTime=(tool:any)=>role!=="secretary"||typeof tool.execute!=="function"?tool:{...tool,execute(id:string,...args:any[]){
+      const work=()=>tool.execute(id,...args);
+      return activeCeiling?activeCeiling.withTool(id,work):work();
+    }};
     try {
       ({ session } = await preparation.wait(createAgentSession({
         cwd:scopedTask?.cwd??cwd,
@@ -2254,13 +2266,13 @@ async function startChatRunOnce(
         // Встроенные (bash/read/write/grep) идут мимо каталога, поэтому предел
         // вывода нужен здесь: это и есть самый частый источник огромных
         // выводов, и без обёртки он остался бы неограниченным (ревью 30.11.2026).
-        customTools: scopedTask?withBuiltinResultCap(withTurnBudget(withBuiltinToolAudit(scopedTools,{role,model:resolvedProvider+"/"+resolvedModel,mode,runId,chatId:input.chatId,sessionId:sessionManager.getSessionId()}).map((tool:any)=>withToolIntent(tool)),runId,turnBudgetMode),{role,chatId:input.chatId,sessionId:sessionManager.getSessionId()}):withTurnBudget([
+        customTools: (scopedTask?withBuiltinResultCap(withTurnBudget(withBuiltinToolAudit(scopedTools,{role,model:resolvedProvider+"/"+resolvedModel,mode,runId,chatId:input.chatId,sessionId:sessionManager.getSessionId()}).map((tool:any)=>withToolIntent(tool)),runId,turnBudgetMode),{role,chatId:input.chatId,sessionId:sessionManager.getSessionId()}):withTurnBudget([
           // Учёт встроенных вызовов чатового хода (bash/read/edit/write) —
           // внутрь предела: длительность считается по всему вызову.
           ...builtinTools,
           ...toolCatalog!.customTools,
           ...(goalRun ? [goalRun.tool] : []),
-        ].filter(tool=>!replacements.has(tool.name)).concat(assistantCatalog?.groups ?? []).map((tool: any) => withToolIntent(tool)), runId, turnBudgetMode),
+        ].filter(tool=>!replacements.has(tool.name)).concat(assistantCatalog?.groups ?? []).map((tool: any) => withToolIntent(tool)), runId, turnBudgetMode)).map(withActiveTime),
         sessionManager,
         settingsManager: SettingsManager.inMemory({
           // Владелец 19.11.2026: выжимку делает модель роли, а не локальный
@@ -2475,8 +2487,10 @@ async function startChatRunOnce(
               }
             : null;
       }
-      if (event?.type === "tool_execution_start" && event.toolCallId)
+      if (event?.type === "tool_execution_start" && event.toolCallId) {
         runningTools.add(event.toolCallId);
+        if(role==="secretary")activeCeiling?.toolStarted(event.toolCallId);
+      }
       // Что роль реально читала в этом ходе: нужно стражу фактов, чтобы
       // отличить проверенный адрес от выдуманного.
       if (event?.type === "tool_execution_end")
@@ -2525,6 +2539,7 @@ async function startChatRunOnce(
           session.setActiveToolsByName([...requestedTools]);
         }
         runningTools.delete(event.toolCallId);
+        if(role==="secretary")activeCeiling?.toolFinished(event.toolCallId);
         if (event.isError && isTurnBudgetErrorResult(event.result)) {
           budgetRefusals += 1;
           // Первый отказ — ещё шанс дать итог; если модель снова зовёт
@@ -2570,19 +2585,18 @@ async function startChatRunOnce(
     const markBefore = assistantMark(session);
     let freshAnswer = false;
     const timeoutMs = resolveChatRunTimeout(input.timeoutMs);
-    let ceilingTimer: ReturnType<typeof setTimeout> | undefined;
     // Потолок — на каждый ход: в режиме «Цель» ходов много, и общий
     // 30-минутный потолок оборвал бы долгую цель посередине.
     const armCeiling = () => {
-      clearTimeout(ceilingTimer);
+      activeCeiling?.dispose();
       // timeoutMs === 0 — потолка нет: обещание, которое не срабатывает.
       if (timeoutMs <= 0) return new Promise<never>(() => {});
       const ceiling = new Promise<never>((_, reject) => {
-        ceilingTimer = setTimeout(() => {
+        activeCeiling=new ActiveTurnCeiling(timeoutMs,()=>{
           stopChatWorkPlan(input.chatId, input.roleId, "budget_exhausted");
           session.abort().catch(() => {});
           reject(new ChatRunTimeoutError("CHAT_RUN_CEILING", timeoutMs));
-        }, timeoutMs);
+        });
       });
       ceiling.catch(() => {});
       return ceiling;
@@ -2610,10 +2624,11 @@ async function startChatRunOnce(
           activeFormatRetry = {text, startedAt: Date.now(), afterAssistant: previous?.timestamp};
         }
         try {
+          const deadline=armCeiling();
           const response = correction
             ? session.sendCustomMessage(correction, {triggerTurn: true})
             : session.prompt(text);
-          await Promise.race([response, watchdog, armCeiling()]);
+          await Promise.race([response, watchdog, deadline]);
           measureChatSession(input.chatId, input.roleId);
         } catch (error) {
           if((error as {code?:string}).code==="CHAT_ACTION_BUDGET"){
@@ -2627,6 +2642,7 @@ async function startChatRunOnce(
           if (watchdogFired) throw watchdogFired;
           throw error;
         } finally {
+          activeCeiling?.dispose();
           activeFormatRetry = undefined;
         }
       };
@@ -2635,7 +2651,7 @@ async function startChatRunOnce(
         // failure must not be replaced by a destructive local pseudo-summary.
         await observeDirectCompaction(session, {
           reason: "manual", chatId: input.chatId, role, model: resolvedModel, provider: resolvedProvider,
-        }, () => Promise.race([session.compact(), armCeiling()]), () => ({
+        }, () => {const deadline=armCeiling();return Promise.race([session.compact(),deadline]);}, () => ({
           mode: "pi", summaryModel: `${resolvedProvider}/${resolvedModel}`,
         }));
       } else if (goalRun) {
@@ -2706,7 +2722,7 @@ async function startChatRunOnce(
       steering?.close();
       closeChatSession(input.chatId, input.roleId);
       clearInterval(idleTimer);
-      clearTimeout(ceilingTimer);
+      activeCeiling?.dispose();
       unsubscribe?.();
       try {
         session.dispose();

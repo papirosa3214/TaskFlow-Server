@@ -1,12 +1,12 @@
 // Local-only semantic reviewer for extra changes inside the owner's previously
 // approved related-change allowance. It cannot grant access or apply code.
 import {randomUUID} from "node:crypto";
-import {keepAliveFor} from "../lib/localModels.js";
+import {LOCAL_DEFAULT_MODEL,keepAliveFor} from "../lib/localModels.js";
 import {admitModelRequest,currentModelRequestScope} from "./chatModelRequests.js";
 import type {ExtensionEvidence,ExtensionJudgment} from "./changeScopePolicy.js";
 
 // The installed local Ollama model; no cloud fallback.
-const MODEL="qwen3:8b";
+const MODEL=LOCAL_DEFAULT_MODEL;
 const schema={
  type:"object",additionalProperties:false,required:["decisions"],
  properties:{decisions:{type:"array",maxItems:12,items:{type:"object",additionalProperties:false,

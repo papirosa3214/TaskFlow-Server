@@ -1004,6 +1004,32 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
     expect(db.prepare("SELECT 1 FROM chat_review_attempts WHERE chat_id=? AND item_id='answer-attestation'").get(cleanChat)).toBeUndefined();
   });
 
+  it("attests Git metadata from raw tool results, without requiring the source to be read", async () => {
+    seedPiChatInstructionFixture("architect");
+    replyTextFor=()=>"- Неотслеживаемый файл `src/probe.test.ts`.\n- Незакоммиченные правки `src/locale/en.json`.";
+    blockPromptFor(0);
+    const chatId=(await createChat({kind:"direct",member_ids:["role_architect"]})).json().chat.id;
+    const url="/api/threads/"+chatId+"/messages";
+    const send=app.inject({method:"POST",url,headers:ownerAuth,payload:{text:"Проверь состояние репозитория."}});
+    try{
+      await waitFor(async()=>{expect(promptWaiters[0]).toBeDefined();});
+      const client=lastClient();
+      for(const [id,command,output] of [["g1","git status --porcelain","?? src/probe.test.ts"],["g2","git diff --stat"," src/locale/en.json | 5 +++--"]]){
+        client.emit({type:"tool_execution_start",toolCallId:id,toolName:"bash",args:{command},publicToolDescription:"Проверяю Git"});
+        client.emit({type:"tool_execution_end",toolCallId:id,toolName:"bash",isError:false,result:{structuredContent:{exit_code:0,output}}});
+      }
+    }finally{releasePromptWaiter(0);}
+    await send;
+    const reply=await waitFor(async()=>{
+      const res=await app.inject({url,headers:ownerAuth});
+      const message=res.json().messages.find((m:any)=>m.from_user_id==="role_architect");
+      expect(message?.text).toContain("Проверка фактов пройдена");
+      return message;
+    });
+    expect(reply.text).not.toContain("Проверка не пройдена");
+    expect(db.prepare("SELECT status FROM chat_review_attempts WHERE chat_id=? AND item_id='answer-attestation'").get(chatId)).toMatchObject({status:"PASS"});
+  });
+
   it("still repairs the format of an ordinary Pi chat reply once", async () => {
     seedPiChatInstructionFixture("architect");
     replyTextFor = index => index === 0

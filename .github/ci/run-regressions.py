@@ -26,7 +26,12 @@ def run_suite(label, root):
         with log.open("wb") as stream:
             proc = subprocess.Popen(command,cwd=root/"server",stdout=stream,stderr=subprocess.STDOUT,start_new_session=True)
             try:
-                code = proc.wait(timeout=90)
+                # The full chat route file includes intentionally bounded
+                # async waits; measured on the unchanged base it runs >90s.
+                # Give BOTH revisions the identical larger time budget only
+                # for this file. Assertions, manifest and regression gate are unchanged.
+                timeout = 240 if test == "test/chats-online.test.ts" else 90
+                code = proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
                 os.killpg(proc.pid,signal.SIGKILL)
                 proc.wait()

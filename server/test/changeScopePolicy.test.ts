@@ -79,7 +79,7 @@ describe("локальный арбитр дополнительных изме�
   const request=vi.fn<typeof fetch>(async(url,init)=>{
    expect(url).toBe("http://127.0.0.1:11434/api/chat");
    const body=JSON.parse(String(init?.body));
-   expect(body.model).toBe("qwen3:8b");expect(init?.redirect).toBe("error");
+   expect(body.model).toBe("qwen3.5:9b");expect(init?.redirect).toBe("error");
    const e=JSON.parse(body.messages[1].content);
    return new Response(JSON.stringify({done:true,done_reason:"stop",message:{content:JSON.stringify({decisions:e.candidates.map((c:any)=>({id:c.id,verdict:"related",reason:"Связанный тест",confidence:0.98}))})}}));
   });

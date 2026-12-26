@@ -419,7 +419,8 @@ export type AttestationRule =
   | "task-reference"
   | "edit-claim"
   | "read-source"
-  | "file-metadata";
+  | "file-metadata"
+  | "plan-procedure";
 
 export interface AttestationFinding {
   rule: AttestationRule;

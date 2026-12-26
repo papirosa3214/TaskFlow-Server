@@ -9,7 +9,7 @@ import { beforeAll, afterAll, it, expect } from "vitest";
 import { buildApp } from "../src/index.js";
 import db,{withOwnerChatCreation} from "../src/db.js";
 import { seedRoleAccounts } from "./helpers/seedOwner.js";
-import { chatPlanView, saveChatWorkPlan, submitChatWorkItem } from "../src/lib/subtaskWorkPlan.js";
+import { chatPlanView, chatPlanProcedureFindings, readChatWorkPlan, saveChatWorkPlan, submitChatWorkItem } from "../src/lib/subtaskWorkPlan.js";
 
 let app: any;
 const role = "role_builder";
@@ -27,7 +27,7 @@ beforeAll(async () => {
 afterAll(async () => { await app.close(); });
 
 /** Чат + живой ход роли: без живой доставки сдача не принимается. */
-function chatWithRun(generation = 1, items=planItems, withSource=false) {
+function chatWithRun(generation = 1, items=planItems, withSource=false, role = "role_builder") {
   const chatId = crypto.randomUUID();
   withOwnerChatCreation("u1",()=>db.prepare("INSERT INTO chats(id,kind,created_by) VALUES(?,'group','u1')").run(chatId));
   for (const member of ["u1", role])
@@ -259,3 +259,59 @@ it("сданный пункт без проверки закрывается с�
   expect(new ChatWorkCycle(store.state,store).finalNotice()).toBeNull();
 });
 
+
+it("Помощник принимает результат 411 символов без повторного вызова и не раздувает представление", () => {
+  const assistant = "u-secretary";
+  const {chatId,messageId}=chatWithRun(1,planItems,true,assistant);
+  const text="а".repeat(411);
+  const r=submitChatWorkItem({chatId,roleId:assistant,itemId:"impl",outcome:"done",result:text,messageId});
+  expect(r.item.state).toBe("done");
+  expect(r.item.result!.length).toBeLessThanOrEqual(400);
+  expect(readChatWorkPlan(chatId,assistant)!.outcomes.impl.result).toBe(text);
+});
+it("Помощник сдаёт пункт вне очереди, замечание остаётся для проверяющего", () => {
+  const assistant = "u-secretary";
+  const {chatId,messageId}=chatWithRun(1,planItems,true,assistant);
+  const r=submitChatWorkItem({chatId,roleId:assistant,itemId:"report",outcome:"done",result:"Отчёт подготовлен раньше.",messageId});
+  expect(r.item.state).toBe("done");
+  expect(r.current_item_id).toBe("impl");
+  expect(readChatWorkPlan(chatId,assistant)!.outcomes.report).toMatchObject({procedure_warnings:[expect.stringContaining("вне очереди")],source_message_id:messageId});
+  expect(chatPlanProcedureFindings(chatId,assistant,messageId)).toEqual([expect.stringContaining("вне очереди")]);
+  expect(chatPlanProcedureFindings(chatId,assistant,"other")).toEqual([]);
+});
+it("Помощник закрывает пункт через запись плана с пояснением без 409", async () => {
+  const assistant = "u-secretary";
+  const {chatId,messageId}=chatWithRun(1,planItems,true,assistant);
+  const response=await app.inject({method:"PUT",url:`/api/threads/${chatId}/work-plan`,headers:{authorization:"Bearer "+app.jwt.sign({id:assistant})},payload:{base_revision:1,message_id:messageId,items:planItems.map((item,i)=>i===0?{...item,state:"done",result:"Реализовал."}:item)}});
+  expect(response.statusCode,response.body).toBe(200);
+  expect(JSON.parse(response.body).current_item_id).toBe("verify");
+  expect(readChatWorkPlan(chatId,assistant)!.outcomes.impl.result).toBe("Реализовал.");
+});
+
+it("Помощник принимает отметку без пояснения, но проверяющий видит пропуск", () => {
+  const assistant="u-secretary";
+  const {chatId,messageId}=chatWithRun(1,planItems,true,assistant);
+  expect(submitChatWorkItem({chatId,roleId:assistant,itemId:"impl",outcome:"done",messageId}).item.state).toBe("done");
+  expect(chatPlanProcedureFindings(chatId,assistant,messageId)).toEqual([expect.stringContaining("без пояснения")]);
+});
+it("Устаревший ход Помощника по-прежнему не закрывает пункт", () => {
+  const assistant="u-secretary";
+  const {chatId,messageId}=chatWithRun(1,planItems,true,assistant);
+  db.prepare("UPDATE chat_session_generation SET generation=2 WHERE chat_id=? AND role_id=?").run(chatId,assistant);
+  expect(()=>submitChatWorkItem({chatId,roleId:assistant,itemId:"report",outcome:"done",result:"Готово",messageId})).toThrow(/устаревшего/);
+  expect(chatPlanView(chatId,assistant)!.items[2].state).toBe("pending");
+});
+
+it("Нативный инструмент Помощника не возвращает весь длинный результат или план", async () => {
+  const assistant="u-secretary";
+  const {chatId,messageId}=chatWithRun(1,planItems,true,assistant);
+  const catalog=buildRoleToolCatalog({role:"secretary",mode:"work",runId:crypto.randomUUID(),chatId,messageId});
+  const submit=catalog.customTools.find(tool=>tool.name==="taskflow_work_item_submit")!;
+  expect(submit.description).toContain("желательно");
+  const receipt=await submit.execute("long",{item_id:"impl",result:"а".repeat(411)});
+  const parsed=JSON.parse(receipt.content[0].text);
+  expect(parsed).toMatchObject({item:{id:"impl",state:"done"},current_item_id:"verify"});
+  expect(parsed.view).toBeUndefined();
+  expect(parsed.item.result).toBeUndefined();
+  expect(readChatWorkPlan(chatId,assistant)!.outcomes.impl.result).toHaveLength(411);
+});

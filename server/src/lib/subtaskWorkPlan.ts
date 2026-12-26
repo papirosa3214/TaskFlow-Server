@@ -1,9 +1,9 @@
 import { planLinkOf } from "../runtime/chatPlanLinks.js";
 import db from "../db.js";
 import { currentChatGeneration } from "../runtime/chatQueue.js";
-export type WorkPlanItem = { id: string; title: string; state: "pending" | "in_progress" | "done" };
+export type WorkPlanItem = { id: string; title: string; state: "pending" | "in_progress" | "done"; result?: string };
 export const WORK_PLAN_INSTRUCTION = "РАБОЧИЙ ЧЕК-ЛИСТ — это твой рабочий план, а не отчёт. Заведи его ДО начала работы через taskflow_work_plan, из того, как ТЫ сам видишь путь к результату: обычно 3–7 этапов, у каждого понятно, что считается сделанным. Он нужен тебе, чтобы не теряться и не закрутиться: следующий шаг берёшь по нему, а не по ощущению «ещё чуть-чуть». ГРАНИЦА: работа закончена, когда выполнены «Результат» и «Критерии приёмки» карточки. Всё, что сверх этого, — уже не твой этап: не раздувай объём и не уходи в перфекционизм. В начале прочитай сохранённый план (инструмент без items), при продолжении используй его и не обнуляй выполненное. Перед этапом отметь его in_progress, по факту выполнения — done, при необходимости дополни список. Передавай весь актуальный список с устойчивыми id и base_revision из последнего ответа. Чек-лист не запрещает сдачу: галочки не сдача и не ревью, обычную сдачу делай через taskflow_subtask_done, после успешной сдачи сервер сам закроет последний пункт. Честность: не заводи пункты, которые не собираешься выполнять, и не дописывай план перед самой сдачей лишь бы он выглядел заполненным — владелец смотрит на него, чтобы видеть ход работы.";
-export function validateWorkPlan(raw: unknown): WorkPlanItem[] {
+export function validateWorkPlan(raw: unknown, acceptResult=false): WorkPlanItem[] {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > 20) throw new Error("План содержит от 1 до 20 этапов");
   const ids = new Set<string>(); let current = 0;
   return raw.map(item => {
@@ -12,7 +12,7 @@ export function validateWorkPlan(raw: unknown): WorkPlanItem[] {
     if (typeof item.title !== "string" || !item.title.trim() || item.title.trim().length > 200) throw new Error("Название этапа: 1–200 символов");
     if (!["pending", "in_progress", "done"].includes(item.state)) throw new Error("Состояние этапа: pending, in_progress или done");
     if (item.state === "in_progress" && ++current > 1) throw new Error("Текущим может быть только один этап");
-    return {id:item.id, title:item.title.trim(), state:item.state};
+    return {id:item.id, title:item.title.trim(), state:item.state, ...(acceptResult && typeof item.result === "string" ? {result:item.result} : {})};
   });
 }
 export function readWorkPlan(subtaskId: string) {
@@ -45,7 +45,14 @@ export type ChatBlockType = "dependency" | "needs_input" | "capability" | "trans
 /** Что видит клиент и промпт роли по каждому пункту. */
 export type ChatPlanItemState = WorkPlanState | "blocked" | "stopped" | "unclosed";
 
+// Пилот только для Помощника: процедура рекомендательная, права и fence остаются обязательными.
+export const advisoryChatPlan = (roleId: string): boolean => roleId === "u-secretary" || roleId === "role_secretary";
+const conciseResult = (value: string | null): string | null => value && value.length > 400
+  ? value.slice(0,399).trimEnd() + "…" : value;
+
 export type ChatPlanOutcome = {
+  source_message_id?: string | null;
+  procedure_warnings?: string[];
   /** Итог, который принял сервер. `stale` — запись отклонённой (устаревшей) сдачи. */
   /** `unclosed` — роль закончила ход, не сдав пункт: отметка сервера «не закрыт ролью». */
   state: "done" | "blocked" | "unclosed";
@@ -182,7 +189,7 @@ export function chatPlanViewOf(plan: ChatWorkPlan): ChatPlanView {
       id: item.id,
       title: item.title,
       state,
-      ...(outcome?.state === "done" ? { result: outcome.result ?? null } : {}),
+      ...(outcome?.state === "done" ? { result: advisoryChatPlan(plan.role_id) ? conciseResult(outcome.result ?? null) : outcome.result ?? null } : {}),
       ...(outcome?.state === "blocked" ? { block_reason: outcome.reason ?? outcome.block_type ?? null } : {}),
       ...(outcome?.marked_by ? { marked_by: outcome.marked_by } : {}),
     });
@@ -249,7 +256,25 @@ export function saveChatWorkPlan(
         current: existingView,
       });
 
-    let nextItems = items;
+    // Совместимость с записью done в плане: не вынуждаем модель повторять
+    // действие. Сервер проводит каждое завершение тем же путём сдачи.
+    if (advisoryChatPlan(roleId) && options.sourceMessageId) {
+      const completed = items.filter(item => item.state === "done" &&
+        (replaceable || !existing || acceptedOutcome(existing,item.id)?.state !== "done"));
+      if (completed.length) {
+        const ids = new Set(completed.map(item => item.id));
+        const normalized = items.map(({result, ...item}) =>
+          ids.has(item.id) ? {...item,state:"pending" as const} : item);
+        saveChatWorkPlan(chatId,roleId,revision,normalized,options);
+        for (const item of completed) submitChatWorkItem({
+          chatId,roleId,itemId:item.id,result:item.result,outcome:"done",
+          messageId:options.sourceMessageId,
+        });
+        return readChatWorkPlan(chatId,roleId)!;
+      }
+    }
+
+    let nextItems = items.map(({result,...item}) => item);
     if (existing && !replaceable) {
       const view = existingView!;
       const incoming = new Map(items.map((item) => [item.id, item]));
@@ -307,7 +332,7 @@ export function saveChatWorkPlan(
       } else if (options.defer) {
         throw new ChatPlanWriteRejection("current_item_locked", "Предпосылка должна стать текущим пунктом");
       }
-      nextItems = normalizePlanItems({ ...existing, items }, items);
+      nextItems = normalizePlanItems({ ...existing, items:nextItems }, nextItems);
     } else {
       for (const item of items) {
         if (item.state === "done")
@@ -315,7 +340,7 @@ export function saveChatWorkPlan(
             item_id: item.id,
           });
       }
-      nextItems = normalizePlanItems(null, items);
+      nextItems = normalizePlanItems(null, nextItems);
     }
 
     const nextRevision = (existing?.revision ?? 0) + 1;
@@ -449,7 +474,8 @@ export function submitChatWorkItem(input: ChatItemSubmitInput): ChatItemSubmitRe
         extra: { current_item_id: view.current_item_id },
       });
     const result = (input.result ?? "").trim();
-    if (input.outcome === "done" && (!result || result.length > 400))
+    const advisory = advisoryChatPlan(input.roleId) && !byOther;
+    if (input.outcome === "done" && !advisory && (!result || result.length > 400))
       throw new ChatItemSubmitError({
         code: "result_required",
         status: 400,
@@ -488,7 +514,7 @@ export function submitChatWorkItem(input: ChatItemSubmitInput): ChatItemSubmitRe
         extra: { current_item_id: view.current_item_id },
       });
     }
-    if (view.current_item_id !== input.itemId)
+    if (view.current_item_id !== input.itemId && !(advisory && input.outcome === "done"))
       throw new ChatItemSubmitError({
         code: "item_not_current",
         status: 409,
@@ -500,10 +526,15 @@ export function submitChatWorkItem(input: ChatItemSubmitInput): ChatItemSubmitRe
     const currentGeneration = chatSessionGeneration(input.chatId, input.roleId);
     const stale = !live || (generation !== null && currentGeneration > generation);
     const now = new Date().toISOString();
+    const procedureWarnings = advisory && input.outcome === "done" ? [
+      ...(view.current_item_id !== input.itemId ? ["Пункт сдан вне очереди; текущий пункт оставался открытым."] : []),
+      ...(!result ? ["Пункт отмечен выполненным без пояснения результата."] : []),
+    ] : [];
     const outcomes: ChatPlanOutcomes = {
       ...plan.outcomes,
       [input.itemId]: {
         state: input.outcome,
+        ...(advisory ? {source_message_id:delivery?.message_id ?? input.messageId ?? null,procedure_warnings:procedureWarnings} : {}),
         ...(byOther ? { marked_by: input.markedBy } : {}),
         result: input.outcome === "done" ? result : null,
         block_type: input.outcome === "blocked" ? (input.blockType ?? null) : null,
@@ -546,6 +577,18 @@ export function submitChatWorkItem(input: ChatItemSubmitInput): ChatItemSubmitRe
       view: storedView,
     };
   })();
+}
+
+/** Находки о ходе работы: они не отменяют принятую сдачу. */
+export function chatPlanProcedureFindings(chatId:string,roleId:string,sourceId:string):string[] {
+  if(!advisoryChatPlan(roleId))return [];
+  const plan=readChatWorkPlan(chatId,roleId);
+  if(!plan)return [];
+  return plan.items.flatMap(item=>{
+    const outcome=acceptedOutcome(plan,item.id);
+    return outcome?.source_message_id===sourceId
+      ? (outcome.procedure_warnings??[]).map(warning=>`«${item.title}»: ${warning}`) : [];
+  });
 }
 
 /** Стоп плана: план сразу ЗАКРЫВАЕТСЯ, а не висит остановленным
@@ -637,6 +680,11 @@ export function chatWorkPlanPromptText(view: ChatPlanView | null): string {
   const current = view.items.find((item) => item.id === view.current_item_id);
   if (!current) return CHAT_PLAN_MISSING_PROMPT;
   const blocked = current.state === "blocked";
+  if(advisoryChatPlan(view.role_id))return [
+    `ТВОЙ ЧЕК-ЛИСТ (revision ${view.revision}):`,list,
+    `Рекомендуемый следующий пункт: ${current.id}. Сдавай готовый пункт с его id: taskflow_work_item_submit {item_id:"${current.id}",result:"что сделано"}. Порядок рекомендуемый; отклонения проверяются после ответа.`,
+    "Итог желательно до 400 символов; длинный сохраняется полностью, повторная сдача не нужна. При блокировке укажи outcome blocked, block_type и причину. Остановленный план не продолжай.",
+  ].join("\n");
   return [
     `ТВОЙ ЧЕК-ЛИСТ В ЧАТЕ (его ведёт сервер, revision ${view.revision}):`,
     list,

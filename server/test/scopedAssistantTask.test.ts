@@ -278,6 +278,19 @@ it.skipIf(process.platform!=="linux")("one selected area outside the chat folder
  const call=(name:string,args:any)=>task.tools.find(t=>t.name===name)!.execute("area",args);
  const oldQuestions=new Set(questionsOfChat(chatId).map(q=>q.id));
  try{
+  const before=task.cwd;
+  const secretRoot=join(parent,".aws");await mkdir(secretRoot);await writeFile(join(secretRoot,"hosts.yml"),"not a real credential");
+  await expect(call("taskflow_change_scope",{action:"propose",root:secretRoot,goal:"wrong",files:[{path:"hosts.yml",type:"modify",ranges:[{start:1,end:1}]}]})).rejects.toThrow();
+  await expect(call("taskflow_change_scope",{action:"propose",root:area,goal:"wrong",files:[{path:"missing.ts",type:"modify",ranges:[{start:1,end:1}]}]})).rejects.toThrow();
+  expect(task.cwd).toBe(before);
+  const readOnly=await call("bash",{target:"machine",command:"pwd"});expect(readOnly.content[0].text).toContain(root);
+  expect(questionsOfChat(chatId).filter(q=>!oldQuestions.has(q.id))).toHaveLength(0);
+  const commandPending=call("bash",{target:"machine",command:"printf harmless"});
+  const commandQuestion=await vi.waitFor(()=>{const row=questionsOfChat(chatId).find(q=>!oldQuestions.has(q.id)&&q.status==="open"&&isWaiting(q.id));expect(row).toBeDefined();return row!;},{timeout:2000,interval:10});
+  await expect(call("taskflow_change_scope",{action:"propose",root:area,goal:"Concurrent switch",files:[{path:"a.ts",type:"modify",ranges:[{start:1,end:1}]}]})).rejects.toThrow("Дождись завершения");
+  expect(task.cwd).toBe(before);
+  expect((await app.inject({method:"POST",url:"/api/threads/"+chatId+"/questions/"+commandQuestion.id+"/answer",headers:{authorization:"Bearer "+app.jwt.sign({id:"u1"})},payload:{answers:[{questionIndex:0,selected:["Отклонить"]}]}})).statusCode).toBe(200);
+  expect(JSON.parse((await commandPending).content[0].text).status).toBe("not_approved");oldQuestions.add(commandQuestion.id);
   const pending=call("taskflow_change_scope",{action:"propose",root:area,goal:"Исправить Telegram",files:[{path:"a.ts",type:"modify",ranges:[{start:1,end:1}]}]});
   const q=await vi.waitFor(()=>{const row=questionsOfChat(chatId).find(q=>!oldQuestions.has(q.id)&&q.status==="open"&&isWaiting(q.id));expect(row).toBeDefined();return row!;},{timeout:2000,interval:10});
   expect(q.payload_json).toContain(area);expect(q.payload_json).toContain("после локальной проверки");

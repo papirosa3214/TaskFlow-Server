@@ -10,6 +10,7 @@ import {createBashTool} from "@earendil-works/pi-coding-agent";
 import {randomUUID} from "node:crypto";
 import {realpath} from "node:fs/promises";
 import {posix} from "node:path";
+import {homedir} from "node:os";
 import {runOperation} from "../host/gateway.js";
 import {resolveWorkspaceMachine,acquireProjectWorkspace,settleProjectWorkspace,type WorkspaceLease} from "./workspaceDispatcher.js";
 import {ScopeVerifier,protectedScopePath,extensionSupported,type ScopeContext,type FileRule,type ExtensionJudge} from "./changeScopePolicy.js";
@@ -20,6 +21,7 @@ import {broadcastToUsers} from "../ws.js";
 import {roomAudience} from "../lib/chatAudience.js";
 import {waitForAnswer,deliverAnswer,liveInterruptEvent,liveResumeEvent} from "../lib/questionWait.js";
 import {currentToolIntent} from "./toolIntent.js";
+import {hostReadCommand,executeHostRead,safeHostReadPath} from "./scopedLiveRead.js";
 import type {Tool} from "./universalTaskflow.js";
 
 const response=(value:unknown)=>({content:[{type:"text",text:JSON.stringify(value)}]});
@@ -98,7 +100,7 @@ export async function createScopedAssistantTask(ctx:ScopeContext,judge:Extension
     terminalCalls++;
     return response({status:terminal,terminal:true,hint:"Пакет завершён. Больше не вызывай taskflow_change_scope и инструменты этой копии; дай итог или продолжай с доступными инструментами документов/памяти.",repeated:terminalCalls>1});
    }
-   if(busy)throw Error("Дождись завершения текущего действия над пакетом.");
+   if(busy||machineBusy||approvalBusy)throw Error("Дождись завершения текущего действия над пакетом.");
    signal?.throwIfAborted();busy=true;
    try{
     if(stage.directMode){
@@ -109,17 +111,20 @@ export async function createScopedAssistantTask(ctx:ScopeContext,judge:Extension
     }
     if(args.action==="propose"){
      if(typeof args.goal!=="string"||!Array.isArray(args.files))throw Error("Передай цель и весь список files с диапазонами.");
+     let prior:{context:ScopeContext;stage:ScopedGitStage;tools:typeof nativeTools}|undefined;
+     try{
      if(typeof args.root==="string"&&args.root!==ctx.root){
       if(scopeRequested||readOnlyContinuation)throw Error("Область уже зафиксирована согласованием. Для другой области нужно отдельное поручение.");
-      if(!posix.isAbsolute(args.root)||posix.normalize(args.root)!==args.root||protectedScopePath(args.root)||args.root==="/")throw Error("Укажи каноническую конкретную папку, не корень системы или секретный путь.");
+      if(!posix.isAbsolute(args.root)||posix.normalize(args.root)!==args.root||protectedScopePath(args.root)||["/","/home","/Users","/etc","/var","/usr","/opt","/srv","/root","/tmp",homedir()].includes(args.root))throw Error("Укажи каноническую конкретную папку, не корень системы или секретный путь.");
       if(!stage.machineOnly&&!stage.writeBlockReason){
        const inspected=await stage.inspect(verifier,"");
        if(inspected.result.changes.length)throw Error("В текущей копии есть правки. Сначала заверши их или отмени пакет; область не изменена.");
       }
+      safeHostReadPath(args.root);
       const nextContext:ScopeContext={...ctx,workspaceRoot:ctx.workspaceRoot??ctx.root,root:args.root,baseRevision:await selectedScopeRevision(args.root)};
       const next=await ScopedGitStage.prepare(nextContext,()=>approvedScopeFor(nextContext),()=>operationConfirmation(ctx.chatId));
       if(next.writeBlockReason){await next.dispose();throw Error(next.writeBlockReason);}
-      await stage.dispose();ctx=nextContext;stage=next;nativeTools=stage.tools();
+      prior={context:ctx,stage,tools:nativeTools};ctx=nextContext;stage=next;nativeTools=stage.tools();
      }
      if(stage.writeBlockReason)return response({status:"workspace_read_only",hint:stage.writeBlockReason});
      if(!operationConfirmation(ctx.chatId))return response({status:"confirmation_disabled",hint:"Работай в текущей изолированной копии; Qwen и вопрос владельцу отключены."});
@@ -130,9 +135,18 @@ export async function createScopedAssistantTask(ctx:ScopeContext,judge:Extension
       return prefix?{...rule,path:rule.path.slice(prefix.length)}:rule;
      });
      const rules:FileRule[]=[];
-     for(const rule of requested){if(!await stage.isFreeDocument(rule.path))rules.push(rule);}
-     if(!rules.length)return response({status:"approval_not_needed",hint:"Обычные документы не требуют разрешения. Создай или измени их, затем apply."});
-     return response(await askScope(args.goal,rules,args.related!==false,signal));
+     for(const rule of requested){if(rule.type==="delete"||!await stage.isFreeDocument(rule.path))rules.push(rule);}
+     if(!rules.length){if(prior){await prior.stage.dispose();prior=undefined;}return response({status:"approval_not_needed",hint:"Обычные документы не требуют разрешения. Создай или измени их, затем apply."});}
+     const decision=await askScope(args.goal,rules,args.related!==false,signal);
+     if(decision.status==="approved"||decision.status==="open"||decision.status==="confirmation_disabled"){
+      if(prior){await prior.stage.dispose();prior=undefined;}
+     }
+     return response(decision);
+     }finally{
+      // A declined or malformed proposal must not publish the model-selected
+      // stage to subsequent tools. Preserve the old working area instead.
+      if(prior){await stage.dispose();ctx=prior.context;stage=prior.stage;nativeTools=prior.tools;}
+     }
     }
     if(args.action==="status"){
      if(stage.writeBlockReason)return response({status:"workspace_read_only",hint:stage.writeBlockReason});
@@ -239,7 +253,7 @@ export async function createScopedAssistantTask(ctx:ScopeContext,judge:Extension
   if(tool.name!=="bash"||readOnlyContinuation)return {...tool,async execute(id:string,args:any,signal?:AbortSignal,onUpdate?:any){if(busy)throw Error("Дождись завершения согласования области.");return activeTool().execute(id,args,signal,onUpdate);}};
   return {...tool,description:stage.directMode?
    "Bash на реальной Linux-ВМ с обычными правами пользователя. Подтверждения отключены владельцем. Работает сеть, cwd — выбранная реальная папка; команды выполняются сразу. Для Mac укажи machine=mac, сервер назначит каталог и ветку.":
-   tool.description+" target=workspace (по умолчанию) — проверяемая рабочая копия для точных правок. target=machine — реальная Linux-ВМ, сеть и файловая система с правами пользователя. Сервер покажет владельцу весь точный скрипт одним вопросом и выполнит только после согласия. Объединяй связанные команды в один скрипт; заранее не спрашивай вторым вопросом." + " Для подключённого Mac передай machine=mac: сервер сам назначит рабочую ветку и каталог; не создавай worktree вручную.",
+   tool.description+" target=workspace (по умолчанию) — проверяемая рабочая копия для точных правок. target=machine — реальная Linux-ВМ, сеть и файловая система с правами пользователя. Распознанные сервером диагностические команды выполняются сразу. Для изменения кода выбери единый root в taskflow_change_scope; скрипт с непроверяемыми эффектами вне пакета выполняется после отдельного согласования." + " Для подключённого Mac передай machine=mac: сервер сам назначит рабочую ветку и каталог; не создавай worktree вручную.",
    parameters:Type.Object({...((tool.parameters as any).properties),target:Type.Optional(Type.Union([Type.Literal("workspace"),Type.Literal("machine")])),
     machine:Type.Optional(Type.String({description:"Имя или id подключённой машины, например mac. Без него Linux-ВМ."})),
     cwd:Type.Optional(Type.String({description:"Каноническая папка подключённой машины, если корней несколько."}))}),
@@ -285,19 +299,24 @@ export async function createScopedAssistantTask(ctx:ScopeContext,judge:Extension
     if(machineBusy||busy||(closed&&terminal!=="applied"))throw Error("Дождись завершения текущего действия.");
     if(typeof args.command!=="string"||!args.command.trim())throw Error("Передай command — точный скрипт Bash.");
     machineBusy=true;
-    const command=args.command,timeout=args.timeout;
+    const command=args.command,timeout=args.timeout,executionContext=ctx,executionRoot=ctx.root;
     try{
-     assertScopeOwnerRequest(ctx);
+     assertScopeOwnerRequest(executionContext);
      signal?.throwIfAborted();
      if(await realpath(ctx.root)!==ctx.root)throw Error("Рабочая папка изменилась.");
+     const diagnostic=hostReadCommand(command);
+     if(diagnostic){
+      const answer=await executeHostRead(diagnostic,signal,timeout,ctx.root);
+      return {content:[{type:"text",text:answer.output+"\nКод выхода: "+answer.exitCode}],isError:answer.exitCode!==0};
+     }
      const revision=await selectedScopeRevision(ctx.root);
      const approved=await approveOperation("Команда Linux","Выполнить скрипт на "+ctx.machineId+" в "+ctx.root+"?\n"+command,
       "Разрешить команду","Точный скрипт; ревизия: "+revision+(timeout===undefined?"":"\nТаймаут: "+timeout+" с."),signal);
      if(!approved)return response({status:"not_approved",hint:"Команда не выполнена: владелец не подтвердил точный скрипт."});
-     if(await selectedScopeRevision(ctx.root)!==revision)throw Error("Рабочая папка или ревизия изменилась после согласования.");
+     if(ctx!==executionContext||await selectedScopeRevision(executionRoot)!==revision)throw Error("Рабочая папка или ревизия изменилась после согласования.");
      assertScopeOwnerRequest(ctx);signal?.throwIfAborted();
      if(await realpath(ctx.root)!==ctx.root)throw Error("Рабочая папка изменилась до исполнения.");
-     return await createBashTool(ctx.root,machineShellOptions()).execute(id,{command,...(timeout===undefined?{}:{timeout})},signal,onUpdate);
+     return await createBashTool(executionRoot,machineShellOptions()).execute(id,{command,...(timeout===undefined?{}:{timeout})},signal,onUpdate);
     }finally{machineBusy=false;}
    }};
  });

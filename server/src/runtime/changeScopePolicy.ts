@@ -38,8 +38,14 @@ export function validScopePath(value:string):string {
  return value;
 }
 // Raw credentials and key files do not enter the normal code-change package.
+// One sensitive path boundary for both real inspection and staging. Do not copy
+// credentials or database/session files into an agent-readable working snapshot.
 export function protectedScopePath(path:string){
- return path.split("/").some(part=>/^\.env(?:\.|$)|^\.ssh$|^\.gnupg$|^credentials(?:\.|$)|\.(?:pem|p12|pfx|key|age)$/i.test(part));
+ const blockedRoots=["/proc","/sys","/dev","/run","/var/lib","/etc/ssl/private"];
+ const sensitiveName=/^(?:\.git|\.aws|\.azure|\.kube|\.docker|\.netrc|\.npmrc|\.pypirc|\.password-store|gcloud|keychains?|secrets?|tokens?|credentials?|auth)(?:$|\.(?:json|ya?ml|toml|ini|txt|db|sqlite3?|conf|cfg)(?:\.|$))|^id_(?:rsa|dsa|ecdsa|ed25519)(?!\.pub$)|\.(?:session|sqlite3?|db)(?:$|[-.])/i;
+ return path==="/"||/(?:^|\/)\.config\/gh\/hosts\.ya?ml(?:$|[.-])/.test(path)||blockedRoots.some(root=>path===root||path.startsWith(root+"/"))||
+  /^\/etc\/(?:shadow|gshadow|security\/opasswd)(?:$|[-.])/.test(path)||
+  path.split("/").some(part=>/^\.env(?:\.|$)|^\.ssh$|^\.gnupg$|^credentials(?:\.|$)|\.(?:pem|p12|pfx|key|age)$/i.test(part)||sensitiveName.test(part));
 }
 function validEntry(e:SnapshotEntry) {
  return Number.isSafeInteger(e.mode)&&(typeof e.text==="string"
@@ -206,8 +212,8 @@ async function actualChanges(base:TreeSnapshot,staged:TreeSnapshot,live:TreeSnap
  * The caller determines freePaths from actual live filesystem ancestry; all other paths fail closed. */
 export async function verifySelectiveWithoutGrant(base:TreeSnapshot,staged:TreeSnapshot,live:TreeSnapshot,freePaths:ReadonlySet<string>){
  const changes=await actualChanges(base,staged,live);
- const out=changes.map(c=>({...c,decision:(!protectedScopePath(c.path)&&c.kind!=="mode"&&freePaths.has(c.path)?"approved":"owner") as Decision,
-   reason:freePaths.has(c.path)&&c.kind!=="mode"?"Обычный документ вне кодовой базы.":"Защищённое изменение требует согласованного пакета."}));
+ const out=changes.map(c=>({...c,decision:(!protectedScopePath(c.path)&&c.kind!=="mode"&&c.kind!=="delete"&&freePaths.has(c.path)?"approved":"owner") as Decision,
+   reason:freePaths.has(c.path)&&c.kind!=="mode"&&c.kind!=="delete"?"Обычный документ вне кодовой базы.":"Защищённое изменение требует согласованного пакета."}));
  return {allowed:out.every(c=>c.decision==="approved"),changes:out};
 }
 export async function verifyWithoutConfirmation(base:TreeSnapshot,staged:TreeSnapshot,live:TreeSnapshot){
@@ -260,7 +266,7 @@ export class ScopeVerifier {
   const out:ChangeDecision[]=[];
   const extra:Candidate[]=[];
   for(const c of changes){
-   if(!protectedScopePath(c.path)&&c.kind!=="mode"&&freePaths.has(c.path)){out.push({...c,decision:"approved",reason:"Обычный документ вне кодовой базы."});continue;}
+   if(!protectedScopePath(c.path)&&c.kind!=="mode"&&c.kind!=="delete"&&freePaths.has(c.path)){out.push({...c,decision:"approved",reason:"Обычный документ вне кодовой базы."});continue;}
    if(this.ownerExtensions.has(p.id+":"+c.id)&&extensionSupported(c)){out.push({...c,decision:"approved",reason:"Точное дополнение согласовано владельцем."});continue;}
    if(covers(p.rules.find(r=>r.path===c.path),c)){out.push({...c,decision:"approved",reason:"Диапазон согласован владельцем."});continue;}
    if(!p.related||!eligible(c)){out.push({...c,decision:"owner",reason:"Выход за область исходного разрешения."});continue;}

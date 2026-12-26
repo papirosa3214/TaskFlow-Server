@@ -1,5 +1,5 @@
 import {describe,expect,it,vi} from "vitest";
-import {createScopeProposal,scopeQuestion,approveScope,ScopeVerifier,type ScopeContext,type TreeSnapshot} from "../src/runtime/changeScopePolicy.js";
+import {createScopeProposal,scopeQuestion,approveScope,ScopeVerifier,verifySelectiveWithoutGrant,type ScopeContext,type TreeSnapshot} from "../src/runtime/changeScopePolicy.js";
 
 const ctx:ScopeContext={chatId:"chat",roleId:"u-secretary",requestId:"req",machineId:"server-110",root:"/projects/app",baseRevision:"base"};
 const tree=(files:Record<string,string>):TreeSnapshot=>new Map(Object.entries(files).map(([path,text])=>[path,{text,mode:0o644}]));
@@ -59,6 +59,11 @@ describe("одно согласование и проверка фактичес
   expect((await verifier.verify(grant,ctx,base,changed,base,"need dependency",3000)).allowed).toBe(true);
   const different=tree({"src/A.ts":"a\nB\nc\nd\ne\nf\n","src/B.ts":"first\nother\nlast\n","config/credentials.json":"{}\n"});
   expect((await verifier.verify(grant,ctx,base,different,base,"need dependency",3000)).allowed).toBe(false);
+ });
+ it("deletion of ordinary document still requires owner consent",async()=>{
+  const b=tree({"report.md":"owner document\n"});
+  const result=await verifySelectiveWithoutGrant(b,tree({}),b,new Set(["report.md"]));
+  expect(result.allowed).toBe(false);expect(result.changes[0].decision).toBe("owner");
  });
  it("не принимает обход пути и вставку вне согласованного участка",async()=>{
   expect(()=>createScopeProposal(ctx,"x",[{path:"../outside",type:"modify",ranges:[{start:1,end:1}]}],base,true,1000)).toThrow();

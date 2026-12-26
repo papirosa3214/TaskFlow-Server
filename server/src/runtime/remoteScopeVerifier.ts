@@ -1,5 +1,5 @@
-import {ScopeVerifier,protectedScopePath,validScopePath,scopeSnapshotHash,scopeEntryHash,createScopeProposal,verifySelectiveWithoutGrant,verifyWithoutConfirmation,
- type ScopeContext,type TreeSnapshot,type SnapshotEntry,type FileRule,type ApprovedScope,type ExtensionJudge} from "./changeScopePolicy.js";
+import {ScopeVerifier,extensionSupported,protectedScopePath,validScopePath,scopeSnapshotHash,scopeEntryHash,createScopeProposal,verifySelectiveWithoutGrant,verifyWithoutConfirmation,
+ type ScopeContext,type TreeSnapshot,type SnapshotEntry,type FileRule,type Candidate,type ApprovedScope,type ExtensionJudge} from "./changeScopePolicy.js";
 
 type BaseContext=Omit<ScopeContext,"baseRevision">;
 type Snapshot={revision:string;files:unknown[]};
@@ -44,10 +44,12 @@ export type RemoteScopeBridge={
  ask:(context:ScopeContext,goal:string,rules:FileRule[],snapshot:TreeSnapshot,related:boolean,signal:AbortSignal)=>Promise<ApprovedScope>;
  grant:(context:ScopeContext)=>ApprovedScope;
  judge:ExtensionJudge;
+ askExtension?:(grant:ApprovedScope,changes:readonly Candidate[],signal:AbortSignal)=>Promise<boolean>;
 };
 export function createRemoteScopeVerifier(binding:BaseContext,bridge:RemoteScopeBridge){
  const verifier=new ScopeVerifier(bridge.judge);let original:{context:ScopeContext;tree:TreeSnapshot}|undefined;
  let closed=false;
+ const refusedExtensions=new Set<string>();
  const context=(revision:string):ScopeContext=>({...binding,baseRevision:revision});
  return {
   async execute(args:Record<string,unknown>,signal:AbortSignal){
@@ -74,8 +76,24 @@ export function createRemoteScopeVerifier(binding:BaseContext,bridge:RemoteScope
     const confirmed=bridge.confirmed();let grant:ApprovedScope|undefined;
     if(confirmed)try{grant=bridge.grant(ctx);}catch{/* exact verifier rejects protected changes */}
     const reason=typeof args.reason==="string"?args.reason:"";
-    const verdict=!confirmed?await verifyWithoutConfirmation(actualBase,stage.tree,live.tree):
+    let verdict=!confirmed?await verifyWithoutConfirmation(actualBase,stage.tree,live.tree):
       grant?await verifier.verify(grant,ctx,actualBase,stage.tree,live.tree,reason,Date.now(),free,original?.tree??actualBase):await verifySelectiveWithoutGrant(actualBase,stage.tree,live.tree,free);
+    if(confirmed&&grant?.proposal.related&&!verdict.allowed&&bridge.askExtension){
+     const blocked=verdict.changes.filter(c=>c.decision!=="approved"&&c.decision!=="related");
+     if(blocked.length&&blocked.length<=50&&blocked.every(c=>c.decision==="owner"&&extensionSupported(c))){
+      const key=grant.proposal.id+":"+blocked.map(c=>c.id).sort().join(":");
+      if(!refusedExtensions.has(key)){
+       const allowed=await bridge.askExtension(grant,blocked,signal);
+       signal.throwIfAborted();
+       if(allowed&&bridge.confirmed()){
+        const current=bridge.grant(ctx);
+        if(current.proposal.id!==grant.proposal.id)throw Error("Пакет изменился после согласования.");
+        verifier.recordOwnerExtension(current,blocked);
+        verdict=await verifier.verify(current,ctx,actualBase,stage.tree,live.tree,reason,Date.now(),free,original?.tree??actualBase);
+       }else refusedExtensions.add(key);
+      }
+     }
+    }
     signal.throwIfAborted();
     if(bridge.confirmed()!==confirmed)throw Error("Режим подтверждения изменился; повтори проверку.");
     if(confirmed&&grant)bridge.grant(ctx); // revoke after asynchronous review must fail

@@ -12,8 +12,6 @@ import {protectedScopePath} from "./changeScopePolicy.js";
 const env={PATH:"/usr/bin:/bin",LANG:"C",LC_ALL:"C",HOME:"/tmp"};
 const exec=promisify(execFile);
 const MAX_FILE_BYTES=32*1024*1024;
-const sensitiveName=/^(?:\.git|\.aws|\.azure|\.kube|\.docker|\.netrc|\.npmrc|\.pypirc|\.password-store|gcloud|keychains?|secrets?|tokens?|credentials?|auth)(?:$|\.(?:json|ya?ml|toml|ini|txt|db|sqlite3?|conf|cfg)(?:\.|$))|^id_(?:rsa|dsa|ecdsa|ed25519)(?!\.pub$)|\.(?:session|sqlite3?|db)(?:$|[-.])/i;
-const blockedRoots=["/proc","/sys","/dev","/run","/var/lib","/etc/ssl/private"];
 const secretGlobs=[
  "!.git","!.git/**","!.env*","!.ssh","!.ssh/**","!.gnupg","!.gnupg/**",
  "!credentials*","!*.pem","!*.p12","!*.pfx","!*.key","!*.age",
@@ -27,11 +25,7 @@ const secretGlobs=[
  ...["credentials","secret","secrets","token","tokens","auth"].flatMap(n=>["json","yaml","yml","toml","ini","txt","conf","cfg"].map(ext=>"!"+n+"."+ext)),
 ];
 const within=(root:string,path:string)=>path===root||path.startsWith(root+sep);
-function deniedPath(path:string){
- return path==="/"||blockedRoots.some(root=>within(root,path))||
-  protectedScopePath(path)||path.split(sep).some(part=>sensitiveName.test(part))||
-  /^\/etc\/(?:shadow|gshadow|security\/opasswd)(?:$|[-.])/.test(path);
-}
+function deniedPath(path:string){return protectedScopePath(path);}
 
 /** Absolute canonical path, no secret path components, links, or special files.
  * No following a final symlink or traversing one in a directory ancestor. */

@@ -133,7 +133,7 @@ function asEntry(buffer:Buffer,mode:number):SnapshotEntry {
 }
 async function safeLink(root:string,file:string){
  const target=await readlink(file);
- if(isAbsolute(target)||!within(root,resolve(file,"..",target))||!within(root,await realpath(file)))
+ if(isAbsolute(target)||!within(root,resolve(file,"..",target))||!within(root,await realpath(file))||protectedScopePath(await realpath(file)))
   throw Error("Ссылка выходит за границы копии: "+relative(root,file));
  return target;
 }
@@ -196,7 +196,7 @@ export class ScopedGitStage {
  static async prepare(context:ScopeContext,approval:()=>ApprovedScope,confirmation:()=>boolean=()=>true,readOnly=false){
   if(process.platform!=="linux"||context.machineId!=="server-110")throw Error("Локальная изоляция доступна только на Linux .110.");
   const root=await realpath(context.root);
-  if(root!==context.root||!(await lstat(root)).isDirectory())throw Error("Выбери каноническую рабочую папку.");
+  if(root!==context.root||protectedScopePath(root)||!(await lstat(root)).isDirectory())throw Error("Выбери каноническую рабочую папку.");
   if(await selectedScopeRevision(root)!==context.baseRevision)throw Error("Ревизия выбранной папки изменилась.");
   const indexed=await indexApply(root);
   const writeBlockReason=indexed&&(await git(root,["diff","--cached","--name-only"])).trim()
@@ -219,7 +219,7 @@ export class ScopedGitStage {
      }
      continue;
     }
-    if(!st.isFile())throw Error("Необычный тип файла: "+rel);
+    if(!st.isFile()||st.nlink!==1)throw Error("Необычный тип файла: "+rel);
     bytes+=st.size;if(bytes>SCOPE_TOTAL_BYTES)throw Error("Проект превышает предел полного снимка.");
     const data=await readFile(src);
     for(const d of [baseDir,stageDir]){
@@ -431,7 +431,7 @@ export class ScopedGitStage {
    let grant:ApprovedScope|undefined;
    if(confirmed)try{grant=this.assertGrant();}catch{/* no valid grant: protected changes will be rejected */}
    const result=!confirmed?await verifyWithoutConfirmation(this.baseline,staged,live):grant?await verifier.verify(grant,this.context,this.baseline,staged,live,reason,Date.now(),freePaths):await verifySelectiveWithoutGrant(this.baseline,staged,live,freePaths);
-   const requiresGrant=confirmed&&result.changes.some(c=>c.kind==="mode"||!freePaths.has(c.path));
+   const requiresGrant=confirmed&&result.changes.some(c=>c.kind==="mode"||c.kind==="delete"||!freePaths.has(c.path));
    return {result,staged,confirmed,requiresGrant,freePaths};
   }finally{this.sealed=false;}
  }

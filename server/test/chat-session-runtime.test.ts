@@ -759,3 +759,48 @@ it("running background command keeps the Secretary plan active after the initial
   expect(chatPlanView("chat-direct","u-secretary")!.current_item_id).toBe("wait");
  } finally {jobs.stop(job.id);spy.mockRestore();}
 });
+
+it("Assistant active ceiling excludes genuine owner wait and resumes the same prompt",async()=>{
+ const {mkdtemp,rm}=await import("node:fs/promises");
+ const {tmpdir}=await import("node:os");
+ const {join}=await import("node:path");
+ const {questionsOfChat}=await import("../src/lib/chatQuestions.js");
+ const {isWaiting}=await import("../src/lib/questionWait.js");
+ const root=await mkdtemp(join(tmpdir(),"tf-active-ceiling-"));
+ const chatId=randomUUID(),messageId=randomUUID();
+ const abort=new AbortController();
+ vi.stubEnv("TASKFLOW_SCOPED_ASSISTANT_CHAT_ID",chatId);
+ withOwnerChatCreation("owner-test",()=>{
+  db.prepare("INSERT INTO chats(id,title,kind,created_by) VALUES(?,?,?,?)").run(chatId,"Timer fixture","direct","owner-test");
+ });
+ db.prepare("INSERT INTO chat_members(chat_id,member_id) VALUES(?,?),(?,?)").run(chatId,"owner-test",chatId,"u-secretary");
+ db.prepare("INSERT INTO chat_messages(id,chat_id,from_user_id,text) VALUES(?,?,?,?)").run(messageId,chatId,"owner-test","Timer fixture");
+ budgetPromptHook=async session=>{
+  const name="taskflow_ask_user_question",toolCallId="owner-wait";
+  const args={questions:[{question:"Proceed?",options:[{label:"Yes"},{label:"No"}]}]};
+  const tool=session.options.customTools.find((t:any)=>t.name===name);
+  expect(tool).toBeDefined();
+  session.emit({type:"tool_execution_start",toolCallId,toolName:name,args});
+  const result=await tool.execute(toolCallId,args,abort.signal);
+  session.emit({type:"tool_execution_end",toolCallId,toolName:name,args,result});
+ };
+ // A real, persisted question is produced through the runtime tool path.
+ // No real provider/model call: this file substitutes the SDK prompt only.
+ const run=startChatRun({chatId,role:"secretary",roleId:"u-secretary",messageId,prompt:"Timer fixture",assignedWorkspace:{cwd:root,name:"fixture",branch:null},timeoutMs:800,idleMs:0});
+ run.catch(()=>{});
+ try{
+  const question=await vi.waitFor(()=>{
+   const q=questionsOfChat(chatId).find(q=>q.status==="open"&&isWaiting(q.id));
+   expect(q).toBeDefined();return q!;
+  },{timeout:5000,interval:10});
+  await new Promise(resolve=>setTimeout(resolve,1100));
+  expect(fakeSessions[0].abort).not.toHaveBeenCalled();
+  const response=await app!.inject({method:"POST",url:`/api/threads/${chatId}/questions/${question.id}/answer`,headers:{authorization:"Bearer "+app!.jwt.sign({id:"owner-test"})},payload:{answers:[{questionIndex:0,selected:["Yes"]}]}});
+  expect(response.statusCode,response.body).toBe(200);
+  await expect(run).resolves.toMatchObject({text:"какой-то ответ"});
+  expect(fakeSessions[0].prompt).toHaveBeenCalledTimes(1);
+ }finally{
+  abort.abort();await run.catch(()=>{});vi.unstubAllEnvs();
+  db.prepare("DELETE FROM chats WHERE id=?").run(chatId);await rm(root,{recursive:true,force:true});
+ }
+});

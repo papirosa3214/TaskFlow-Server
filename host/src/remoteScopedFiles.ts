@@ -12,7 +12,12 @@ type Rule={path:string;type:"create"|"modify"|"delete";ranges?:Array<{start:numb
 const exec=promisify(execFile);
 const digest=(s:string)=>createHash("sha256").update(s).digest("hex");
 const hash=(tree:ReadonlyMap<string,Entry>)=>digest(JSON.stringify([...tree].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([p,e])=>[p,digest(JSON.stringify([e.mode,digest(e.text)]))])));
-const protectedPath=(p:string)=>p.split("/").some(part=>/^\.env(?:\.|$)|^\.ssh$|^\.gnupg$|^\.git$|^credentials(?:\.|$)|\.(?:pem|p12|pfx|key|age)$/i.test(part));
+// Mirror the server-side protectedScopePath boundary for the native host
+// before any file is transferred or copied; both verifiers reject secret trees.
+const protectedPath=(p:string)=>{
+ const sensitive=/^(?:\.git|\.aws|\.azure|\.kube|\.docker|\.netrc|\.npmrc|\.pypirc|\.password-store|gcloud|keychains?|secrets?|tokens?|credentials?|auth)(?:$|\.(?:json|ya?ml|toml|ini|txt|db|sqlite3?|conf|cfg)(?:\.|$))|^id_(?:rsa|dsa|ecdsa|ed25519)(?!\.pub$)|\.(?:session|sqlite3?|db)(?:$|[-.])/i;
+ return /(?:^|\/)\.config\/gh\/hosts\.ya?ml(?:$|[.-])/.test(p)||p.split("/").some(part=>/^\.env(?:\.|$)|^\.ssh$|^\.gnupg$|^\.git$|^credentials(?:\.|$)|\.(?:pem|p12|pfx|key|age)$/i.test(part)||sensitive.test(part));
+};
 const git=async(cwd:string,args:string[])=>(await exec("/usr/bin/git",["-c","core.hooksPath=/dev/null",...args],{cwd,encoding:"utf8",timeout:10000,maxBuffer:2*1024*1024,env:{PATH:"/usr/bin:/bin",LC_ALL:"C",GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:"/dev/null",GIT_TERMINAL_PROMPT:"0"}})).stdout;
 
 async function revision(root:string){
@@ -24,8 +29,9 @@ async function revision(root:string){
 
 export async function createRemoteScopedFiles(options:{root:string;confirmation:boolean;signal?:AbortSignal;request:(args:Record<string,unknown>)=>Promise<Record<string,unknown>>}){
  const root=options.root,originalRevision=await revision(root);
+ if(options.confirmation&&protectedPath(root))throw Error("Защищённая папка требует отдельного действия.");
  const base=new Map<string,Entry>(),stage=new Map<string,Entry>(),tracked=new Set<string>();
- let grant=false,applied=false,verifying=false;
+ let grant=false,relatedAllowed=false,applied=false,verifying=false;
  const normalize=(input:string)=>{
   if(typeof input!=="string"||input.includes("\0"))throw Error("Некорректный путь.");
   const p=path.relative(root,path.resolve(root,input)).split(path.sep).join("/");
@@ -47,11 +53,11 @@ export async function createRemoteScopedFiles(options:{root:string;confirmation:
   const target=await filename(p,true);
   const st=await fs.lstat(target).catch((e:NodeJS.ErrnoException)=>e.code==="ENOENT"?null:Promise.reject(e));
   if(!st)return undefined;
-  if(!st.isFile()||st.size>512*1024||(st.mode&0o7000)!==0)throw Error("Нужен обычный небольшой текстовый файл.");
+  if(!st.isFile()||st.nlink!==1||st.size>512*1024||(st.mode&0o7000)!==0)throw Error("Нужен обычный небольшой текстовый файл.");
   const handle=await fs.open(target,fsc.O_RDONLY|fsc.O_NOFOLLOW|fsc.O_NONBLOCK);
   try{
    const before=await handle.stat();
-   if(!before.isFile()||before.size>512*1024)throw Error("Файл изменился.");
+   if(!before.isFile()||before.nlink!==1||before.size>512*1024)throw Error("Файл изменился.");
    const buffer=Buffer.alloc(before.size+1);
    let count=0;while(count<buffer.length){const read=await handle.read(buffer,count,buffer.length-count,count);if(!read.bytesRead)break;count+=read.bytesRead;}
    const after=await handle.stat();
@@ -69,9 +75,10 @@ export async function createRemoteScopedFiles(options:{root:string;confirmation:
  async function capture(p:string){
   check();
   if(tracked.has(p))return;
-  if(grant)throw Error("Файл не входил в согласованный пакет; новые защищённые диапазоны не добавляются молча.");
+  if(grant&&!relatedAllowed)throw Error("Файл не входил в согласованный пакет.");
   if(tracked.size>=50)throw Error("Пакет должен включать до 50 файлов.");
   const entry=await liveEntry(p);
+  if(grant&&!entry)throw Error("Создание нового файла требует отдельного согласования.");
   tracked.add(p);if(entry){base.set(p,entry);stage.set(p,{...entry});}
  }
  async function isFree(p:string){
@@ -96,10 +103,10 @@ export async function createRemoteScopedFiles(options:{root:string;confirmation:
   const normalized=files.map(rule=>({...rule,path:normalize(rule.path)}));
   for(const rule of normalized)await capture(rule.path);
   const protectedRules:Rule[]=[];
-  for(const rule of normalized)if(!await isFree(rule.path))protectedRules.push(rule);
+  for(const rule of normalized)if(rule.type==="delete"||!await isFree(rule.path))protectedRules.push(rule);
   if(!protectedRules.length)return {status:"approval_not_needed"};
   const r=await options.request({action:"propose",goal,files:protectedRules,related,base:wire(base)});
-  grant=r.status==="approved";return r;
+  grant=r.status==="approved";relatedAllowed=grant&&related;return r;
  }
  async function write(input:string,text:string){
   const p=normalize(input);await canWrite(p);
@@ -148,6 +155,7 @@ export async function createRemoteScopedFiles(options:{root:string;confirmation:
     if(rel!==path.relative(directory,path.resolve(directory,rel))||rel.startsWith("..")||ignored(rel))throw Error("Некорректный путь в снимке.");
     const src=path.join(directory,rel),stat=await fs.lstat(src).catch((e:NodeJS.ErrnoException)=>e.code==="ENOENT"?null:Promise.reject(e));
     if(!stat||!stat.isFile()||stat.isSymbolicLink())continue;
+    if(stat.nlink!==1)throw Error("Файл имеет дополнительные жёсткие ссылки: "+rel);
     if(await fs.realpath(src)!==src)throw Error("Ссылка в копии команды.");
     bytes+=stat.size;if(bytes>128*1024*1024)throw Error("Копия команды превысила 128 МиБ. Выбери более узкую папку.");
     const data=await fs.readFile(src);
@@ -176,7 +184,7 @@ export async function createRemoteScopedFiles(options:{root:string;confirmation:
    const updates=new Map<string,Entry|undefined>();
    for(const p of new Set([...before.keys(),...after.keys()])){
     if(JSON.stringify(before.get(p))===JSON.stringify(after.get(p)))continue;
-    if(grant&&!tracked.has(p))throw Error("Bash изменил файл вне согласованного пакета: "+p);
+    if(grant&&!tracked.has(p)&&(!relatedAllowed||!originals.has(p)||!after.has(p)))throw Error("Создание, удаление или изменение за пределом пакета требует отдельного согласования: "+p);
     const entry=after.get(p);
     if(entry){
      if(entry.size>512*1024)throw Error("Команда изменила слишком большой текстовый файл: "+p);

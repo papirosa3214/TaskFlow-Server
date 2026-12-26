@@ -263,3 +263,54 @@ it.skipIf(process.platform!=="linux")("ordinary Assistant uses a server-managed 
   }finally{await direct.finishTurn(false);}
  }finally{run.mockRestore();onlineSpy.mockRestore();resolveSpy.mockRestore();await app.close();await rm(root,{recursive:true,force:true});}
 },30000);
+
+it.skipIf(process.platform!=="linux")("one selected area outside the chat folder authorizes exact and related text changes",async()=>{
+ const app=await buildApp(),parent=await realpath(await mkdtemp(join(tmpdir(),"tf-scope-area-")));
+ const root=join(parent,"thread"),area=join(parent,"telegram");
+ await mkdir(root);await mkdir(area);await writeFile(join(area,"a.ts"),"old\n");await writeFile(join(area,"b.ts"),"old\n");await writeFile(join(area,"c.ts"),"keep\n");
+ const {selectedScopeRevision}=await import("../src/runtime/scopedGitStage.js");
+ const {setOperationConfirmation}=await import("../src/runtime/operationConfirmation.js");
+ const chatId="chat-secretary",roleId="u-secretary",requestId="area-scope-fixture";
+ setOperationConfirmation(chatId,true);
+ db.prepare("INSERT INTO chat_messages(id,from_user_id,channel,chat_id,text) VALUES(?,?,?,?,?)").run(requestId,"u1","chat",chatId,"Исправь Telegram");
+ const judge=vi.fn(async(e:any)=>e.candidates.map((c:any)=>({id:c.id,verdict:"related",reason:"Зависимый тест",confidence:0.99})));
+ const task=await createScopedAssistantTask({chatId,roleId,requestId,machineId:"server-110",root,baseRevision:await selectedScopeRevision(root)},judge);
+ const call=(name:string,args:any)=>task.tools.find(t=>t.name===name)!.execute("area",args);
+ const oldQuestions=new Set(questionsOfChat(chatId).map(q=>q.id));
+ try{
+  const before=task.cwd;
+  const secretRoot=join(parent,".aws");await mkdir(secretRoot);await writeFile(join(secretRoot,"hosts.yml"),"not a real credential");
+  await expect(call("taskflow_change_scope",{action:"propose",root:secretRoot,goal:"wrong",files:[{path:"hosts.yml",type:"modify",ranges:[{start:1,end:1}]}]})).rejects.toThrow();
+  await expect(call("taskflow_change_scope",{action:"propose",root:area,goal:"wrong",files:[{path:"missing.ts",type:"modify",ranges:[{start:1,end:1}]}]})).rejects.toThrow();
+  expect(task.cwd).toBe(before);
+  const readOnly=await call("bash",{target:"machine",command:"pwd"});expect(readOnly.content[0].text).toContain(root);
+  expect(questionsOfChat(chatId).filter(q=>!oldQuestions.has(q.id))).toHaveLength(0);
+  const commandPending=call("bash",{target:"machine",command:"printf harmless"});
+  const commandQuestion=await vi.waitFor(()=>{const row=questionsOfChat(chatId).find(q=>!oldQuestions.has(q.id)&&q.status==="open"&&isWaiting(q.id));expect(row).toBeDefined();return row!;},{timeout:2000,interval:10});
+  await expect(call("taskflow_change_scope",{action:"propose",root:area,goal:"Concurrent switch",files:[{path:"a.ts",type:"modify",ranges:[{start:1,end:1}]}]})).rejects.toThrow("Дождись завершения");
+  expect(task.cwd).toBe(before);
+  expect((await app.inject({method:"POST",url:"/api/threads/"+chatId+"/questions/"+commandQuestion.id+"/answer",headers:{authorization:"Bearer "+app.jwt.sign({id:"u1"})},payload:{answers:[{questionIndex:0,selected:["Отклонить"]}]}})).statusCode).toBe(200);
+  expect(JSON.parse((await commandPending).content[0].text).status).toBe("not_approved");oldQuestions.add(commandQuestion.id);
+  const pending=call("taskflow_change_scope",{action:"propose",root:area,goal:"Исправить Telegram",files:[{path:"a.ts",type:"modify",ranges:[{start:1,end:1}]}]});
+  const q=await vi.waitFor(()=>{const row=questionsOfChat(chatId).find(q=>!oldQuestions.has(q.id)&&q.status==="open"&&isWaiting(q.id));expect(row).toBeDefined();return row!;},{timeout:2000,interval:10});
+  expect(q.payload_json).toContain(area);expect(q.payload_json).toContain("после локальной проверки");
+  const approved=await app.inject({method:"POST",url:"/api/threads/"+chatId+"/questions/"+q.id+"/answer",headers:{authorization:"Bearer "+app.jwt.sign({id:"u1"})},payload:{answers:[{questionIndex:0,selected:["Разрешить пакет"]}]}});
+  expect(approved.statusCode,approved.body).toBe(200);
+  expect(JSON.parse((await pending).content[0].text).status).toBe("approved");
+  await call("write",{path:"/workspace/a.ts",content:"new\n"});
+  await call("write",{path:"/workspace/b.ts",content:"new\n"});
+  expect(await readFile(join(area,"a.ts"),"utf8")).toBe("old\n");
+  await expect(call("taskflow_change_scope",{action:"propose",root,goal:"Сменить область",files:[{path:"c.ts",type:"create"}]})).rejects.toThrow();
+  await call("bash",{command:"rm c.ts"});
+  const extraPending=call("taskflow_change_scope",{action:"apply",reason:"Изменение b необходимо для Telegram"});
+  const extra=await vi.waitFor(()=>{const row=questionsOfChat(chatId).find(x=>x.id!==q.id&&!oldQuestions.has(x.id)&&x.status==="open"&&isWaiting(x.id));expect(row).toBeDefined();return row!;},{timeout:2000,interval:10});
+  expect(extra.payload_json).toContain("c.ts — УДАЛИТЬ");expect(await readFile(join(area,"c.ts"),"utf8")).toBe("keep\n");
+  const denied=await app.inject({method:"POST",url:"/api/threads/"+chatId+"/questions/"+extra.id+"/answer",headers:{authorization:"Bearer "+app.jwt.sign({id:"u1"})},payload:{answers:[{questionIndex:0,selected:["Отклонить"]}]}});
+  expect(denied.statusCode,denied.body).toBe(200);expect(JSON.parse((await extraPending).content[0].text).status).toBe("rejected");
+  expect(JSON.parse((await call("taskflow_change_scope",{action:"apply",reason:"Изменение b необходимо для Telegram"})).content[0].text).status).toBe("rejected");
+  await call("write",{path:"/workspace/c.ts",content:"keep\n"});
+  expect(JSON.parse((await call("taskflow_change_scope",{action:"apply",reason:"Изменение b необходимо для Telegram"})).content[0].text).status).toBe("applied");
+  expect(await readFile(join(area,"a.ts"),"utf8")).toBe("new\n");expect(await readFile(join(area,"b.ts"),"utf8")).toBe("new\n");
+  expect(judge).toHaveBeenCalledTimes(1);expect(questionsOfChat(chatId).filter(q=>!oldQuestions.has(q.id))).toHaveLength(2);
+ }finally{await task.dispose();await app.close();await rm(parent,{recursive:true,force:true});}
+},15000);

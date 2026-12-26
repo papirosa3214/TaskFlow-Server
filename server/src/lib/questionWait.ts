@@ -7,6 +7,7 @@
 // ход оборван (остановка, потолок времени) или пауза вышла по таймауту,
 // ожидание снимается, вопрос остаётся открытым, а ответ поднимает новый ход
 // роли — как было до паузы.
+import { pauseForOwnerAnswer } from "./activeTurnCeiling.js";
 import type { AnswerPayload } from "./chatQuestions.js";
 
 /** Сколько ход ждёт ответа владельца (владелец согласовал 30 мин). */
@@ -20,13 +21,17 @@ export function waitForAnswer(
   questionId: string,
   opts: { timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<AnswerPayload | null> {
-  return new Promise((resolve) => {
+  return new Promise((resolve,reject) => {
     if (opts.signal?.aborted) return resolve(null);
+    // A second waiter cannot replace the original or strand its active-time pause.
+    if (waiting.has(questionId)) return reject(Error("Для вопроса уже ожидается ответ владельца."));
+    let resumeClock = () => {};
     const finish = (answer: AnswerPayload | null) => {
       if (waiting.get(questionId) !== finish) return;
       waiting.delete(questionId);
       clearTimeout(timer);
       opts.signal?.removeEventListener("abort", onAbort);
+      resumeClock();
       resolve(answer);
     };
     const onAbort = () => finish(null);
@@ -34,6 +39,11 @@ export function waitForAnswer(
     timer.unref?.();
     opts.signal?.addEventListener("abort", onAbort, { once: true });
     waiting.set(questionId, finish);
+    resumeClock = pauseForOwnerAnswer();
+    // The work deadline can expire exactly as the question is registered.
+    // If its abort completed the waiter synchronously, release the pause too.
+    if (waiting.get(questionId) !== finish) resumeClock();
+    else if (opts.signal?.aborted) finish(null);
   });
 }
 

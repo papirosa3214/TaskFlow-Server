@@ -1,3 +1,4 @@
+import {ActiveTurnCeiling,withoutOwnerWaitClock} from "../lib/activeTurnCeiling.js";
 import {withChatModelRequestScope} from "./chatModelRequests.js";
 import {remoteThreadState,remoteThreadPilotEnabled} from "./remoteThreadAccess.js";
 import {runRemoteAssistantTurn} from "./remoteThreadRuntime.js";
@@ -1422,7 +1423,7 @@ export interface StartChatRunInput {
   /** Сохранённый ранее pi_session_id — продолжит ту же сессию. Если
    *  null/undefined — стартует новую. */
   sessionId?: string | null;
-  /** Общий потолок на один ход (стена сверху). По умолчанию 30 минут.
+  /** Общий потолок на один ход (у Помощника — время работы без ожидания владельца). По умолчанию 30 минут.
    *  Обрывает ход раньше не он, а тишина — см. idleMs. */
   timeoutMs?: number;
   /** Сколько роль может молчать (ни одного события рантайма), прежде чем
@@ -1669,6 +1670,10 @@ function persistChatRunSession(input: StartChatRunInput, sessionId: string): voi
 }
 
 export async function startChatRun(input: StartChatRunInput): Promise<StartChatRunResult> {
+  return withoutOwnerWaitClock(()=>startChatRunUnbound(input));
+}
+
+async function startChatRunUnbound(input: StartChatRunInput): Promise<StartChatRunResult> {
   // A fresh goal requires identity from the chat route, not a trailing line
   // written by the model. Formatting a saved answer remains a one-shot call.
   if (input.mode === "goal" && !input.compactOnly && !input.goalFormatRetryOnly &&
@@ -1937,7 +1942,9 @@ async function startChatRunOnce(
       const run:ActiveChatRun={runId,chatId:input.chatId,role,roleId:input.roleId,
         abort:async()=>{controller.abort();},waitIdle:async()=>{},finished:runFinished,startedAt:new Date().toISOString(),cancelled:false};
       activeChatRuns.set(runId,run);
-      const ceiling=setTimeout(()=>controller.abort(),input.timeoutMs??30*60*1000);ceiling.unref?.();
+      let ceilingError:ChatRunTimeoutError|undefined;
+      const limit=resolveChatRunTimeout(input.timeoutMs);
+      const ceiling=new ActiveTurnCeiling(limit,()=>{ceilingError=new ChatRunTimeoutError("CHAT_RUN_CEILING",limit);controller.abort();});
       try{
         const thinking=(await validateChatThinking(piModel,input.thinkingLevel))??resolveThinkingLevel(piModel,role);
         const rulesInFile=piGoalRulesInSystem(roleFiles.sections.preamble);
@@ -1956,7 +1963,7 @@ async function startChatRunOnce(
           messageId,deliveryId,generation:generationAtStart,runId,
           sessionId:input.sessionId??null,prompt:remotePrompt,systemPrompt,model:piModel,runtime,mode:input.mode??"work",goal,manualCompact:!!input.compactOnly,
           thinking:thinking==="off"?undefined:thinking??undefined,
-          signal:controller.signal,onEvent:emitEvent,onStep:input.onStep,onSession:id=>{
+          signal:controller.signal,activeCeiling:ceiling,onEvent:emitEvent,onStep:input.onStep,onSession:id=>{
             if(currentChatGeneration(input.chatId,input.roleId)!==generationAtStart)throw chatRunCancelledError();
             persistChatRunSession(input,id);
           }});
@@ -1966,8 +1973,8 @@ async function startChatRunOnce(
           (job.state==="queued"||job.state==="running"||Boolean(db.prepare("SELECT 1 FROM chat_message_queue WHERE chat_id=? AND role_id=? AND delivery_id=? AND status IN ('pending','picked')").get(input.chatId,input.roleId,"bg:"+job.id))));
         if(!input.compactOnly&&input.mode!=="plan"&&!goalRun&&!input.goalFormatRetryOnly&&!backgroundPending)ensurePlanItemClosed(input.chatId,input.roleId,closeFence);
         return {runId,sessionId:result.sessionId,text:result.text,freshAnswer:!input.compactOnly};
-      }catch(error){if(run.cancelled||controller.signal.aborted)throw chatRunCancelledError();throw error;}
-      finally{clearTimeout(ceiling);activeChatRuns.delete(runId);}
+      }catch(error){if(run.cancelled)throw chatRunCancelledError();if(ceilingError)throw ceilingError;if(controller.signal.aborted)throw chatRunCancelledError();throw error;}
+      finally{ceiling.dispose();activeChatRuns.delete(runId);}
     }
 
     // Ход чата — внутри сервера (владелец 02.10.2026: «у нас всё должно быть
@@ -1999,8 +2006,8 @@ async function startChatRunOnce(
         throw Error("Выбранная рабочая папка недоступна. Выбери доступную папку; старый хаб отключён.");
       const resumed=scopeForAnswerMessage(input.chatId,input.roleId,input.messageId);
       const root=chatWorkspace?.cwd??prepareChatWorkspace(role,input.chatId,sessionKey);
-      const baseRevision=await selectedScopeRevision(root);
-      if(resumed && (resumed.proposal.context.root!==root || resumed.proposal.context.baseRevision!==baseRevision))
+      const baseRevision=await selectedScopeRevision(resumed?.proposal.context.root??root);
+      if(resumed && ((resumed.proposal.context.workspaceRoot??resumed.proposal.context.root)!==root || resumed.proposal.context.baseRevision!==baseRevision))
         throw Error("После согласования выбрана другая папка или ревизия.");
       const context=resumed?.proposal.context??{chatId:input.chatId,roleId:input.roleId,requestId:input.messageId,machineId:"server-110",root,baseRevision};
       scopedTask=await preparation.wait(createScopedAssistantTask(context,undefined,resumed?{stageDir:resumed.stageDir,baselineHash:resumed.proposal.baseline,questionId:resumed.questionId}:undefined,isScopedRoleResult(context)), task=>{void task.dispose();});
@@ -2059,11 +2066,11 @@ async function startChatRunOnce(
     const scopedInstruction = !scopedTask ? "" :
       (scopedTask.stage.directMode
        ?"\n\nВладелец отключил подтверждения. Все пять штатных инструментов работают непосредственно на реальной Linux-ВМ, cwd — выбранная папка. Абсолютные пути, сеть и Bash доступны с правами пользователя. Изменения уже применяются, propose/apply не нужны. Не запрашивай разрешение повторно."
-       :scopedTask.stage.machineOnly?"\n\nСнимок папки недоступен. Читай реальную файловую систему. Bash выполняет команду на реальной машине после одной кнопки владельца, без копии и apply.": "\n\nДля точных изменений файлов используй проверяемую копию /workspace. Для любой команды на реальной ВМ с сетью и обычными правами пользователя вызови bash с target=machine; сервер сам запросит у владельца согласие на весь скрипт одной кнопкой. После согласия команда выполняется на реальной машине, без песочницы. Для следующих связанных команд объединяй их в один скрипт. ") +
+       :scopedTask.stage.machineOnly?"\n\nСнимок папки недоступен. Читай реальную файловую систему. Для связанных изменений передай root конкретной узкой реальной папки в taskflow_change_scope propose, а затем работай в /workspace; не запускай каждый скрипт отдельно.": "\n\nДля точных изменений файлов используй проверяемую копию /workspace. Читай реальные файлы по абсолютному пути через read/grep; диагностику средствами сервера и известные безопасные команды Bash выполняй без вопросов. Для изменений другой конкретной папки передай её абсолютный root в taskflow_change_scope propose. Не используй target=machine для обхода пакета. Для системных операций, сетевых скриптов и операций, эффект которых нельзя проверить по области, сервер согласует конкретный скрипт отдельно. ") +
       (mode==="plan" ? "В режиме плана read и grep; правки и Bash запрещены." :
        scopedTask.readOnlyContinuation ? "Это проверенный сервером результат вызванной роли или подтверждённой команды владельца; продолжи исходное поручение. Используй taskflow_owner_command_result для полного вывода, не проси пользователя присылать его. Файлы доступны только для чтения." :
         scopedTask.stage.directMode ? " Не используй taskflow_change_scope; обычные инструменты уже выполняются напрямую." : scopedTask.stage.writeBlockReason ? scopedTask.stage.writeBlockReason :
-        (operationConfirmation(input.chatId) ? 'Обычные документы вне кодовой базы (Markdown, TXT, отчёты) создавай/правь без вопросов, затем apply. Для кода, приложений, инструкций ролей и серверной конфигурации: один taskflow_change_scope action=propose с полным набором защищённых диапазонов, files[].path относительно /workspace, например {"path":"src/file.ts","type":"modify","ranges":[{"start":10,"end":15}]}. После согласия работай автономно.' :
+        (operationConfirmation(input.chatId) ? 'Обычные документы вне кодовой базы (Markdown, TXT, отчёты) создавай/правь без вопросов, затем apply. Для кода, приложений, инструкций ролей и серверной конфигурации: один taskflow_change_scope action=propose с полным набором защищённых диапазонов, files[].path относительно /workspace, например {"path":"src/file.ts","type":"modify","ranges":[{"start":10,"end":15}]}. По умолчанию в пакете разрешены необходимые зависимые текстовые правки после локальной проверки. После согласия работай автономно в /workspace. Не переписывай файлы памяти: используй taskflow_recall и taskflow_remember.' :
           "Подтверждения отключены владельцем. Не запрашивай согласование и не вызывай propose.") +
         " После проверки изменений файлов вызови taskflow_change_scope action=apply; если файлы не менял, apply не нужен. После applied/cancelled не повторяй status/cancel.") +
       " Если знаешь файл и нужные строки, сразу read точного диапазона (offset/limit). Если место неизвестно, сначала grep; если контекста поиска хватает, read не нужен. Для урезанного вывода используй taskflow_tool_result, не повторяй исходный вызов. Диагностику реальной ВМ без вопросов делай через taskflow_diagnose (network, http, services, ports) и taskflow_logs (unit taskflow-server.service, manager user), Для свободного Bash или target=machine доступна реальная сеть; не делай вывод о реальной сети по ограниченной копии. Для документов используй taskflow_library, taskflow_doc_write и taskflow_chat_share_material, а не Bash. Память, навыки и вызов роли — отдельные нативные инструменты, если доступны в этом режиме. Старый шлюз отключён. Для работы на подключённом Mac вызови bash с machine=mac и нужным cwd: сервер автоматически назначит рабочую ветку и каталог, не создавай собственные worktree. MCP отдельно: taskflow_integrations и taskflow_integration_call. Для ручных кнопок владельца в HTML используй TaskFlow.runCommand(command,label) только в обработчике нажатия; не запускай автоматически.";
@@ -2239,6 +2246,11 @@ async function startChatRunOnce(
     let budgetFailure: Error | null = null;
     let budgetRefusals = 0;
     const budgetEvents: unknown[] = [];
+    let activeCeiling:ActiveTurnCeiling|undefined;
+    const withActiveTime=(tool:any)=>role!=="secretary"||typeof tool.execute!=="function"?tool:{...tool,execute(id:string,...args:any[]){
+      const work=()=>tool.execute(id,...args);
+      return activeCeiling?activeCeiling.withTool(id,work):work();
+    }};
     try {
       ({ session } = await preparation.wait(createAgentSession({
         cwd:scopedTask?.cwd??cwd,
@@ -2254,13 +2266,13 @@ async function startChatRunOnce(
         // Встроенные (bash/read/write/grep) идут мимо каталога, поэтому предел
         // вывода нужен здесь: это и есть самый частый источник огромных
         // выводов, и без обёртки он остался бы неограниченным (ревью 30.11.2026).
-        customTools: scopedTask?withBuiltinResultCap(withTurnBudget(withBuiltinToolAudit(scopedTools,{role,model:resolvedProvider+"/"+resolvedModel,mode,runId,chatId:input.chatId,sessionId:sessionManager.getSessionId()}).map((tool:any)=>withToolIntent(tool)),runId,turnBudgetMode),{role,chatId:input.chatId,sessionId:sessionManager.getSessionId()}):withTurnBudget([
+        customTools: (scopedTask?withBuiltinResultCap(withTurnBudget(withBuiltinToolAudit(scopedTools,{role,model:resolvedProvider+"/"+resolvedModel,mode,runId,chatId:input.chatId,sessionId:sessionManager.getSessionId()}).map((tool:any)=>withToolIntent(tool)),runId,turnBudgetMode),{role,chatId:input.chatId,sessionId:sessionManager.getSessionId()}):withTurnBudget([
           // Учёт встроенных вызовов чатового хода (bash/read/edit/write) —
           // внутрь предела: длительность считается по всему вызову.
           ...builtinTools,
           ...toolCatalog!.customTools,
           ...(goalRun ? [goalRun.tool] : []),
-        ].filter(tool=>!replacements.has(tool.name)).concat(assistantCatalog?.groups ?? []).map((tool: any) => withToolIntent(tool)), runId, turnBudgetMode),
+        ].filter(tool=>!replacements.has(tool.name)).concat(assistantCatalog?.groups ?? []).map((tool: any) => withToolIntent(tool)), runId, turnBudgetMode)).map(withActiveTime),
         sessionManager,
         settingsManager: SettingsManager.inMemory({
           // Владелец 19.11.2026: выжимку делает модель роли, а не локальный
@@ -2475,8 +2487,10 @@ async function startChatRunOnce(
               }
             : null;
       }
-      if (event?.type === "tool_execution_start" && event.toolCallId)
+      if (event?.type === "tool_execution_start" && event.toolCallId) {
         runningTools.add(event.toolCallId);
+        if(role==="secretary")activeCeiling?.toolStarted(event.toolCallId);
+      }
       // Что роль реально читала в этом ходе: нужно стражу фактов, чтобы
       // отличить проверенный адрес от выдуманного.
       if (event?.type === "tool_execution_end")
@@ -2525,6 +2539,7 @@ async function startChatRunOnce(
           session.setActiveToolsByName([...requestedTools]);
         }
         runningTools.delete(event.toolCallId);
+        if(role==="secretary")activeCeiling?.toolFinished(event.toolCallId);
         if (event.isError && isTurnBudgetErrorResult(event.result)) {
           budgetRefusals += 1;
           // Первый отказ — ещё шанс дать итог; если модель снова зовёт
@@ -2570,19 +2585,18 @@ async function startChatRunOnce(
     const markBefore = assistantMark(session);
     let freshAnswer = false;
     const timeoutMs = resolveChatRunTimeout(input.timeoutMs);
-    let ceilingTimer: ReturnType<typeof setTimeout> | undefined;
     // Потолок — на каждый ход: в режиме «Цель» ходов много, и общий
     // 30-минутный потолок оборвал бы долгую цель посередине.
     const armCeiling = () => {
-      clearTimeout(ceilingTimer);
+      activeCeiling?.dispose();
       // timeoutMs === 0 — потолка нет: обещание, которое не срабатывает.
       if (timeoutMs <= 0) return new Promise<never>(() => {});
       const ceiling = new Promise<never>((_, reject) => {
-        ceilingTimer = setTimeout(() => {
+        activeCeiling=new ActiveTurnCeiling(timeoutMs,()=>{
           stopChatWorkPlan(input.chatId, input.roleId, "budget_exhausted");
           session.abort().catch(() => {});
           reject(new ChatRunTimeoutError("CHAT_RUN_CEILING", timeoutMs));
-        }, timeoutMs);
+        });
       });
       ceiling.catch(() => {});
       return ceiling;
@@ -2610,10 +2624,11 @@ async function startChatRunOnce(
           activeFormatRetry = {text, startedAt: Date.now(), afterAssistant: previous?.timestamp};
         }
         try {
+          const deadline=armCeiling();
           const response = correction
             ? session.sendCustomMessage(correction, {triggerTurn: true})
             : session.prompt(text);
-          await Promise.race([response, watchdog, armCeiling()]);
+          await Promise.race([response, watchdog, deadline]);
           measureChatSession(input.chatId, input.roleId);
         } catch (error) {
           if((error as {code?:string}).code==="CHAT_ACTION_BUDGET"){
@@ -2627,6 +2642,7 @@ async function startChatRunOnce(
           if (watchdogFired) throw watchdogFired;
           throw error;
         } finally {
+          activeCeiling?.dispose();
           activeFormatRetry = undefined;
         }
       };
@@ -2635,7 +2651,7 @@ async function startChatRunOnce(
         // failure must not be replaced by a destructive local pseudo-summary.
         await observeDirectCompaction(session, {
           reason: "manual", chatId: input.chatId, role, model: resolvedModel, provider: resolvedProvider,
-        }, () => Promise.race([session.compact(), armCeiling()]), () => ({
+        }, () => {const deadline=armCeiling();return Promise.race([session.compact(),deadline]);}, () => ({
           mode: "pi", summaryModel: `${resolvedProvider}/${resolvedModel}`,
         }));
       } else if (goalRun) {
@@ -2706,7 +2722,7 @@ async function startChatRunOnce(
       steering?.close();
       closeChatSession(input.chatId, input.roleId);
       clearInterval(idleTimer);
-      clearTimeout(ceilingTimer);
+      activeCeiling?.dispose();
       unsubscribe?.();
       try {
         session.dispose();

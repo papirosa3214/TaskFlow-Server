@@ -267,13 +267,13 @@ export function createRemoteSdkRunner(sessionDir:string):ThreadRunner{
   if(files){
    changes.push(createWriteTool(l.workspaceRoot,{operations:{mkdir:async()=>{},writeFile:(p,content)=>files.write(p,content)}}),
      createEditTool(l.workspaceRoot,{operations:{access:p=>files.canWrite(p),readFile:p=>files.read(p),writeFile:(p,content)=>files.write(p,content)}}));
-   changes.push({name:"taskflow_change_scope",label:"Согласование пакета",description:"Один пакет для защищённых файлов выбранной машины: propose с точными исходными диапазонами, затем штатные write/edit в изолированном пакете; apply проверит фактический diff и только после этого изменит оригиналы. Обычные документы — без вопроса. При выключенных подтверждениях propose не нужен. cancel отменяет пакет.",
+   changes.push({name:"taskflow_change_scope",label:"Согласование пакета",description:"Один пакет для защищённых файлов выбранной машины: propose с точными исходными диапазонами, затем штатные write/edit в изолированном пакете; apply проверит фактический diff и только после этого изменит оригиналы. По умолчанию существующие связанные текстовые файлы проверяет локальная модель, без повторного вопроса. Обычные документы — без вопроса. При выключенных подтверждениях propose не нужен. cancel отменяет пакет.",
     parameters:Type.Object({action:Type.Union([Type.Literal("propose"),Type.Literal("apply"),Type.Literal("cancel")]),
      goal:Type.Optional(Type.String()),related:Type.Optional(Type.Boolean()),reason:Type.Optional(Type.String()),
      files:Type.Optional(Type.Array(Type.Object({path:Type.String(),type:Type.Union([Type.Literal("modify"),Type.Literal("create"),Type.Literal("delete")]),
       ranges:Type.Optional(Type.Array(Type.Object({start:Type.Integer({minimum:1}),end:Type.Integer({minimum:1})})))}),{maxItems:50}))},{additionalProperties:false}),
     async execute(_id,args){
-     if(args.action==="propose")return result(JSON.stringify(await files.propose(args.goal??"",args.files??[],args.related===true)));
+     if(args.action==="propose")return result(JSON.stringify(await files.propose(args.goal??"",args.files??[],args.related!==false)));
      if(args.action==="apply")return result(JSON.stringify(await files.apply(args.reason??"")));
      if(args.action==="cancel"){await files.cancel();return result("Пакет отменён.");}
      throw Error("Некорректное действие.");

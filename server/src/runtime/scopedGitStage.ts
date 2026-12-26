@@ -1,5 +1,5 @@
 // Linux: actual Pi tools use a disposable snapshot of the selected folder.
-// No command runs on the source checkout; only a verified patch is applied.
+// Native observations may read explicit real paths; writes stay in the snapshot until a verified patch is applied.
 import fs from "node:fs";
 import {Type} from "typebox";
 import {toolResultCapSettings} from "./toolResultCap.js";
@@ -11,6 +11,7 @@ import {join,resolve,relative,isAbsolute,sep,basename,dirname} from "node:path";
 import {homedir,tmpdir} from "node:os";
 import {createCodingTools,createReadOnlyTools,type BashOperations,type ReadOperations,type WriteOperations,type EditOperations,type GrepOperations} from "@earendil-works/pi-coding-agent";
 import {roleBashKillError} from "./roleBashGuard.js";
+import {liveGrep,readSafeHostFile,safeHostReadPath} from "./scopedLiveRead.js";
 import {ScopeVerifier,validScopePath,scopeSnapshotHash,scopeEntryHash,SCOPE_MAX_FILES,SCOPE_TOTAL_BYTES,SCOPE_TEXT_BYTES,type ScopeContext,type TreeSnapshot,type SnapshotEntry,type ApprovedScope,protectedScopePath,verifyWithoutConfirmation,verifySelectiveWithoutGrant} from "./changeScopePolicy.js";
 
 // Канон чтения Помощника: известны файл и строки — один read, а не grep+read.
@@ -20,13 +21,13 @@ import {ScopeVerifier,validScopePath,scopeSnapshotHash,scopeEntryHash,SCOPE_MAX_
 // Описания схем ниже повторяют именно эти константы, а не дефолты SDK.
 const READ_DEFAULT=30,READ_MAX=80,GREP_DEFAULT=8,GREP_MAX=50,GREP_CONTEXT=3,GREP_CONTEXT_MAX=5;
 const readSchema=Type.Object({
- path:Type.String({description:"Путь к файлу относительно /workspace."}),
+ path:Type.String({description:"Путь относительно /workspace или точный абсолютный путь на реальной машине (без секретных файлов)."}),
  offset:Type.Optional(Type.Integer({minimum:1,description:"Первая нужная строка (с 1). Если известна — передай сразу."})),
  limit:Type.Optional(Type.Integer({minimum:1,maximum:READ_MAX,default:READ_DEFAULT,description:`Количество конкретно необходимых строк. По умолчанию ${READ_DEFAULT}, максимум ${READ_MAX}.`})),
 });
 const grepSchema=Type.Object({
  pattern:Type.String({description:"Точный шаблон поиска (регулярное выражение или строка)."}),
- path:Type.Optional(Type.String({description:"Папка или файл внутри /workspace (по умолчанию вся копия)."})),
+ path:Type.Optional(Type.String({description:"Папка или файл в /workspace либо точный абсолютный путь на реальной машине."})),
  glob:Type.Optional(Type.String({description:"Фильтр файлов, например src/**/*.ts."})),
  ignoreCase:Type.Optional(Type.Boolean({description:"Не учитывать регистр."})),
  literal:Type.Optional(Type.Boolean({description:"Считать pattern буквальной строкой."})),
@@ -132,7 +133,7 @@ function asEntry(buffer:Buffer,mode:number):SnapshotEntry {
 }
 async function safeLink(root:string,file:string){
  const target=await readlink(file);
- if(isAbsolute(target)||!within(root,resolve(file,"..",target))||!within(root,await realpath(file)))
+ if(isAbsolute(target)||!within(root,resolve(file,"..",target))||!within(root,await realpath(file))||protectedScopePath(await realpath(file)))
   throw Error("Ссылка выходит за границы копии: "+relative(root,file));
  return target;
 }
@@ -189,13 +190,13 @@ export class ScopedGitStage {
   if(context.machineId!=="server-110"||process.platform!=="linux"||
     await selectedScopeRevision(context.root)!==context.baseRevision)throw Error("Рабочая папка изменилась.");
   return new ScopedGitStage(context,context.root,new Map(),()=>{throw Error("Для этой папки согласуй точную команду Bash.");},confirmation,
-   "Полный снимок этой папки недоступен. Читай файлы напрямую; для изменений вызови bash с target=machine, сервер запросит разрешение на точный скрипт.",false,false,true);
+   "Полный снимок этой папки недоступен. Читай напрямую через read/grep с абсолютными путями; для связанных правок вызови taskflow_change_scope action=propose с root — узкой абсолютной папкой изменений и точными файлами/диапазонами. Для непроверяемых скриптов используй bash с target=machine: сервер запросит отдельное разрешение на точный скрипт.",false,false,true);
  }
  private get baselineDir(){return join(this.dir,"base");}
  static async prepare(context:ScopeContext,approval:()=>ApprovedScope,confirmation:()=>boolean=()=>true,readOnly=false){
   if(process.platform!=="linux"||context.machineId!=="server-110")throw Error("Локальная изоляция доступна только на Linux .110.");
   const root=await realpath(context.root);
-  if(root!==context.root||!(await lstat(root)).isDirectory())throw Error("Выбери каноническую рабочую папку.");
+  if(root!==context.root||protectedScopePath(root)||!(await lstat(root)).isDirectory())throw Error("Выбери каноническую рабочую папку.");
   if(await selectedScopeRevision(root)!==context.baseRevision)throw Error("Ревизия выбранной папки изменилась.");
   const indexed=await indexApply(root);
   const writeBlockReason=indexed&&(await git(root,["diff","--cached","--name-only"])).trim()
@@ -218,7 +219,7 @@ export class ScopedGitStage {
      }
      continue;
     }
-    if(!st.isFile())throw Error("Необычный тип файла: "+rel);
+    if(!st.isFile()||st.nlink!==1)throw Error("Необычный тип файла: "+rel);
     bytes+=st.size;if(bytes>SCOPE_TOTAL_BYTES)throw Error("Проект превышает предел полного снимка.");
     const data=await readFile(src);
     for(const d of [baseDir,stageDir]){
@@ -317,12 +318,31 @@ export class ScopedGitStage {
  tools(){
   const R=async(p:string)=>this.realWorkspace?resolve(this.cwd,p):safeFile(this.cwd,localPath(this.cwd,p));
   const W=async(p:string)=>safeFile(this.cwd,localPath(this.cwd,p),true);
-  const read:ReadOperations={access:async p=>{await fs.promises.access(await R(p),fs.constants.R_OK);},readFile:async p=>readFile(await R(p))};
+  // Only inspection may escape the snapshot, and only through an explicitly
+  // absolute path. A path under the real selected root resolves to its staged
+  // counterpart, so an agent sees its own uncommitted changes, not stale live files.
+  const inspectionPath=(p:string)=>{
+   if(typeof p!=="string"||!p||/[\\\x00-\x1f\x7f]/.test(p)||p.split(sep).includes(".."))
+    throw Error("Чтение: нужен точный путь без .. и управляющих символов.");
+   let path=resolve(this.cwd,p);
+   if(!this.realWorkspace){
+    if(p==="/workspace"||p.startsWith("/workspace/"))
+     path=resolve(this.cwd,p==="/workspace"?".":p.slice("/workspace/".length));
+    else if(isAbsolute(p)&&within(this.context.root,path)&&!within(this.cwd,path))
+     path=resolve(this.cwd,relative(this.context.root,path));
+    if(!within(this.cwd,path)&&(!isAbsolute(p)||within(this.dir,path)||
+      path.split(sep).some(part=>part.startsWith("tf-scoped-stage-"))))
+     throw Error("Чтение: укажи точный внешний абсолютный путь.");
+   }
+   return safeHostReadPath(path);
+  };
+  const read:ReadOperations={access:async p=>{await fs.promises.access(safeHostReadPath(inspectionPath(p),true),fs.constants.R_OK);},
+   readFile:async p=>readSafeHostFile(inspectionPath(p))};
   const write:WriteOperations={mkdir:async p=>{if(p===this.cwd||p==="/workspace")return;await this.writeOp(async()=>{await mkdir(await W(p),{recursive:true});});},
    writeFile:async(p,content)=>{await this.writeOp(async()=>{await writeFile(await W(p),content,"utf8");},localPath(this.cwd,p));}};
   const edit:EditOperations={readFile:async p=>readFile(await R(p)),access:async p=>{await this.canWritePath(localPath(this.cwd,p));await readFile(await R(p));},writeFile:write.writeFile};
-  const grep:GrepOperations={isDirectory:async p=>(await lstat(p===this.cwd||p==="/workspace"?this.cwd:await R(p))).isDirectory(),
-   readFile:async p=>readFile(await R(p),"utf8")};
+  const grep:GrepOperations={isDirectory:async p=>(await lstat(inspectionPath(p))).isDirectory(),
+   readFile:async p=>(await readSafeHostFile(inspectionPath(p))).toString("utf8")};
   // Квитанции живут в пределах хода и снимка. Точно повторённый запрос
   // не загружает текст снова; вложенный диапазон пропускаем только если весь
   // его текст ранее дошёл в рамках лимита, а не был усечён.
@@ -336,11 +356,11 @@ export class ScopedGitStage {
    }
    return false;
   };
-  const options=this.realWorkspace?{bash:machineShellOptions()}:
+  const options=this.realWorkspace?{bash:machineShellOptions(),read:{operations:read},grep:{operations:grep}}:
    {bash:{operations:this.bashOperations(),exposeSessionEnvironment:false},read:{operations:read},write:{operations:write},edit:{operations:edit},grep:{operations:grep}};
   return [...new Map([...createCodingTools(this.cwd,options),...createReadOnlyTools(this.cwd,options)].map(tool=>[tool.name,tool])).values()]
    .filter(tool=>["read","write","edit","grep","bash"].includes(tool.name)).map(tool=>({...tool,
-    description:tool.name==="read"?`Читать конкретный диапазон файла в ${this.realWorkspace?"реальной рабочей папке (абсолютные пути доступны) ":"/workspace"}. Если знаешь файл и строки, сразу передай offset и limit; grep не нужен. Если место неизвестно, найди его через grep. По умолчанию ${READ_DEFAULT} строк, максимум ${READ_MAX}. Повтор уже полученного диапазона не загружает текст. Для усечённого результата используй taskflow_tool_result, не перечитывай файл.`:tool.name==="grep"?`Найти точное место в ${this.realWorkspace?"реальной файловой системе":"/workspace"}: путь, номер строки и контекст. По умолчанию ${GREP_DEFAULT} совпадений и ${GREP_CONTEXT} строки вокруг; максимум ${GREP_MAX} совпадений и ${GREP_CONTEXT_MAX} строк контекста. Если вывод уже отвечает на вопрос, read не вызывай; иначе передай в read конкретный диапазон.`:tool.description,
+    description:tool.name==="read"?`Читать конкретный диапазон файла в ${this.realWorkspace?"реальной рабочей папке (абсолютные пути доступны) ":"/workspace или по явному абсолютному пути на реальной машине"}. Если знаешь файл и строки, сразу передай offset и limit; grep не нужен. Если место неизвестно, найди его через grep. По умолчанию ${READ_DEFAULT} строк, максимум ${READ_MAX}. Повтор уже полученного диапазона не загружает текст. Для усечённого результата используй taskflow_tool_result, не перечитывай файл.`:tool.name==="grep"?`Найти точное место в ${this.realWorkspace?"реальной файловой системе":"/workspace или по явному абсолютному пути на реальной машине"}: путь, номер строки и контекст. По умолчанию ${GREP_DEFAULT} совпадений и ${GREP_CONTEXT} строки вокруг; максимум ${GREP_MAX} совпадений и ${GREP_CONTEXT_MAX} строк контекста. Если вывод уже отвечает на вопрос, read не вызывай; иначе передай в read конкретный диапазон.`:tool.description,
     parameters:tool.name==="read"?(this.realWorkspace?Type.Object({...readSchema.properties,path:Type.String({description:"Реальный путь, абсолютный либо относительно выбранной папки."})}):readSchema):
      tool.name==="grep"?(this.realWorkspace?Type.Object({...grepSchema.properties,path:Type.Optional(Type.String({description:"Реальная папка или файл; по умолчанию выбранная папка."}))}):grepSchema):tool.parameters,
     execute:async(id:string,args:any,signal?:AbortSignal,onUpdate?:any)=>{
@@ -353,10 +373,12 @@ export class ScopedGitStage {
        const offset=args?.offset??1,limit=args?.limit??READ_DEFAULT;
        if(!Number.isSafeInteger(offset)||offset<1||!Number.isSafeInteger(limit)||limit<1||limit>READ_MAX)
         throw Error(`read: offset — номер строки от 1, limit — 1–${READ_MAX}. Пример: {"path":"src/file.ts","offset":101,"limit":12}.`);
-       const path=await R(args.path);
-       const key=JSON.stringify([path,offset,limit]);
-       if(pages.has(key)||alreadyCovered(path,offset,offset+limit-1))return {content:[{type:"text",text:`Диапазон уже получен в этом ходе: ${args.path}, offset=${offset}, limit=${limit}. Используй предыдущий вывод или taskflow_tool_result из его сводки; не повторяй тот же вызов. Для недостающего участка укажи другой точный диапазон.`}]};
-       const result=await tool.execute(id,{...args,offset,limit},signal,onUpdate);
+       const path=inspectionPath(args.path);
+       const stat=await lstat(path,{bigint:true});
+       const version=[path,stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(":");
+       const key=JSON.stringify([version,offset,limit]);
+       if(pages.has(key)||alreadyCovered(version,offset,offset+limit-1))return {content:[{type:"text",text:`Диапазон уже получен в этом ходе: ${args.path}, offset=${offset}, limit=${limit}. Используй предыдущий вывод или taskflow_tool_result из его сводки; не повторяй тот же вызов. Для недостающего участка укажи другой точный диапазон.`}]};
+       const result=await tool.execute(id,{...args,path,offset,limit},signal,onUpdate);
        if(!(result as any)?.isError && pages.size<200){
         pages.add(key);
         const block=(result as any)?.content;
@@ -368,7 +390,7 @@ export class ScopedGitStage {
         if(typeof text==="string"&&!(result as any)?.details?.truncation&&(!cap.enabled||text.length<=cap.maxChars-300)){
          const visible=text.replace(/\n\n\[\d+ more lines in file\. Use offset=\d+ to continue\.\]$/,"");
          const count=Math.min(limit,visible===""?0:visible.split("\n").length-(visible.endsWith("\n")?1:0));
-         if(count>0){const spans=covered.get(path)??[];spans.push([offset,offset+count-1]);covered.set(path,spans);}
+         if(count>0){const spans=covered.get(version)??[];spans.push([offset,offset+count-1]);covered.set(version,spans);}
         }
        }
        return result;
@@ -378,9 +400,8 @@ export class ScopedGitStage {
        if(!Number.isSafeInteger(limit)||limit<1||limit>GREP_MAX||!Number.isSafeInteger(context)||context<0||context>GREP_CONTEXT_MAX)
         throw Error(`grep: limit 1–${GREP_MAX}, context 0–${GREP_CONTEXT_MAX}. Пример: {"pattern":"имя_функции","path":".","limit":8,"context":3}.`);
        const raw=args?.path;
-       const root=raw===undefined||raw==="."||raw===this.cwd||(!this.realWorkspace&&raw==="/workspace");
-       const search=root?this.cwd:await R(raw);
-       return await tool.execute(id,{...args,path:search,limit,context},signal,onUpdate);
+       const search=inspectionPath(raw??".");
+       return await liveGrep(within(this.cwd,search)?this.cwd:undefined,search,{...args,limit,context},signal);
       }
       // Shell may modify files too. Any potentially mutating call invalidates previous page receipts.
       if(["write","edit","bash"].includes(tool.name)){
@@ -410,7 +431,7 @@ export class ScopedGitStage {
    let grant:ApprovedScope|undefined;
    if(confirmed)try{grant=this.assertGrant();}catch{/* no valid grant: protected changes will be rejected */}
    const result=!confirmed?await verifyWithoutConfirmation(this.baseline,staged,live):grant?await verifier.verify(grant,this.context,this.baseline,staged,live,reason,Date.now(),freePaths):await verifySelectiveWithoutGrant(this.baseline,staged,live,freePaths);
-   const requiresGrant=confirmed&&result.changes.some(c=>c.kind==="mode"||!freePaths.has(c.path));
+   const requiresGrant=confirmed&&result.changes.some(c=>c.kind==="mode"||c.kind==="delete"||!freePaths.has(c.path));
    return {result,staged,confirmed,requiresGrant,freePaths};
   }finally{this.sealed=false;}
  }

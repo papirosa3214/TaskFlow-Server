@@ -1,3 +1,4 @@
+import type {ActiveTurnCeiling} from "../lib/activeTurnCeiling.js";
 import {readRemoteThreadAttachment} from "./remoteThreadAttachments.js";
 import {hygienicMessages} from "./contextHygiene.js";
 import {chatPlanView} from "../lib/subtaskWorkPlan.js";
@@ -40,7 +41,7 @@ export type RemoteThreadRuntimeInput={
  generation:number;runId:string;sessionId:string|null;prompt:string;systemPrompt:string;
  manualCompact?:boolean;compactor?:RemoteCompactor;mode?:ChatWorkMode;goal?:{tool:Tool;next(text:string):string|null};
  model:Model<Api>;runtime:Pick<ModelRuntime,"streamSimple">;thinking?:ThinkingLevel;
- signal:AbortSignal;onEvent:(event:Record<string,unknown>)=>void;onStep?:(name:string)=>void;
+ signal:AbortSignal;activeCeiling?:ActiveTurnCeiling;onEvent:(event:Record<string,unknown>)=>void;onStep?:(name:string)=>void;
  onSession:(sessionId:string)=>void;
 };
 
@@ -147,7 +148,7 @@ export async function runRemoteAssistantTurn(input:RemoteThreadRuntimeInput){
      input.onEvent(event);
     }
    },
-   executeTool:(name,args,requestSignal)=>budget(async()=>{
+   executeTool:(name,args,requestSignal)=>{const work=()=>budget(async()=>{
     if(!sessionReady||!live())throw Error("Удалённая сессия остановлена.");
     if(name==="taskflow_remote_attachment_internal"){
      if(!sessionId)throw Error("Сессия ещё не подтверждена.");
@@ -171,7 +172,7 @@ export async function runRemoteAssistantTurn(input:RemoteThreadRuntimeInput){
      return scope.execute(args,requestSignal);
     }
     return catalog.execute(name,args,requestSignal);
-   })
+   });return input.activeCeiling?input.activeCeiling.runRemoteTool(work):work();}
   });
   const maxToolCalls=turnBudgetLimit(mode);
   let failureDetail:string|undefined;

@@ -5,7 +5,8 @@ import {keepAliveFor} from "../lib/localModels.js";
 import {admitModelRequest,currentModelRequestScope} from "./chatModelRequests.js";
 import type {ExtensionEvidence,ExtensionJudgment} from "./changeScopePolicy.js";
 
-const MODEL="qwen3.5:9b";
+// The installed local Ollama model; no cloud fallback.
+const MODEL="qwen3:8b";
 const schema={
  type:"object",additionalProperties:false,required:["decisions"],
  properties:{decisions:{type:"array",maxItems:12,items:{type:"object",additionalProperties:false,

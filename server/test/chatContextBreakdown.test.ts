@@ -128,8 +128,52 @@ it("restores the same role's last measured context in the composer after a serve
     db.prepare("UPDATE chat_sessions SET pi_session_id=? WHERE chat_id=? AND role_id=?").run("pi-same",id,role);
     db.prepare("INSERT INTO chat_session_generation(chat_id,role_id,generation) VALUES(?,?,2)").run(id,role);
     expect(await read()).toMatchObject({status:"no_session",tokens:null});
-    // The existing controls endpoint serves the fresh source without an iOS change.
     db.prepare("DELETE FROM chat_session_generation WHERE chat_id=? AND role_id=?").run(id,role);
+    // A prior estimated row can be upgraded from the same canonical Pi transcript,
+    // but not from a previous generation, an unmeasured pending turn or compaction.
+    const { sessionHistoryFile } = await import("../src/runtime/roleHome.js");
+    const { activeSessionIdOf, sessionWorkspaceKey } = await import("../src/lib/chatSessionModel.js");
+    const { mkdirSync, writeFileSync } = await import("node:fs");
+    const { dirname } = await import("node:path");
+    const { readChatListContext } = await import("../src/runtime/chatContextUsage.js");
+    const active = activeSessionIdOf(id);
+    const file = sessionHistoryFile("builder",active ? sessionWorkspaceKey(id,active) : id,id);
+    mkdirSync(dirname(file),{recursive:true});
+    const header = {type:"session",id:"pi-same"};
+    const answer = {type:"message",message:{role:"assistant",provider:"opencode-go",model:"deepseek-v4.1-flash",
+      timestamp:Date.parse("2026-12-08T10:04:59.500Z"),stopReason:"stop",usage:{input:400,cacheRead:5000,cacheWrite:200,output:20}}};
+    const save = (...rows:any[]) => writeFileSync(file,rows.map(row=>JSON.stringify(row)).join("\n")+"\n");
+    save(header,answer);
+    db.prepare("UPDATE chat_context_usage SET pi_estimate=1 WHERE chat_id=? AND role_id=?").run(id,role);
+    expect(await read()).toMatchObject({tokens:5600,isEstimate:false,measuredAt:"2026-12-08T10:04:59.500Z"});
+    expect(readChatListContext(id)).toMatchObject({tokens:5600,measured_at:"2026-12-08T10:04:59.500Z"});
+    save(header,answer,{type:"message",message:{role:"user",timestamp:Date.parse("2026-12-08T10:05:01Z"),content:"pending"}});
+    expect(await read()).toMatchObject({tokens:12345,isEstimate:true});
+    save(header,answer,{type:"message",message:{role:"toolResult",timestamp:Date.parse("2026-12-08T10:05:01Z"),content:[]}});
+    expect(await read()).toMatchObject({tokens:12345,isEstimate:true});
+    save(header,answer,{type:"compaction",summary:"new context"});
+    expect(await read()).toMatchObject({tokens:12345,isEstimate:true});
+    save(header,{...answer,message:{...answer.message,stopReason:"toolUse"}});
+    expect(await read()).toMatchObject({tokens:12345,isEstimate:true});
+    save({type:"session",id:"other-pi"},answer);
+    expect(await read()).toMatchObject({tokens:12345,isEstimate:true});
+    save(header,{...answer,message:{...answer.message,timestamp:Date.parse("2026-12-08T09:59:59Z")}});
+    expect(await read()).toMatchObject({tokens:12345,isEstimate:true});
+    save(header,{...answer,message:{...answer.message,timestamp:Date.parse("2026-12-08T10:05:01Z")}});
+    expect(await read()).toMatchObject({tokens:12345,isEstimate:true});
+    save(header,{...answer,message:{...answer.message,model:"other-model"}});
+    expect(await read()).toMatchObject({tokens:12345,isEstimate:true});
+    save(header,answer);
+    // A user turn queued but not yet appended to the transcript is still pending.
+    db.prepare("INSERT INTO chat_message_queue(id,chat_id,role_id,delivery_id,session_generation,payload_json,status) VALUES(?,?,?,?,1,'{}','pending')")
+      .run("context-pending",id,role,"context-pending");
+    expect(await read()).toMatchObject({tokens:12345,isEstimate:true});
+    db.prepare("UPDATE chat_message_queue SET status='picked' WHERE id='context-pending'").run();
+    expect(await read()).toMatchObject({tokens:12345,isEstimate:true});
+    db.prepare("DELETE FROM chat_message_queue WHERE id='context-pending'").run();
+    db.prepare("UPDATE chat_context_usage SET pi_estimate=NULL WHERE chat_id=? AND role_id=?").run(id,role);
+    expect(await read()).toMatchObject({tokens:5600,isEstimate:false});
+    // The existing controls endpoint serves the fresh source without an iOS change.
     const { installContextHygiene } = await import("../src/runtime/contextHygiene.js");
     const measured={...session([{role:"user",content:"x".repeat(800)}]),agent:{},model:{contextWindow:1_000_000}};
     installContextHygiene(measured);
@@ -254,4 +298,52 @@ it("estimates only the instructions the selected transport actually retains", as
   expect(inline.system).toBeGreaterThan(200);
   expect(inline.system).toBeLessThan(220);
   expect(inline.tools).toBe(folded.tools);
+});
+
+
+it("uses the last real provider input despite synthetic role checklist, not an unmeasured new request", async () => {
+  const { openChatSession, readChatContext, resetChatContext } = await import("../src/runtime/chatContextUsage.js");
+  const { installContextHygiene } = await import("../src/runtime/contextHygiene.js");
+  const chatId="checklist-meter",roleId="agent",provider="minimax",model="MiniMax-M3.1-Flash";
+  const user={role:"user",content:"question",timestamp:10};
+  const answer={role:"assistant",provider,model,stopReason:"stop",timestamp:20,
+    content:[{type:"text",text:"answer"}],usage:{input:1504,cacheRead:85717,cacheWrite:0,output:313}};
+  let messages:any[]=[user,answer];
+  let invalidatingEntry:any=null;
+  let sessionID="current";
+  const s={...session([]),agent:{},isStreaming:false,model:{contextWindow:1_000_000},
+    sessionManager:{buildSessionContext:()=>({messages}),getSessionId:()=>sessionID,
+      getBranch:()=>[{type:"message",message:messages.at(-1)},...(invalidatingEntry?[invalidatingEntry]:[])]}};
+  installContextHygiene(s,{provider,roleFiles:{prompt:{sections:{preamble:"rules",role_file:"",agents_file:""},text:"rules"},
+    turnData:()=> "Чек-лист: completed"}});
+  try {
+    openChatSession({chatId,roleId,session:s,sessionId:"current",model,provider});
+    expect(readChatContext(chatId,roleId)).toMatchObject({tokens:87221,isEstimate:false,measuredAt:new Date(20).toISOString()});
+    const later={...answer,timestamp:21,usage:{...answer.usage,cacheRead:86600}};
+    messages=[user,answer,{role:"user",content:"next",timestamp:20},later];
+    expect(readChatContext(chatId,roleId)).toMatchObject({tokens:88104,isEstimate:false});
+    messages=[user,answer,{role:"user",content:"pending",timestamp:22}];
+    expect(readChatContext(chatId,roleId)).toMatchObject({isEstimate:true});
+    messages=[user,answer,{role:"toolResult",content:[{type:"text",text:"pending"}],timestamp:22}];
+    expect(readChatContext(chatId,roleId)).toMatchObject({isEstimate:true});
+    messages=[{role:"compactionSummary",summary:"kept",timestamp:22},answer];
+    expect(readChatContext(chatId,roleId)).toMatchObject({isEstimate:true});
+    messages=[user,{...answer,stopReason:"toolUse"}];
+    expect(readChatContext(chatId,roleId)).toMatchObject({isEstimate:true});
+    messages=[user,{...answer,model:"different"}];
+    expect(readChatContext(chatId,roleId)).toMatchObject({isEstimate:true});
+    messages=[user,answer];
+    invalidatingEntry={type:"context_edit"};
+    expect(readChatContext(chatId,roleId)).toMatchObject({isEstimate:true});
+    invalidatingEntry={type:"compaction"};
+    expect(readChatContext(chatId,roleId)).toMatchObject({isEstimate:true});
+    invalidatingEntry={type:"session_info"};
+    expect(readChatContext(chatId,roleId)).toMatchObject({isEstimate:false,tokens:87221});
+    invalidatingEntry=null;
+    sessionID="wrong-session";
+    expect(readChatContext(chatId,roleId)).toMatchObject({isEstimate:true});
+    sessionID="current";
+    s.isStreaming=true;
+    expect(readChatContext(chatId,roleId)).toMatchObject({isEstimate:true});
+  } finally {resetChatContext(chatId,roleId);}
 });

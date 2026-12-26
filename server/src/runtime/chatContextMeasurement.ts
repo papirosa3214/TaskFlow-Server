@@ -40,10 +40,28 @@ export function providerContextInput(message: any, provider: string|null, model:
 /** Compaction can place a newer summary before an older retained response. */
 export function lastProviderContext(messages: any[], provider: string|null, model: string|null) {
   const last = messages.at(-1);
+  // A tool-call response is not a completed turn; its results are still owed.
+  if (last?.stopReason==="toolUse") return null;
   if (!Number.isSafeInteger(last?.timestamp) || last.timestamp <= 0 || last.timestamp > 8.64e15 ||
       messages.some(m => m?.timestamp > last.timestamp)) return null;
   const tokens = providerContextInput(last,provider,model);
   return tokens === null ? null : {tokens, measuredAt:new Date(last.timestamp).toISOString()};
+}
+
+/** Verify the real branch still contains this usage after its latest edit,
+ * compaction or model switch. Metadata-only entries do not consume context. */
+export function providerContextOnCurrentBranch(branch:any[], message:any): boolean {
+  for (let i=branch.length-1;i>=0;i--) {
+    const entry=branch[i];
+    if (["context_edit","compaction","branch_summary","model_change","custom_message"].includes(entry?.type)) return false;
+    if (entry?.type==="message") {
+      const m=entry.message;
+      return m?.role==="assistant" && m.timestamp===message.timestamp &&
+        m.provider===message.provider && m.model===message.model &&
+        providerContextInput(m,message.provider,message.model)===providerContextInput(message,message.provider,message.model);
+    }
+  }
+  return false;
 }
 
 export function estimateSystemContext(systemPrompt: string, tools: any[], messages: any[], supportsUpdates: boolean) {

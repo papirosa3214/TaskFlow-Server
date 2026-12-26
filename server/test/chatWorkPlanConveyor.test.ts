@@ -7,7 +7,7 @@
 import crypto from "node:crypto";
 import { beforeAll, afterAll, it, expect } from "vitest";
 import { buildApp } from "../src/index.js";
-import db from "../src/db.js";
+import db,{withOwnerChatCreation} from "../src/db.js";
 import { seedRoleAccounts } from "./helpers/seedOwner.js";
 import { ChatPlanWriteRejection, chatPlanView, readChatWorkPlan, saveChatWorkPlan } from "../src/lib/subtaskWorkPlan.js";
 
@@ -34,7 +34,7 @@ afterAll(async () => { await app.close(); });
 
 function chat(members: string[] = [role]) {
   const id = crypto.randomUUID();
-  db.prepare("INSERT INTO chats(id,kind,created_by) VALUES(?,'group','u1')").run(id);
+  withOwnerChatCreation("u1",()=>db.prepare("INSERT INTO chats(id,kind,created_by) VALUES(?,'group','u1')").run(id));
   db.prepare("INSERT INTO chat_members(chat_id,member_id) VALUES(?,?)").run(id, "u1");
   for (const member of members)
     db.prepare("INSERT INTO chat_members(chat_id,member_id) VALUES(?,?)").run(id, member);

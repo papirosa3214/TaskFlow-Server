@@ -46,6 +46,7 @@ import {
   ChatPlanWriteRejection,
   chatDeliveryRow,
   chatPlanView,
+  chatPlanProcedureFindings,
   chatPlanViewOf,
   clearChatWorkPlan,
   readChatWorkPlan,
@@ -2140,7 +2141,7 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
         return reply.code(409).send({code:"run_stale", error:"Запись плана из устаревшего хода отклонена"});
     }
     let items;
-    try { items = validateWorkPlan(req.body?.items); }
+    try { items = validateWorkPlan(req.body?.items,roleFromUserId(req.userId)==="secretary"); }
     catch (error) { return reply.code(400).send({ error: error instanceof Error ? error.message : "Неверный план" }); }
     const base = Number(req.body?.base_revision ?? 0);
     // Сообщение-поручение план открывает сервер: им становится то, что роль
@@ -2155,9 +2156,12 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
       if (error instanceof ChatPlanWriteRejection) {
         const body = { error: error.message, code: error.code, ...error.extra };
         if (error.code === "revision_conflict")
-          return reply.code(409).send({ ...body, error: "План уже обновлён: прочитай его заново и возьми свежий revision", current: chatPlanView(chatId, req.userId) });
+          return reply.code(409).send({ ...body, error: `План обновлён: вызови taskflow_work_plan {} и используй revision из ответа. Текущая версия: ${chatPlanView(chatId, req.userId)?.revision ?? 0}`, current: chatPlanView(chatId, req.userId) });
         return reply.code(409).send({ ...body, current: chatPlanView(chatId, req.userId) });
       }
+      if(error instanceof ChatItemSubmitError)return reply.code(error.rejection.status).send({
+        error:error.rejection.message,code:error.rejection.code,...error.rejection.extra,
+      });
       throw error;
     }
   });
@@ -2199,7 +2203,9 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
       } catch (error) {
         if (error instanceof ChatItemSubmitError)
           return reply.code(error.rejection.status).send({
-            error: error.rejection.message,
+            error: roleKey==="secretary" && error.rejection.code==="item_unknown" && error.rejection.extra?.current_item_id
+              ? `${error.rejection.message}. Если готов именно текущий пункт: taskflow_work_item_submit ${JSON.stringify({item_id:error.rejection.extra.current_item_id,result:"кратко опиши выполненное"})}; иначе taskflow_work_plan {} для списка ID.`
+              : error.rejection.message,
             code: error.rejection.code,
             ...(error.rejection.extra ?? {}),
           });
@@ -4873,7 +4879,14 @@ async function deliverAgentReplyInner(args:DeliverAgentReplyInput):Promise<strin
       const finalAnswer = structuredOutputText(normalized.envelope.output).trim();
       // Проверка идёт после того, как ответ готов, и ничего в нём не меняет:
       // находки только дописываются плашкой, сам ответ сохраняется как обычно.
-      const attestation = attestFinalAnswer(finalAnswer, live, reply?.readEvidence);
+      let attestation = attestFinalAnswer(finalAnswer, live, reply?.readEvidence);
+      // Процедурные отклонения — наблюдение после результата, а не запрет сдачи.
+      let deviations:string[]=[];
+      try { deviations=chatPlanProcedureFindings(chatId,roleUserId,trigger.id); } catch { /* проверка не блокирует ответ */ }
+      if(deviations.length){
+        const findings=deviations.map(reason=>({rule:"plan-procedure" as const,reason}));
+        attestation={findings:[...(attestation?.findings??[]),...findings],verified:attestation?.verified??0,status:"REWORK"};
+      }
       if(attestation&&attestation.status!=="not_applicable"){
         const lines=attestation.findings.map(finding=>finding.reason);
         if(!lines.length)lines.push(`Подтверждённых проверяемых утверждений: ${attestation.verified}. Это не оценка всего ответа.`);

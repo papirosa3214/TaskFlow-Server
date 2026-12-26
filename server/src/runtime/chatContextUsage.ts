@@ -5,7 +5,8 @@ import {readSessionCompaction} from "./tokenCompaction.js";
 // Актуальное окно контекста живой сессии чата (карточка e11eae7a, пункт 4).
 //
 // Показывает ЗАНЯТОЕ окно настоящей сессии Pi, а не накопленный расход:
-// для Pi с фильтром это локальная оценка текущего рабочего контекста;
+// для Pi — последний подтверждённый провайдером вход, а до нового замера
+// — локальная оценка текущего рабочего контекста;
 // getContextUsage остаётся запасным источником и даёт лимит модели.
 //   • measured        — число токенов известно;
 //   • after_compaction— сжатие прошло, нового ответа модели ещё не было;
@@ -20,7 +21,7 @@ import { activeSessionIdOf, sessionWorkspaceKey } from "../lib/chatSessionModel.
 import { hermesPilotEnabled, type HermesContextUsage } from "./hermesNativeChat.js";
 import { estimateTokens as estimateMessageTokens } from "@earendil-works/pi-coding-agent";
 import { estimateTokens } from "./tokenEstimate.js";
-import { contextWindowOf, estimateSystemContext, lastProviderContext, readLastProviderContext } from "./chatContextMeasurement.js";
+import { contextWindowOf, estimateSystemContext, lastProviderContext, providerContextOnCurrentBranch, readLastProviderContext } from "./chatContextMeasurement.js";
 import { sessionHistoryFile } from "./roleHome.js";
 
 export type ChatContextStatus = "measured" | "no_session" | "after_compaction" | "unavailable";
@@ -238,10 +239,10 @@ export function readChatListContext(chatId: string): ContextRow | null {
   if (!row) return null;
   if (row.hermes_context &&
       (!hermesPilotEnabled(chatId,"hermes") || !hermesProvenance(row,chatId))) return null;
-  if (!row.hermes_context && row.pi_estimate===null) {
+  if (!row.hermes_context && row.pi_estimate!==0 && !entries.has(key(chatId,row.role_id))) {
     const restored=persistedPiContext(chatId,row.role_id);
     if (restored && !restored.isEstimate && restored.tokens!==null)
-      return {tokens:restored.tokens,context_window:row.context_window,measured_at:row.measured_at};
+      return {tokens:restored.tokens,context_window:row.context_window,measured_at:restored.measuredAt ?? row.measured_at};
   }
   const {tokens,context_window,measured_at} = row;
   return {tokens,context_window,measured_at};
@@ -258,10 +259,32 @@ function measureEntry(entry: Entry): void {
       // Общий знаменатель с порогами сжатия: см. contextWindowOf.
       const limit=contextWindowOf(entry.session);
       if(limit) {
-        const exact=entry.session.isStreaming === true ? null : lastProviderContext(current,entry.provider,entry.model);
-        // The last measured input excludes the assistant output now at the end of the session.
-        const breakdown=countContextParts(entry.session,exact ? current.slice(0,-1) : current,true);
-        const estimate=Object.values(breakdown).reduce((a,b)=>a+b,0);
+        // The hygiene projection can append a synthetic checklist/user message
+        // or simulate the next window. Only the canonical transcript can attest
+        // the most recent actual provider input. Never skip a real pending item.
+        const manager=entry.session.sessionManager;
+        const canonical=manager?.buildSessionContext?.()?.messages
+          ?? entry.session.state?.messages ?? entry.session.agent?.state?.messages;
+        const sameSession=!manager?.getSessionId || manager.getSessionId()===entry.sessionId;
+        let exact=entry.session.isStreaming===true || !sameSession || !Array.isArray(canonical)
+          ? null : lastProviderContext(canonical,entry.provider,entry.model);
+        if (exact && manager?.getBranch &&
+            !providerContextOnCurrentBranch(manager.getBranch(),canonical.at(-1))) exact=null;
+        // Estimate categories from the projected prefix preceding the measured
+        // answer (not the generated answer or synthetic next-request suffix).
+        // If that answer isn't retained in the projection, don't invent a split.
+        let measuredIndex=-1;
+        if (exact) {
+          const last=canonical.at(-1);
+          for (let i=current.length-1;i>=0;i--) {
+            const m=current[i];
+            if (m?.role==="assistant" && m.timestamp===last.timestamp &&
+                m.provider===entry.provider && m.model===entry.model) { measuredIndex=i; break; }
+          }
+        }
+        const breakdown=exact && measuredIndex<0 ? null
+          : countContextParts(entry.session,exact ? current.slice(0,measuredIndex) : current,true);
+        const estimate=breakdown ? Object.values(breakdown).reduce((a,b)=>a+b,0) : 0;
         entry.tokens=exact?.tokens ?? estimate;
         entry.contextWindow=limit;
         entry.breakdown=exact && estimate>exact.tokens ? null : breakdown;
@@ -338,7 +361,10 @@ export function markChatContextCompacted(chatId: string, roleId: string): void {
  * was not persisted. Recover legacy underestimated totals only from the same Pi transcript. */
 function persistedPiContext(chatId: string, roleId: string): ChatContextSnapshot | null {
   const row = db.prepare(`
-    SELECT x.tokens,x.context_window,x.measured_at,x.pi_estimate,s.pi_session_id,d.model,u.role_key
+    SELECT x.tokens,x.context_window,x.measured_at,x.pi_estimate,s.pi_session_id,d.model,u.role_key,
+      d.updated_at AS session_updated_at,g.bumped_at AS generation_bumped_at,
+      EXISTS(SELECT 1 FROM chat_message_queue q WHERE q.chat_id=x.chat_id AND q.role_id=x.role_id
+        AND q.session_generation=s.generation AND q.status IN ('pending','picked')) AS pending_work
     FROM chat_context_usage x
     JOIN chat_sessions s ON s.chat_id=x.chat_id AND s.role_id=x.role_id
     JOIN chat_session_details d ON d.chat_id=x.chat_id AND d.role_id=x.role_id AND d.session_id=s.pi_session_id
@@ -347,18 +373,27 @@ function persistedPiContext(chatId: string, roleId: string): ChatContextSnapshot
     WHERE x.chat_id=? AND x.role_id=? AND x.hermes_context IS NULL
       AND s.pi_session_id<>'' AND s.generation=COALESCE(g.generation,1)
       AND julianday(x.measured_at)>=julianday(d.updated_at)
-  `).get(chatId,roleId) as (ContextRow & {pi_session_id:string;model:string|null;pi_estimate:number|null;role_key:string|null}) | undefined;
+  `).get(chatId,roleId) as (ContextRow & {pi_session_id:string;model:string|null;pi_estimate:number|null;role_key:string|null;session_updated_at:string;generation_bumped_at:string|null;pending_work:number}) | undefined;
   if (!row || !Number.isSafeInteger(row.tokens) || row.tokens < 0 ||
       !Number.isSafeInteger(row.context_window) || row.context_window <= 0) return null;
   const slash = row.model?.indexOf("/") ?? -1;
   const model=slash>0 ? row.model!.slice(slash+1) : row.model;
   const provider=slash>0 ? row.model!.slice(0,slash) : null;
   let exact:ReturnType<typeof readLastProviderContext>=null;
-  if (row.pi_estimate===null && row.role_key) {
+  if (row.pi_estimate!==0 && row.role_key && !row.pending_work) {
     try {
       const active=activeSessionIdOf(chatId);
       const file=sessionHistoryFile(row.role_key,active ? sessionWorkspaceKey(chatId,active) : chatId,chatId);
       exact=readLastProviderContext(file,row.pi_session_id,provider,model);
+      if (exact) {
+        // Old rows used SQLite UTC datetime (seconds). Allow only the precision
+        // of the saved row, and never reach back before this run/generation.
+        const sqlTime=(value:string)=>Date.parse(value.includes("T") ? value : value.replace(" ","T")+"Z");
+        const timestamp=Date.parse(exact.measuredAt);
+        const upper=sqlTime(row.measured_at)+(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(row.measured_at) ? 999 : 0);
+        const lower=Math.max(sqlTime(row.session_updated_at),row.generation_bumped_at ? sqlTime(row.generation_bumped_at) : 0);
+        if (!(timestamp>=lower && timestamp<=upper)) exact=null;
+      }
     } catch { /* missing/legacy workspace: leave saved figure flagged as estimate */ }
   }
   return {

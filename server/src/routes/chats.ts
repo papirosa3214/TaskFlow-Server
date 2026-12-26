@@ -1,3 +1,4 @@
+import {mergeReadEvidence} from "../runtime/sessionReadEvidence.js";
 import {readWorkspaceState} from "./chat-workspace.js";
 import {isRemoteThreadOwner,remoteThreadPilotEnabled,remoteThreadState,remoteThreadEnvironments,remoteWorkspaceListing} from "../runtime/remoteThreadAccess.js";
 import {RemoteThreadConflict} from "../runtime/remoteThreadState.js";
@@ -129,7 +130,7 @@ import {
   unwrapRoleEnvelope,
   type SavedSteps,
 } from "../runtime/chatLiveTurn.js";
-import { attestAnswer, collectAnswerFacts, lookupAnswerReferences, type AttestationFinding } from "../runtime/answerAttestation.js";
+import { evaluateAnswer, collectAnswerFacts, lookupAnswerReferences } from "../runtime/answerAttestation.js";
 import { writeChatReviewAttempt } from "../runtime/chatReviewDiagnostics.js";
 import { formatChatMessage, formatChatHistory, loadChatMessage } from "../lib/chatMessages.js";
 import {
@@ -4324,19 +4325,19 @@ function deliverAgentReply(args:DeliverAgentReplyInput):Promise<string|null> {
 /** Детерминированная проверка итогового ответа по фактам хода. Без модели
  *  и без сети: шаги уже лежат в живом ходе, ссылки сверяются двумя
  *  индексными запросами. Ошибка проверки не трогает ни ответ, ни ход. */
-function attestFinalAnswer(answer:string,live:LiveTurn,readEvidence?:import("../runtime/sessionReadEvidence.js").SessionReadEvidence):AttestationFinding[] {
-  if(!answer) return [];
+function attestFinalAnswer(answer:string,live:LiveTurn,readEvidence?:import("../runtime/sessionReadEvidence.js").SessionReadEvidence) {
+  if(!answer) return null;
   try {
     const steps=live.snapshot().items.flatMap(item=>item.kind==="step"
       ? [{tool:item.tool,args:item.args,output:item.output,status:item.status}]
       : []);
-    return attestAnswer(
-      collectAnswerFacts({steps,readEvidence}),
+    return evaluateAnswer(
+      collectAnswerFacts({steps,readEvidence:mergeReadEvidence(readEvidence,live.readEvidence())}),
       answer,
       lookupAnswerReferences(db,answer),
     );
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -4345,13 +4346,13 @@ function attestFinalAnswer(answer:string,live:LiveTurn,readEvidence?:import("../
  *  влияет на ответ. */
 function recordAnswerAttestation(
   scope:{chatId:string;roleId:string;sourceId:string},
-  findings:readonly AttestationFinding[],
+  result:ReturnType<typeof evaluateAnswer>,
 ):void {
-  if(!findings.length) return;
+  if(result.status==="not_applicable")return;
   try {
     writeChatReviewAttempt(
       {...scope,itemId:"answer-attestation",revision:0,reviewId:uid(),provider:null,model:null},
-      {attempt:1,elapsedMs:0,status:"REWORK",diagnostic:findings.map(f=>f.reason).join("; ")},
+      {attempt:1,elapsedMs:0,status:result.status,diagnostic:result.findings.map(f=>f.reason).join("; ")||`Подтверждённых проверяемых утверждений: ${result.verified}`},
     );
   } catch { /* диагностика необязательна */ }
 }
@@ -4872,13 +4873,15 @@ async function deliverAgentReplyInner(args:DeliverAgentReplyInput):Promise<strin
       const finalAnswer = structuredOutputText(normalized.envelope.output).trim();
       // Проверка идёт после того, как ответ готов, и ничего в нём не меняет:
       // находки только дописываются плашкой, сам ответ сохраняется как обычно.
-      const attestationFindings = attestFinalAnswer(finalAnswer, live, reply?.readEvidence);
-      if (attestationFindings.length) {
+      const attestation = attestFinalAnswer(finalAnswer, live, reply?.readEvidence);
+      if(attestation&&attestation.status!=="not_applicable"){
+        const lines=attestation.findings.map(finding=>finding.reason);
+        if(!lines.length)lines.push(`Подтверждённых проверяемых утверждений: ${attestation.verified}. Это не оценка всего ответа.`);
         normalized.envelope.output.push({
-          type: "text",
-          text: LiveTurn.attestationStampProgram(attestationFindings.map(finding=>finding.reason)),
+          type:"text",
+          text:LiveTurn.attestationStampProgram(lines,attestation.status),
         });
-        recordAnswerAttestation({chatId, roleId: roleUserId, sourceId: trigger.id}, attestationFindings);
+        recordAnswerAttestation({chatId,roleId:roleUserId,sourceId:trigger.id},attestation);
       }
       storedRoleEnvelope = JSON.stringify(normalized.envelope);
       replyText = structuredOutputText(normalized.envelope.output).trim();

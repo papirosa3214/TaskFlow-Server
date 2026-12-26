@@ -1,3 +1,4 @@
+import {ReadEvidenceCollector} from "./sessionReadEvidence.js";
 import {ASSISTANT_SCRIPT, scriptLabel, scriptOperation} from "./assistantScriptBrief.js";
 import { extractQuickReplies } from "../lib/quickReplies.js";
 import { projectHermesGenUI } from "../lib/hermesGenUI.js";
@@ -561,6 +562,8 @@ export class LiveTurn {
   /** Последнее событие рантайма — сколько молчала модель перед сбоем. */
   private lastEventAt = Date.now();
   private items: LiveItem[] = [];
+  private readonly answerEvidence=new ReadEvidenceCollector();
+  readEvidence(){return this.answerEvidence.snapshot();}
   /** Вердикты пунктов: последний вердикт плана показывается плашкой, промежуточные
    *  копятся без показа — владелец хочет один итог, а не четыре плашки подряд
    *  (13.12.2026). */
@@ -698,6 +701,7 @@ export class LiveTurn {
   readonly onEvent = (event: unknown): void => {
     if (this.closed || !event || typeof event !== "object") return;
     this.lastEventAt = Date.now();
+    try {this.answerEvidence.observe(event);} catch {this.answerEvidence.incomplete();}
     try { this.files.observe(event); } catch { /* украшение — ход не роняем */ }
     traceCoordination(()=>coordinationActivity(this.triggerMessageId,this.userId,event));
     const e = event as {
@@ -1495,18 +1499,20 @@ export class LiveTurn {
    *  плашки вердикта (слово, невидимый шеврон, строки под ним по тапу), но
    *  проверка ничего не блокирует: ответ сохраняется как обычно. Строк не
    *  больше трёх — по одной находке на строку. */
-  static attestationStampProgram(findings: readonly string[]): string {
+  static attestationStampProgram(findings: readonly string[],status:"PASS"|"REWORK"|"incomplete"="REWORK"): string {
     const lines=findings
       .map(finding=>finding.replace(/\s+/g," ").trim())
       .filter(Boolean)
       .slice(0,3);
     if(!lines.length) return "";
+    const title=status==="PASS"?"Проверка фактов пройдена":status==="incomplete"?"Не всё удалось подтвердить":"Проверка не пройдена";
+    const color=status==="PASS"?"#288A49":"#FF7A00";
     const quote=(v:string)=>JSON.stringify(v);
     const fence=String.fromCharCode(96).repeat(3);
     return fence+"openui-swift\n"+
       'root = Col([okStamp, okBody], 0)\n'+
       '$open = false\n'+
-      'okWord = Row([Text("Проверка не пройдена", "sm", "#FF7A00", "normal", true), Icon("chevron-down", "sm", "#000000"), Spacer()], 2)\n'+
+      'okWord = Row([Text('+quote(title)+', "sm", '+quote(color)+', "normal", true), Icon("chevron-down", "sm", "#000000"), Spacer()], 2)\n'+
       'okStamp = Pressable([okWord], @Set($open, !$open), false, 0, null, "sm")\n'+
       'okLines = $open ? ['+lines.map(quote).join(", ")+'] : []\n'+
       'okBody = Col(@Each(okLines, "l", Caption(l)), 0)\n'+

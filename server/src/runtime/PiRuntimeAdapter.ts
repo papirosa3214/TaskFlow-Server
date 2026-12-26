@@ -2745,7 +2745,7 @@ async function startChatRunOnce(
     }
 
     return { runId, sessionId: finalSessionId, text: finalText, ...(workNotice ? { workNotice } : {}), serviceTurn: serviceTurn.serviceTurn, freshAnswer,
-      ...(scopedTask?{readEvidence:sessionReadEvidence(sessionManager.getBranch())}:{}) };
+      readEvidence:(()=>{try{return sessionReadEvidence(sessionManager.getBranch());}catch{return {paths:[],complete:false};}})() };
   } catch (turnError) {
     // Исход хода для трейса: ошибку не глотаем, только запоминаем текст.
     lastTurnError = turnError instanceof Error ? turnError.message : String(turnError);

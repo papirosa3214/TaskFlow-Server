@@ -28,6 +28,20 @@ afterAll(async()=>{
 });
 afterEach(()=>vi.unstubAllGlobals());
 
+it("returns the original Plannotator inbox to the owner even when no letters are pending", async () => {
+  vi.stubEnv("PLANNOTATOR_INBOX_WEB_URL", "https://review.private.example/editor/#thread=old");
+  const send = vi.fn().mockResolvedValue(wire({sections: []}));
+  vi.stubGlobal("fetch", send);
+  try {
+    const owner=await app.inject({url:"/api/attention",headers:identity()});
+    expect(owner.statusCode).toBe(200);
+    expect(owner.json().plannotator_url).toBe("https://review.private.example/editor/");
+    expect(owner.json().tickets.filter((t: {id:string}) => t.id.startsWith("plannotator:"))).toEqual([]);
+    const role=await app.inject({url:"/api/attention",headers:identity("role_architect")});
+    expect(role.statusCode).toBe(200);
+    expect(role.json().plannotator_url).toBeNull();
+  } finally { vi.unstubAllEnvs(); }
+});
 it("returns the full letter, but not project paths, server nonce or agent session", async()=>{
   const send=vi.fn().mockResolvedValue(wire(payload()));
   vi.stubGlobal("fetch",send);

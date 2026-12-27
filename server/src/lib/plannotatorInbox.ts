@@ -11,7 +11,6 @@ import { clipByWord } from "./ownerInbox.js";
 // смениться после перезапуска Inbox — читать файл заново. Поэтому порт не
 // зашит в константу: без файла остаётся прежний 45703 для совместимости.
 const DEFAULT_PORT = 45703;
-const LEGACY_WEB_BASE = process.env.PLANNOTATOR_LEGACY_WEB_BASE || "http://127.0.0.1:45704/";
 const TIMEOUT_MS = 1500;
 const CACHE_TTL_MS = 60_000;
 
@@ -96,15 +95,29 @@ interface PlannotatorResponse {
     sections?: PlannotatorSection[];
 }
 
-function buildLink(projectId: string | undefined, threadId: string): string {
+/** The owner can open Plannotator even when its pending-message list is empty. */
+export function plannotatorWebURL(): string | null {
+    const configured = process.env.PLANNOTATOR_INBOX_WEB_URL?.trim();
+    let base = httpsBase(configured) ?? httpsBase(readInboxState()?.tailscale?.url);
+    if (!base) {
+        try {
+            const legacy = new URL(process.env.PLANNOTATOR_LEGACY_WEB_BASE || "http://127.0.0.1:45704/");
+            if (!["http:", "https:"].includes(legacy.protocol) || legacy.username || legacy.password ||
+                ["localhost", "127.0.0.1", "[::1]"].includes(legacy.hostname)) return null;
+            base = legacy;
+        } catch { return null; }
+    }
+    base.hash = "";
+    return base.toString();
+}
+
+function buildLink(projectId: string | undefined, threadId: string): string | null {
+    const original = plannotatorWebURL();
+    if (!original) return null;
     const params = new URLSearchParams();
     if (projectId) params.set("project", projectId);
     params.set("thread", threadId);
-    // Настройка адреса для браузера не меняет локальный источник данных.
-    // Явный env важнее; без него — HTTPS-адрес, который Inbox сам записал в
-    // свой inbox.json (он меняется вместе с портом при перезапуске Inbox).
-    const configured = process.env.PLANNOTATOR_INBOX_WEB_URL?.trim();
-    let base = httpsBase(configured) ?? httpsBase(readInboxState()?.tailscale?.url) ?? new URL(LEGACY_WEB_BASE);
+    const base = new URL(original);
     base.hash = params.toString();
     return base.toString();
 }

@@ -1,4 +1,5 @@
-import { WebSocketStream } from "undici";
+import { on, once } from "node:events";
+import { WebSocket } from "ws";
 
 const protocol = "2";
 const timeoutMs = 15_000;
@@ -123,29 +124,32 @@ export class T3Transport {
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     url.searchParams.set("orchestrationProtocol", protocol);
     url.searchParams.set("wsTicket", ticket);
-    const lifetime = new AbortController();
-    const socket = new WebSocketStream(url, { signal: AbortSignal.any([signal, lifetime.signal]) });
-    void socket.closed.catch(() => {});
-    const expire = () => lifetime.abort();
-    let idle = setTimeout(expire, timeoutMs);
-    let writer: WritableStreamDefaultWriter<unknown> | undefined;
+    if (opening.aborted) throw new T3Error(503, "T3 WebSocket disconnected");
+    const options = { followRedirects: false, closeTimeout: 1_000 };
+    const socket = new WebSocket(url, options);
+    // A socket error can also arrive between the open/read listeners or during teardown.
+    socket.on("error", () => {});
+    const closed = new Promise<void>((resolve) => socket.once("close", resolve));
+    const terminate = () => socket.terminate();
+    signal.addEventListener("abort", terminate, { once: true });
+    let idle: ReturnType<typeof setTimeout> | undefined;
     try {
-      const { readable, writable } = await socket.opened;
-      clearTimeout(idle);
-      idle = setTimeout(expire, streamIdleMs);
-      const output = writable.getWriter();
-      writer = output;
-      const send = (frame: object) => output.write(JSON.stringify(frame));
-      await send({ _tag: "Request", id: "1", tag, payload, headers: [] });
-      const reader = readable.getReader();
+      await once(socket, "open", { signal: opening });
+      const messages = on(socket, "message", {
+        close: ["close"], highWaterMark: 1, lowWaterMark: 1,
+      });
+      const send = (frame: object) => new Promise<void>((resolve, reject) => {
+        socket.send(JSON.stringify(frame), (error) => error ? reject(error) : resolve());
+      });
       try {
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
+        idle = setTimeout(terminate, streamIdleMs);
+        await send({ _tag: "Request", id: "1", tag, payload, headers: [] });
+        for await (const [data, binary] of messages) {
+          signal.throwIfAborted();
           clearTimeout(idle);
-          idle = setTimeout(expire, streamIdleMs);
-          if (typeof value !== "string") throw new T3Error(502, "Invalid T3 RPC frame");
-          const decoded: unknown = JSON.parse(value);
+          idle = setTimeout(terminate, streamIdleMs);
+          if (binary || !Buffer.isBuffer(data)) throw new T3Error(502, "Invalid T3 RPC frame");
+          const decoded: unknown = JSON.parse(data.toString("utf8"));
           for (const raw of Array.isArray(decoded) ? decoded : [decoded]) {
             const frame = object(raw);
             if (frame._tag === "Pong") continue;
@@ -172,7 +176,7 @@ export class T3Transport {
           }
         }
       } finally {
-        reader.releaseLock();
+        await messages.return?.();
       }
       throw new T3Error(503, "T3 WebSocket disconnected");
     } catch (error) {
@@ -180,8 +184,13 @@ export class T3Transport {
       throw new T3Error(503, "T3 WebSocket disconnected");
     } finally {
       clearTimeout(idle);
-      writer?.releaseLock();
-      lifetime.abort();
+      signal.removeEventListener("abort", terminate);
+      if (socket.readyState === WebSocket.CONNECTING) terminate();
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.resume();
+        socket.close(1000);
+      }
+      await closed;
     }
   }
 }

@@ -50,6 +50,7 @@
 //     событие всегда копии.
 
 import { cloneJson } from "./cloneJson.js";
+import {t3ActionLink} from "./t3ActionLink.js";
 import { extractPreview } from "../../runtime/thinkingCompression.js";
 
 import { makeMessageEvent } from "./makeMessageEvent.js";
@@ -205,6 +206,7 @@ function stepBlock(
     state: data.state as StepBlockV1["state"],
     detail: (data.detail ?? data.description) as string,
     ...(typeof data.output === "string" && data.output ? { output: data.output } : {}),
+    ...(t3ActionLink(data.t3_link)?{t3_link:t3ActionLink(data.t3_link)}:{}),
   };
 }
 

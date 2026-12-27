@@ -25,6 +25,7 @@
 import type { ChatBlock } from "../chatBlocks.js";
 
 import { isPlainObject, isJsonObject } from "./jsonValue.js";
+import {t3ActionLink} from "./t3ActionLink.js";
 
 import type {
   BlockStatus,
@@ -279,6 +280,7 @@ function buildMessage(input: Record<string, unknown>): ChatMessageV1 {
         // Начало ответа инструмента (MAK-160): без него до клиента не доходит
         // ссылка на артефакт и владельцу нечем открыть полный вывод.
         ...(typeof raw.output === "string" ? { output: raw.output } : {}),
+        ...(t3ActionLink(raw.t3_link)?{t3_link:t3ActionLink(raw.t3_link)}:{}),
       } satisfies StepBlockV1;
     }
     if (raw.type === "thinking") {

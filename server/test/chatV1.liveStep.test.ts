@@ -73,6 +73,22 @@ beforeEach(() => {
 });
 
 describe("ход роли: шаг инструмента в потоке v1", () => {
+  it("T3 action has an exact typed link independent of clipped tool text and preserves its step identity",async()=>{
+    const {projectStepsForList}=await import("../src/lib/windowProjection.js");
+    const turn=liveTurn(),id="t3-call";
+    const tool="taskflow_t3_delegate";
+    const link={hostId:"vm",threadId:"taskflow:thread:"+"a".repeat(64),delegationId:"t3:"+"b".repeat(64),
+      runId:"run:"+"r".repeat(400),providerInstanceId:"pi",model:"fixture",status:"running"};
+    turn.onEvent({type:"tool_execution_start",toolCallId:id,toolName:tool,args:{title:"fixture"}});
+    turn.onEvent({type:"tool_execution_update",toolCallId:id,toolName:tool,partialResult:{details:link}});
+    expect(turn.snapshot().items.find(item=>item.kind==="step"&&item.id===id)).toMatchObject({t3_link:link});
+    const completed={...link,status:"completed"};
+    turn.onEvent({type:"tool_execution_end",toolCallId:id,toolName:tool,result:{content:[{type:"text",text:"x".repeat(5000)}],details:completed}});
+    expect(stepEvents(id).map(event=>event.type)).toEqual(["block.start","block.complete"]);
+    expect(stepEvents(id)[1].payload.block.t3_link).toEqual(completed);
+    expect(projectStepsForList({items:turn.snapshot().items})).toMatchObject({items:[{id,t3_link:completed}]});
+  });
+
   it("подпись роли доступна в живом списке до возврата результата", () => {
     const turn = liveTurn();
     const id = "call-intent";

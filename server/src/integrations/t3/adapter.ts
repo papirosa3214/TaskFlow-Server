@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { list, object, T3Error, T3Transport, type T3Host } from "./transport.js";
+import { actionableApprovals, approvalFingerprint, type T3Decision } from "./approvals.js";
 
 export type LaunchInput = {
   requestId: string;
@@ -13,7 +14,7 @@ export type LaunchInput = {
 
 const shellPath = "/api/orchestration/shell";
 const dispatch = "orchestration.dispatchCommand";
-const approvalKinds = new Set(["command", "file-read", "file-change", "mcp-elicitation", "permission"]);
+const responding = new Set<string>();
 
 function threadPath(threadId: string) {
   if (threadId === "." || threadId === "..") throw new T3Error(400, "Invalid T3 thread ID");
@@ -38,7 +39,11 @@ function visibleProjection(value: unknown) {
 
 function visibleSnapshot(value: unknown) {
   const snapshot = object(value);
-  return { ...snapshot, projection: visibleProjection(snapshot.projection) };
+  const projection = visibleProjection(snapshot.projection);
+  const approvalFingerprints = Object.fromEntries(actionableApprovals(projection)
+    .filter(approval => approval.decisions.length > 0)
+    .map(approval => [String(approval.request.id), approvalFingerprint(approval)]));
+  return { ...snapshot, projection, approvalFingerprints };
 }
 
 export class T3Adapter {
@@ -53,8 +58,8 @@ export class T3Adapter {
     return `taskflow:${kind}:${key}`;
   }
 
-  shell() {
-    return this.transport.get(shellPath);
+  shell(signal?: AbortSignal) {
+    return this.transport.get(shellPath, signal);
   }
 
   async providers(signal?: AbortSignal) {
@@ -77,8 +82,8 @@ export class T3Adapter {
     });
   }
 
-  async snapshot(threadId: string) {
-    return visibleSnapshot(await this.transport.get(`${threadPath(threadId)}/bounded`));
+  async snapshot(threadId: string, signal?: AbortSignal) {
+    return visibleSnapshot(await this.transport.get(`${threadPath(threadId)}/bounded`, signal));
   }
 
   async history(threadId: string, cursor: string) {
@@ -88,11 +93,15 @@ export class T3Adapter {
     return { ...page, items: visibleItems(page.items) };
   }
 
-  async launch(input: LaunchInput, signal?: AbortSignal) {
-    const threadId = this.key("thread", input.requestId);
+  launchIdentity(requestId: string) {
+    return {threadId:this.key("thread", requestId), userMessageId:this.key("first-message", requestId)};
+  }
+
+  async launch(input: LaunchInput, signal?: AbortSignal, creationSource:"mobile"|"server"="mobile") {
+    const {threadId,userMessageId} = this.launchIdentity(input.requestId);
     const result = object(await this.transport.call("orchestration.launchThread", {
       commandId: this.key("launch", input.requestId),
-      threadId,
+      creationSource, threadId,
       projectId: input.projectId,
       title: input.title,
       modelSelection: { instanceId: input.providerInstanceId, model: input.model },
@@ -101,7 +110,7 @@ export class T3Adapter {
       workspaceStrategy: input.worktreePath === undefined
         ? { type: "root" }
         : { type: "existing_worktree", worktreePath: input.worktreePath },
-      initialMessage: { messageId: this.key("first-message", input.requestId), text: input.text, attachments: [] },
+      initialMessage: { messageId: userMessageId, text: input.text, attachments: [] },
     }, signal));
     if (result.threadId !== threadId) throw new T3Error(502, "T3 returned an unexpected thread ID");
     return { ...result, hostId: this.host.id, projection: visibleProjection(result.projection) };
@@ -110,6 +119,7 @@ export class T3Adapter {
   send(threadId: string, requestId: string, text: string, signal?: AbortSignal) {
     return this.transport.call(dispatch, {
       type: "message.dispatch",
+      createdBy: "user", creationSource: "mobile",
       commandId: this.key("send", threadId, requestId),
       messageId: this.key("message", threadId, requestId),
       threadId, text, attachments: [],
@@ -123,19 +133,22 @@ export class T3Adapter {
     }, signal);
   }
 
-  async respond(threadId: string, requestId: string, decision: "accept" | "decline" | "cancel", signal?: AbortSignal) {
-    const snapshot = object(await this.transport.get(threadPath(threadId), signal));
-    const request = list(object(snapshot.projection).runtimeRequests)
-      .map(object)
-      .find((entry) => entry.id === requestId);
-    if (!request || request.status !== "pending" || typeof request.kind !== "string" ||
-        !approvalKinds.has(request.kind) || object(request.responseCapability).type !== "live") {
-      throw new T3Error(409, "T3 approval is no longer actionable");
-    }
-    return this.transport.call(dispatch, {
-      type: "runtime-request.respond",
-      commandId: this.key("approval", threadId, requestId), threadId, requestId, decision,
-    }, signal);
+  async respond(threadId: string, requestId: string, decision: T3Decision, signal?: AbortSignal, expectedFingerprint?: string) {
+    const key = JSON.stringify([this.host.id, threadId, requestId]);
+    if (responding.has(key)) throw new T3Error(409, "T3 approval response in progress");
+    responding.add(key);
+    try {
+      const snapshot = object(await this.transport.get(threadPath(threadId), signal));
+      const approval = actionableApprovals(snapshot.projection).find(value => value.request.id === requestId);
+      if (!approval || (expectedFingerprint !== undefined && approvalFingerprint(approval) !== expectedFingerprint)) {
+        throw new T3Error(409, "T3 approval is no longer actionable or changed");
+      }
+      if (!approval.decisions.includes(decision)) throw new T3Error(409, "T3 decision is not offered");
+      return await this.transport.call(dispatch, {
+        type: "runtime-request.respond",
+        commandId: this.key("approval", threadId, requestId), threadId, requestId, decision,
+      }, signal);
+    } finally { responding.delete(key); }
   }
 
   async *events(threadId: string, afterSequence: number | undefined, signal: AbortSignal) {

@@ -13,6 +13,7 @@ import {artifactOwnedBy} from "./toolResultArtifact.js";
 import {ownerCommandResultTool} from "./ownerCommandDelivery.js";
 import {scopedDiagnosticTools} from "./scopedDiagnostics.js";
 import {modeAllowsTool,type ChatWorkMode} from "./chatWorkMode.js";
+import {t3AssistantTools} from "./t3AssistantTools.js";
 import type {Context,Tool} from "./universalTaskflow.js";
 
 const SERVICES=new Set([
@@ -21,7 +22,7 @@ const SERVICES=new Set([
  "taskflow_chat_history","taskflow_agents","taskflow_work_plan","taskflow_work_item_submit",
 ]);
 const PLAN_READ=new Set(["taskflow_library","taskflow_kb_search","taskflow_rag_search","taskflow_doc_read",
- "taskflow_recall","taskflow_chat_read","taskflow_chat_history","taskflow_agents","taskflow_skills","taskflow_use_skill","taskflow_tool_result","taskflow_logs","taskflow_diagnose","taskflow_owner_command_result"]);
+ "taskflow_recall","taskflow_chat_read","taskflow_chat_history","taskflow_agents","taskflow_skills","taskflow_use_skill","taskflow_tool_result","taskflow_logs","taskflow_diagnose","taskflow_owner_command_result","taskflow_t3_discover","taskflow_t3_delegation_status"]);
 export function boundedResultTool(scope:{role:string;chatId:string;sessionId:string}):Tool {
  const tool=createToolResultTool(scope);
  return {...tool,description:"Read a bounded piece of an earlier tool output from this exact chat session. Use id from the result, offset (character) and limit, or query (up to 200 chars). Continue only at the returned next_offset. No other session is accessible.",
@@ -62,7 +63,7 @@ export function scopedAssistantServiceTools(input:Context&{chatId:string;message
    return {content:[{type:"text",text:JSON.stringify({chat_id:args.chat_id,state:room.call_state,messages:rows})}]};
   }};
  const helpers=[...scopedDiagnosticTools(),ownerCommandResultTool({chatId:input.chatId,actor:input.actor}),childRead,createRoleSkillUseTool(context,skillReads,skillBudget),createTaskflowSkillsTool(context,skillReads,skillBudget),
-   boundedResultTool({role:input.role,chatId:input.chatId,sessionId:input.sessionId})];
+   boundedResultTool({role:input.role,chatId:input.chatId,sessionId:input.sessionId}),...t3AssistantTools(input)];
  if(!input.continuation&&input.mode!=="plan"){
   resetRoleCallCounters(input.role,input.chatId);
   helpers.push(createRoleCallTool(context,runner),createRoleCallSteerTool(context));

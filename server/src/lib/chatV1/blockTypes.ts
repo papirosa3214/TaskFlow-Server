@@ -1,3 +1,4 @@
+import type {T3ActionLink} from "./t3ActionLink.js";
 // Блоки сообщения чата v1 (ядро wire-формата).
 //
 // Граница представления текста: текст приходит на телефон одной формой —
@@ -136,6 +137,8 @@ export interface StepBlockV1 {
    * завершённого шага и коротко — сводка живёт в первых строках.
    */
   output?: string;
+  /** Trusted, exact link; never recover identity from clipped output. */
+  t3_link?: T3ActionLink;
 }
 
 /**

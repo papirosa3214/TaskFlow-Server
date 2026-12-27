@@ -19,7 +19,7 @@ export type LiveDeltaOp =
   | { op: "thinking"; phrase: string | null };
 
 /** Поля шага, которые меняются по ходу. */
-const UPDATABLE = ["tool", "detail", "status", "args", "output", "started_at", "ended_at"];
+const UPDATABLE = ["tool", "detail", "status", "args", "output", "t3_link", "started_at", "ended_at"];
 
 /** Разметка куска пересылается при любой смене, включая рост прозы
  *  (владелец 27.10.2026): экран рисует текст по последней разметке, и без

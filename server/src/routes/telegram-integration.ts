@@ -213,7 +213,7 @@ function closeTelegramQuestionKeyboard(question: QuestionRow, chatId: unknown, m
 function settleTelegramQuestionAnswer(question: QuestionRow, answer: AnswerPayload): { resumed: boolean } | null {
   const payload = payloadOf(question);
   // Native Hermes approvals are only resolved by the authenticated TaskFlow approval endpoints.
-  if(payload.externalApproval==="hermes")return null;
+  if(payload.externalApproval)return null;
   const owner = db.prepare("SELECT id FROM users WHERE role='owner' ORDER BY created_at,id LIMIT 1").get() as { id: string } | undefined;
   if (!owner) return null;
   const текст = renderAnswerText(payload, answer);

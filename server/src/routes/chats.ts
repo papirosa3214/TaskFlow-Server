@@ -150,6 +150,7 @@ import {
 } from "../lib/chatQuestions.js";
 import { deliverAnswer } from "../lib/questionWait.js";
 import { isHermesApproval, forwardHermesApproval } from "../runtime/hermesApprovalQuestions.js";
+import { isT3Approval, forwardT3Approval } from "../runtime/t3ApprovalQuestions.js";
 import { resolveServerChatAnswer } from "../lib/serverChatAnswer.js";
 import { approvedGoalDraft, goalClarificationAnswers, goalClarificationID, isGoalDraftApproval, holdsClarifiedTurn, isBareLocalEventRequest, isBarePlaceRanking, isServerClarification, clarifiedChatRequest, serverClarificationPlainAnswer, storeChatClarification } from "../lib/chatGeoClarification.js";
 import { answerFolderSearch, beginFolderSearch, folderSearchPlainAnswer, parseFolderSearch } from "../lib/chatFolderSearch.js";
@@ -1754,6 +1755,16 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
           return reply.code(400).send({ error: error.message, code: error.code });
         throw error;
       }
+      if(isT3Approval(вопрос)){
+        const forwarded=await forwardT3Approval(вопрос,answer,req.userId);
+        if(!forwarded.ok)return reply.code(409).send({error:forwarded.error,code:"t3_approval_not_resolved"});
+        const result=(()=>{
+          try{return closeOwnerOperation(вопрос.id,chatId,req.userId,answer,renderAnswerText(payload,answer));}
+          finally{forwarded.notifyAnswered();}
+        })();
+        if(!result)return reply.code(409).send({error:"Вопрос уже закрыт",code:"question_closed"});
+        return {...result,resumed:true};
+      }
       const hermesApproval=isHermesApproval(вопрос);
       let notifyHermesAnswered:(()=>void)|undefined;
       if(hermesApproval){
@@ -1838,6 +1849,16 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
         throw error;
       }
       const chatId = вопрос.chat_id || "";
+      if(isT3Approval(вопрос)){
+        const forwarded=await forwardT3Approval(вопрос,answer,req.userId);
+        if(!forwarded.ok)return reply.code(409).send({error:forwarded.error,code:"t3_approval_not_resolved"});
+        const result=(()=>{
+          try{return closeOwnerOperation(вопрос.id,chatId,req.userId,answer,renderAnswerText(payload,answer));}
+          finally{forwarded.notifyAnswered();}
+        })();
+        if(!result)return reply.code(409).send({error:"Вопрос уже закрыт",code:"question_closed"});
+        return {resumed:true,chat_id:chatId};
+      }
       const hermesApproval=isHermesApproval(вопрос);
       let notifyHermesAnswered:(()=>void)|undefined;
       if(hermesApproval){
@@ -3225,7 +3246,7 @@ function answerQuestionByNumber(chatId: string, text: string, replyTo: string | 
     ? (db.prepare("SELECT id FROM chat_questions WHERE chat_id=? AND message_id=? ORDER BY created_at DESC LIMIT 1").get(chatId, replyTo) as { id: string } | undefined)
     : undefined;
   const question = (replied ? questionById(replied.id) : undefined) ?? openQuestionOfChat(chatId);
-  if (!question || question.status !== "open" || isHermesApproval(question)) return null;
+  if (!question || question.status !== "open" || isHermesApproval(question) || isT3Approval(question)) return null;
   if (replyTo && question.message_id && question.message_id !== replyTo) return null;
   const payload = payloadOf(question);
   const questionIndex = match[1] ? Number(match[1]) - 1 : 0;

@@ -1,4 +1,5 @@
 import { TOOL_INTENT_MARK } from "../runtime/toolIntent.js";
+import {t3ActionLink} from "./chatV1/t3ActionLink.js";
 
 // Проекции ответа для «окна» — телефон рисует, считает сервер.
 //
@@ -72,8 +73,10 @@ export function projectStepsForList(steps: unknown): unknown {
   const hasText = (value: unknown) => typeof value === "string" && value.trim().length > 0;
   const items = source.items.flatMap((item: any) => {
     if (item?.kind !== "step" || !hasText(item.id) || !hasText(item.tool)) return [];
+    const t3_link=["taskflow_t3_delegate","taskflow_t3_delegation_status"].includes(item.tool)?t3ActionLink(item.t3_link):undefined;
     return [{
       kind: "step", id: item.id, tool: item.tool,
+      ...(t3_link?{t3_link}:{}),
       ...(typeof item.detail === "string" && item.detail.startsWith(TOOL_INTENT_MARK)
         ? {detail: item.detail} : {}),
       ...(typeof item.status === "string" ? {status: item.status} : {}),

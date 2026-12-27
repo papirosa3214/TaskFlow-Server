@@ -59,7 +59,7 @@ export type QuestionItem = {
   options: QuestionOption[];
   multiSelect?: boolean;
 };
-export type QuestionPayload = { questions: QuestionItem[]; note?: string; info?: string; presentation?: "composer"; externalApproval?: "hermes"; ownerOperation?: true };
+export type QuestionPayload = { questions: QuestionItem[]; note?: string; info?: string; presentation?: "composer"; externalApproval?: "hermes" | "t3"; ownerOperation?: true };
 export type AnswerEntry = { questionIndex: number; selected: string[]; custom?: string };
 export type AnswerPayload = { answers: AnswerEntry[]; note?: string };
 
@@ -199,10 +199,10 @@ export function validateAnswerPayload(payload: QuestionPayload, answers: unknown
     }
     разобранныеОтветы.push(custom ? { questionIndex, selected, custom } : { questionIndex, selected });
   }
-  if(payload.externalApproval==="hermes" && (разобранныеОтветы.length!==1 ||
+  if(payload.externalApproval && (разобранныеОтветы.length!==1 ||
       разобранныеОтветы[0].questionIndex!==0 || разобранныеОтветы[0].selected.length!==1 ||
       разобранныеОтветы[0].custom)) {
-    отказ("explicit_approval_required","Выбери ровно один вариант разрешения Гермеса.");
+    отказ("explicit_approval_required",payload.externalApproval==="hermes"?"Выбери ровно один вариант разрешения Гермеса.":"Выбери ровно один вариант разрешения T3 Code.");
   }
   const текстЗаметки = note == null ? undefined : String(note).trim();
   return текстЗаметки ? { answers: разобранныеОтветы, note: текстЗаметки } : { answers: разобранныеОтветы };

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { plannotatorTickets, resetPlannotatorCacheForTests } from "../src/lib/plannotatorInbox.js";
+import { plannotatorTickets, plannotatorWebURL, resetPlannotatorCacheForTests } from "../src/lib/plannotatorInbox.js";
 
 const dir = mkdtempSync(join(tmpdir(), "tf-plannotator-"));
 const stateFile = join(dir, "inbox.json");
@@ -27,8 +27,23 @@ describe("plannotatorInbox", () => {
         resetPlannotatorCacheForTests();
         vi.stubEnv("PLANNOTATOR_INBOX_STATE_FILE", stateFile);
         vi.stubEnv("PLANNOTATOR_INBOX_WEB_URL", "");
+        vi.stubEnv("PLANNOTATOR_LEGACY_WEB_BASE", "http://192.0.2.110:45704/");
     });
     afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+    it("returns the configured original inbox even if there are no waiting letters", async () => {
+        vi.stubEnv("PLANNOTATOR_INBOX_WEB_URL", "https://review.private.example:45703/editor/#thread=old");
+        inboxState(46343, "https://other.invalid/");
+        const fetchMock = stubInbox({ sections: [] });
+        expect(await plannotatorTickets()).toEqual([]);
+        expect(plannotatorWebURL()).toBe("https://review.private.example:45703/editor/");
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads rotating HTTPS base without a pending letter", () => {
+        inboxState(46343, "https://box.example.invalid:46343/#project=old");
+        expect(plannotatorWebURL()).toBe("https://box.example.invalid:46343/");
+    });
 
     it("reads the current port and the ts.net link from the Inbox's own inbox.json", async () => {
         inboxState(46343, "https://box.example.invalid:46343/");
@@ -59,6 +74,12 @@ describe("plannotatorInbox", () => {
         const [ticket] = await plannotatorTickets();
         expect(fetchMock).toHaveBeenCalledWith("http://127.0.0.1:45703/api/inbox/threads", expect.anything());
         expect(ticket.link).toBe("http://192.0.2.110:45704/#thread=w2");
+    });
+
+    it("does not advertise a loopback-only browser URL to the phone", () => {
+        vi.stubEnv("PLANNOTATOR_INBOX_STATE_FILE", missingFile);
+        vi.stubEnv("PLANNOTATOR_LEGACY_WEB_BASE", "");
+        expect(plannotatorWebURL()).toBeNull();
     });
 
     it("ignores a bogus port in inbox.json", async () => {

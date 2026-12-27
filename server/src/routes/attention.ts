@@ -12,7 +12,7 @@ import { legacyTaskWorkEnabled } from "../lib/legacyTaskPolicy.js";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import db from "../db.js";
 import {ownerInbox} from "../lib/ownerInbox.js";
-import {plannotatorTickets, plannotatorMail, replyToPlannotatorMail, PlannotatorMailError} from "../lib/plannotatorInbox.js";
+import {plannotatorTickets, plannotatorWebURL, plannotatorMail, replyToPlannotatorMail, PlannotatorMailError} from "../lib/plannotatorInbox.js";
 import {isOwner, isRoleAuthor} from "../access.js";
 import { authOrApiToken, resolveUserId } from "../auth.js";
 import { attentionHint } from "../lib/attentionContext.js";
@@ -190,6 +190,7 @@ export async function registerAttentionRoutes(app: FastifyInstance) {
     return {
       ok: true,
       tickets,
+      plannotator_url: isOwner(req.userId) ? plannotatorWebURL() : null,
       generated_at: new Date().toISOString(),
       groups,
       counts: Object.fromEntries(groups.map((g) => [g.key, g.count])),

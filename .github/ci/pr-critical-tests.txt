@@ -36,6 +36,7 @@ test/scopedGitStage.test.ts
 test/secretsRoutes.test.ts
 test/serverAuditAuth.test.ts
 test/serverToolGateway.test.ts
+test/subagentResultPresentation.test.ts
 test/tokenCompaction.test.ts
 test/toolResultArtifact.test.ts
 

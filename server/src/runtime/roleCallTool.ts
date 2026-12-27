@@ -502,6 +502,7 @@ function finishRoleCallWithAnswer(input: BackgroundInput, answer: string): void 
   } catch {
     /* статус комнаты — украшение */
   }
+  const digestId=storeDigest(input,answer);
   if (input.questionId) {
     try {
       // Ответ лёг в дочернюю комнату вызова, а карточка живёт в чате
@@ -513,7 +514,7 @@ function finishRoleCallWithAnswer(input: BackgroundInput, answer: string): void 
       /* карточка — украшение */
     }
   }
-  deliverDigest(input, answer);
+  if(digestId)deliverDigest(input,digestId);
 }
 
 function finishRoleCallFailed(input: BackgroundInput, reason: string): void {
@@ -528,6 +529,7 @@ function finishRoleCallFailed(input: BackgroundInput, reason: string): void {
   } catch {
     /* статус комнаты — украшение */
   }
+  const digestId=storeDigest(input,`Ход роли не состоялся: ${reason}`);
   if (input.questionId) {
     try {
       coordinationAnswered(input.questionId, input.roleId, `Ход роли не состоялся: ${reason}`, true);
@@ -535,7 +537,7 @@ function finishRoleCallFailed(input: BackgroundInput, reason: string): void {
       /* карточка — украшение */
     }
   }
-  deliverDigest(input, `Ход роли не состоялся: ${reason}`);
+  if(digestId)deliverDigest(input,digestId);
 }
 
 /**
@@ -591,7 +593,7 @@ export function readRoleCallEvidence(chatId: string, role: string) {
   };
 }
 
-function deliverDigest(input: BackgroundInput, answer: string): void {
+function storeDigest(input: BackgroundInput, answer: string): string | undefined {
   try {
     const messageId = crypto.randomUUID();
     const roleName = roleTitle(input.role) || input.role;
@@ -614,6 +616,14 @@ function deliverDigest(input: BackgroundInput, answer: string): void {
     db.prepare(
       "INSERT INTO chat_messages(id,from_user_id,text,channel,chat_id,message_type) VALUES(?,'taskflow_system',?,'chat',?,'system')",
     ).run(messageId, text, input.callerChatId);
+    return messageId;
+  } catch (error) {
+    console.warn("[role-call] выжимку не сохранить:", errorText(error));
+    return undefined;
+  }
+}
+function deliverDigest(input: BackgroundInput, messageId: string): void {
+  try {
     // В звонке итог уже есть в карточке и сохранённой выжимке; voice watcher
     // его озвучит. Не оставляем второй текстовый ход pending после звонка.
     if (activeVoiceCallId(input.callerChatId)) return;

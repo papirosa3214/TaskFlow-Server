@@ -239,14 +239,7 @@ export function createArchifyTools(options: ArchifyOptions): Tool[] {
         throw new ToolError(`ARCHIFY_RENDER_FAILED: схема не построилась. ${result.output}\nПоправь JSON-IR по списку нарушений (подсказки даёт archify_guide) и повтори.`);
       }
       const bytes = fs.statSync(file).size;
-      // Схема — тоже артефакт чата: в базу знаний её кладём фоном, чтобы
-      // рисунок находился смысловым поиском, а не только по пути в ответе.
-      // Импорт ленивый: модуль схем не должен тянуть весь сервер в юнит-тест.
-      void import("../lib/chatArtifactsKnowledge.js")
-        .then(({ archiveDiagramFile }) => archiveDiagramFile({ file }))
-        .catch((error) =>
-          console.warn("[chat-artifacts] схема в базу знаний не легла:", String(error).slice(0, 200)),
-        );
+      // Схема остаётся файлом/вложением; автоматического засорения базы знаний нет.
       let messageId: string | null = null;
       let attachNote = "Вложения нет: работа идёт по карточке, а не в чате. Путь к файлу — в ответе.";
       if (options.chatId) {

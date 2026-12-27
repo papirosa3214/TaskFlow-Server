@@ -56,3 +56,6 @@ test/openCodeWarmChat.test.ts
 test/acpAgentSession.test.ts
 test/runTools.test.ts
 test/agentMail.test.ts
+test/knowledgeHygiene.test.ts
+test/noteSearch.test.ts
+test/knowledgeNoteIndexState.test.ts

@@ -22,3 +22,15 @@ it("пустой и бессодержательный запрос ничего
  expect(queryStems("что это и как")).toEqual([]);
  expect(searchNotes("зюзюбрик"+crypto.randomUUID())).toEqual([]);
 });
+
+it("отчёт о выполнении старой задачи не является знанием, но исходная заметка доступна",()=>{
+ const marker="уникальныйэкономическийаргумент";
+ const keep=note("Исследование",marker);
+ const report=note("Отчёт о выполнении",marker);
+ db.prepare("UPDATE user_notes SET search_text=? WHERE id IN (?,?)").run(marker,keep,report);
+ db.prepare("INSERT INTO task_events (id,kind,to_value) VALUES (?, 'role_result_report', ?)").run(crypto.randomUUID(),report);
+ expect(searchNotes(marker,20).map(x=>x.id)).toEqual([keep]);
+ expect(db.prepare("SELECT id FROM user_notes WHERE id=?").get(report)).toBeTruthy();
+ db.prepare("UPDATE user_notes SET search_text='' WHERE id IN (?,?)").run(keep,report);
+ expect(searchNotes(marker,20).map(x=>x.id)).toEqual([keep]);
+});

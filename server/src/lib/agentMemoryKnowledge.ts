@@ -17,14 +17,25 @@ function init() {
     name TEXT NOT NULL, content TEXT NOT NULL, original BLOB NOT NULL,
     memories TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);`);
 }
+// Ранее сервер автоматически складывал HTML ответов и схемы в эту коллекцию.
+// Подлинные заметки в ней сохраняем; автогенерацию исключаем из выдачи.
+const LEGACY_ARTIFACT_DATASET = "Артефакты чата";
+const ACTIVE_KNOWLEDGE_DOCUMENT = "NOT (d.name = 'Артефакты чата' AND x.name LIKE 'chat-artifact-%')";
 type Doc = {id:string;dataset_id:string;name:string;content:string;memories:string;created_at:string};
 export function knowledgeDatasets(): any[] {
   init();
   return db.prepare(`SELECT d.id,d.name,d.created_at AS update_date,
-    (SELECT count(*) FROM agentmemory_kb_documents x WHERE x.dataset_id=d.id) AS document_count
+    (SELECT count(*) FROM agentmemory_kb_documents x WHERE x.dataset_id=d.id AND ${ACTIVE_KNOWLEDGE_DOCUMENT}) AS document_count
     FROM agentmemory_kb_datasets d ORDER BY d.created_at,d.id`).all();
 }
-export const defaultKnowledgeDataset = (): string => knowledgeDatasets()[0]?.id ?? "";
+export function defaultKnowledgeDataset(): string {
+  init();
+  // Не выбирать устаревшую полку артефактов и выключенные владельцем наборы.
+  return (db.prepare(`SELECT d.id FROM agentmemory_kb_datasets d
+    LEFT JOIN knowledge_datasets r ON r.dataset_id = d.id
+    WHERE d.name <> ? AND COALESCE(r.enabled,1)=1
+    ORDER BY d.created_at,d.id LIMIT 1`).get(LEGACY_ARTIFACT_DATASET) as {id:string}|undefined)?.id ?? "";
+}
 // Поручение владельца 01–02.12.2026: новые заметки Дневника не смешивать с артефактами чата.
 export const NOTES_DATASET_NAME = "Заметки Дневника";
 export const notesKnowledgeDataset = (): string => knowledgeDatasets().find(d=>d.name===NOTES_DATASET_NAME)?.id ?? "";
@@ -42,7 +53,7 @@ export function createKnowledgeDataset(name:string) {
 }
 export function knowledgeDocuments(dataset:string,page=1,pageSize=50,name?:string) {
   requireDataset(dataset);
-  const rows = db.prepare("SELECT id,dataset_id,name,memories,created_at FROM agentmemory_kb_documents WHERE dataset_id=? ORDER BY created_at,id").all(dataset) as Doc[];
+  const rows = db.prepare(`SELECT x.id,x.dataset_id,x.name,x.memories,x.created_at FROM agentmemory_kb_documents x JOIN agentmemory_kb_datasets d ON d.id=x.dataset_id WHERE x.dataset_id=? AND ${ACTIVE_KNOWLEDGE_DOCUMENT} ORDER BY x.created_at,x.id`).all(dataset) as Doc[];
   const matching=name ? rows.filter(d=>d.name===name) : rows;
   return {docs:matching.slice((page-1)*pageSize,page*pageSize).map(d=>({...d,run:"DONE",progress:1,chunk_count:JSON.parse(d.memories).length})),total:matching.length};
 }
@@ -100,7 +111,7 @@ export async function searchKnowledge(body:Record<string,any>) {
   const chunks:any[]=[];
   for (const dataset of datasets) {
     requireDataset(dataset);
-    const docs=db.prepare("SELECT id,dataset_id,name,memories FROM agentmemory_kb_documents WHERE dataset_id=?").all(dataset) as Doc[];
+    const docs=db.prepare(`SELECT x.id,x.dataset_id,x.name,x.memories FROM agentmemory_kb_documents x JOIN agentmemory_kb_datasets d ON d.id=x.dataset_id WHERE x.dataset_id=? AND ${ACTIVE_KNOWLEDGE_DOCUMENT}`).all(dataset) as Doc[];
     const mapped=new Map<string,{doc:Doc;text:string}>();
     for (const doc of docs) for (const mem of JSON.parse(doc.memories)) mapped.set(mem.id,{doc,text:mem.text});
     if (!mapped.size) continue;
@@ -113,7 +124,12 @@ export async function searchKnowledge(body:Record<string,any>) {
         hits.push(...groups.flat());
       }
     } else {
-      hits.push(...await agentMemorySearch(`taskflow:knowledge:${dataset}`,String(body.question??""),Math.min(100,Math.max(1,Number(body.page_size)||8))));
+      const requested=Math.min(100,Math.max(1,Number(body.page_size)||8));
+      const archivedCount=(db.prepare(`SELECT count(*) AS n FROM agentmemory_kb_documents x
+        JOIN agentmemory_kb_datasets d ON d.id=x.dataset_id WHERE x.dataset_id=? AND NOT (${ACTIVE_KNOWLEDGE_DOCUMENT})`).get(dataset) as {n:number}).n;
+      // The old index remains untouched. Overfetch this single collection so
+      // excluded transient artifacts are less likely to occupy the requested slots.
+      hits.push(...await agentMemorySearch(`taskflow:knowledge:${dataset}`,String(body.question??""),Math.min(100,requested+archivedCount)));
     }
     for (const hit of hits) {
       const match=mapped.get(hit.id);

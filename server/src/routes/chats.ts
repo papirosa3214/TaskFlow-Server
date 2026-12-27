@@ -88,7 +88,6 @@ import { loadChatContextAssembly } from "../runtime/chatContextAssembly.js";
 import { ensureResearchDocument,
   researchSources, RESEARCH_NO_SOURCES_WARNING } from "../runtime/chatResearchDocument.js";
 import { exportChatEssence } from "../runtime/essenceMemoryExport.js";
-import { archiveChatArtifacts } from "../lib/chatArtifactsKnowledge.js";
 import { renderInstruction } from "../lib/roleContextResolver.js";
 // Чаты с ролями-агентами (владелец 21.09.2026, план
 // docs/superpowers/plans/2026-09-21-chat-online-pi-runtime.md, этапы 1–2).
@@ -5002,15 +5001,7 @@ async function deliverAgentReplyInner(args:DeliverAgentReplyInput):Promise<strin
     // Номер строки берём у живого хода: он же идентификатор сообщения v1,
     // иначе поток и история разошлись бы на два разных сообщения.
     replyId = live.v1MessageId() ?? plannedReplyId;
-    // HTML-артефакты ответа — в набор «Артефакты чата» (владелец 28.11.2026).
-    // Фоном: склад не должен задерживать ответ и не должен ронять ход.
-    if (!failure && !cancelled) {
-      const artifactScope = replyId;
-      const artifactText = replyText;
-      void archiveChatArtifacts({ text: artifactText, scope: artifactScope }).catch((error) =>
-        console.warn("[chat-artifacts] в базу знаний не легло:", String(error).slice(0, 200)),
-      );
-    }
+    // Артефакты остаются вложениями чата. В базу знаний материал кладётся только явным сохранением.
     // Прерванный ответ помечается явно: stop_reason — почему ответ прерван,
     // partial — что ответ сохранён частично (карточка 252c400e, §2.1).
     const stopReason = chatRunStopReason(Boolean(cancelled), failure);

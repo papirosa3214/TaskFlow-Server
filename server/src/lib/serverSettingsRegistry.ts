@@ -87,7 +87,6 @@ export const SETTING_GROUP_ORDER: readonly SettingGroup[] = [
  */
 export const DEFAULTS = {
   snapshot_keep: 20,
-  chat_short_limit: 600,
   chat_model_requests_per_turn: 0,
   chat_goal_max_turns: 10,
   chat_work_reviewer_model: "",
@@ -195,8 +194,6 @@ export type SettingOf<K extends DefaultsKey> = Defaults[K];
 export const SERVER_SETTINGS: readonly ServerSetting[] = [
   { key: "snapshot_keep", label: "Хранить снимков на шаг", group: "снимки", kind: "int", default: DEFAULTS.snapshot_keep, min: 1, max: 200, applies_to: ["runtime/slotWorkSnapshot.ts"],
     description: "Сколько последних снимков рабочего шага хранить. Старые снимки удаляются по мере накопления. Это не резервные копии базы данных и не история чата." },
-  { key: "chat_short_limit", label: "Сокращение сообщений (устарело)", group: "лимиты", kind: "int", default: DEFAULTS.chat_short_limit, min: 100, max: 10000, applies_to: ["lib/chatMessageShortening.ts"],
-    description: "Устаревший порог сокращения длинного сообщения и сохранения полной версии в заметку. В текущем серверном маршруте эта обработка не вызывается, поэтому значение не влияет на сообщения." },
   { key: "chat_work_max_tool_calls", label: "Вызовов инструментов за ход в режиме «Работа»", group: "ограничения", kind: "int", default: DEFAULTS.chat_work_max_tool_calls, min: 1, max: 1000, applies_to: ["runtime/turnBudget.ts"],
     description: "Сколько раз роль может вызвать инструменты за один ход в режиме «Работа» (по умолчанию 20). На 50%, 80% и 95% лимита роль получает предупреждение в результате инструмента, после исчерпания следующий вызов отклоняется. У других режимов свои пределы." },
   { key: "pi_retry_enabled", label: "Повторять запрос к модели при сбое", group: "ограничения", kind: "bool", default: DEFAULTS.pi_retry_enabled,
@@ -400,7 +397,6 @@ export function envOverride<K extends DefaultsKey>(
  *  первом обращении к реестру; не дёргается на горячем пути. */
 export const DEV_OVERRIDES: Defaults = {
   snapshot_keep: envOverride("snapshot_keep", DEFAULTS.snapshot_keep),
-  chat_short_limit: envOverride("chat_short_limit", DEFAULTS.chat_short_limit),
   chat_model_requests_per_turn: envOverride("chat_model_requests_per_turn", DEFAULTS.chat_model_requests_per_turn),
   chat_goal_max_turns: envOverride("chat_goal_max_turns", DEFAULTS.chat_goal_max_turns),
   chat_work_reviewer_model: envOverride("chat_work_reviewer_model", DEFAULTS.chat_work_reviewer_model),

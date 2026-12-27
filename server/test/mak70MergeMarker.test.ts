@@ -14,7 +14,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/index.js";
 import db from "../src/db.js";
-import { roleCommitCheck, commitGuardError, inspectRoleBranch } from "./helpers/roleCommitCheck.js";
+import { inspectWorktree } from "../src/lib/worktree/inspect.js";
+import { finalizeWorktreeError } from "../src/lib/worktree/finalize.js";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim();
@@ -42,7 +43,6 @@ describe("MAK-70: проверка коммита, признак «влито»
     git(live, "commit", "-q", "-m", "init");
     process.env.TASKFLOW_ROLE_WORKTREES = base;
     process.env.MAK70_LIVE_REPO = live;
-    roleCommitCheck.setLiveRepo(live);
 
     app = await buildApp();
 
@@ -107,7 +107,6 @@ describe("MAK-70: проверка коммита, признак «влито»
     await app.close();
     process.env.TASKFLOW_ROLE_WORKTREES = previousLive;
     process.env.MAK70_LIVE_REPO = undefined;
-    roleCommitCheck.setLiveRepo(null);
     fs.rmSync(live, { recursive: true, force: true });
     fs.rmSync(base, { recursive: true, force: true });
   });
@@ -126,18 +125,18 @@ describe("MAK-70: проверка коммита, признак «влито»
   });
 
   it("inspectRoleBranch: ветки нет — hasCommits=false, branchExists=false", () => {
-    const r = inspectRoleBranch("no-such-task", "main", live);
-    expect(r.hasCommits).toBe(false);
-    expect(r.branchExists).toBe(false);
-    expect(r.aheadCount).toBe(0);
+    const r = inspectWorktree("no-such-task", "main", live);
+    expect((r.ahead_count > 0)).toBe(false);
+    expect(r.branch_exists).toBe(false);
+    expect(r.ahead_count).toBe(0);
   });
 
   it("inspectRoleBranch: ветка есть, ahead=0 — коммитов для сдачи нет", () => {
     git(live, "branch", `roles/t-empty`, "main");
-    const r = inspectRoleBranch("t-empty", "main", live);
-    expect(r.branchExists).toBe(true);
-    expect(r.aheadCount).toBe(0);
-    expect(r.hasCommits).toBe(false);
+    const r = inspectWorktree("t-empty", "main", live);
+    expect(r.branch_exists).toBe(true);
+    expect(r.ahead_count).toBe(0);
+    expect((r.ahead_count > 0)).toBe(false);
   });
 
   it("inspectRoleBranch: ahead=1 — коммит есть", () => {
@@ -145,19 +144,19 @@ describe("MAK-70: проверка коммита, признак «влито»
     fs.writeFileSync(path.join(live, "x.txt"), "x\n");
     git(live, "add", "x.txt");
     git(live, "commit", "-q", "-m", "ahead");
-    const r = inspectRoleBranch("t-ahead", "main", live);
-    expect(r.branchExists).toBe(true);
-    expect(r.aheadCount).toBe(1);
-    expect(r.hasCommits).toBe(true);
+    const r = inspectWorktree("t-ahead", "main", live);
+    expect(r.branch_exists).toBe(true);
+    expect(r.ahead_count).toBe(1);
+    expect((r.ahead_count > 0)).toBe(true);
   });
 
   it("commitGuardError: чужой проект (ветки нет) — пропуск", () => {
-    expect(commitGuardError("t-missing", live)).toBeNull();
+    expect(finalizeWorktreeError("t-missing", {live})).toBeNull();
   });
 
   it("commitGuardError: ветка есть, ahead=0 — отказ с подсказкой пути", () => {
     git(live, "branch", `roles/t-zero`, "main");
-    const err = commitGuardError("t-zero", live);
+    const err = finalizeWorktreeError("t-zero", {live});
     expect(err).toBeTruthy();
     expect(String(err)).toMatch(/ahead=0/);
     expect(String(err)).toMatch(/roles\/t-zero/);

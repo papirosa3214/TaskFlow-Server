@@ -778,9 +778,8 @@ export function newWidgetTypeLines(): string[] {
  * вне git: эти три вещи расходились (дефект D1, карточка 3e27dafe). Теперь
  * базовые строки собираются здесь же, поэтому расходиться больше нечему.
  *
- * `includeNew` — перечислять ли восемь новых типов. Их по-прежнему можно
- * показывать роли только когда клиент их рисует (lib/widgetFeatureFlag.ts);
- * сам сервер их принимает всегда.
+ * `includeNew` — явно ограничить выдачу каталога базовыми типами;
+ * сам сервер принимает все канонические типы.
  */
 export function widgetTypeLines(options: { includeNew?: boolean } = {}): string[] {
   const { includeNew = true } = options;

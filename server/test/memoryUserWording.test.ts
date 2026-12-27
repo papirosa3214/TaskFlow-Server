@@ -11,14 +11,6 @@ describe("пользовательские строки памяти TaskFlow", 
     expect(ENGINE_NAME.test(String(INSTRUCTION_DEFAULTS["tool.mcp.taskflow_remember"]))).toBe(false);
   });
 
-  it("не называют движок в контексте роли", async () => {
-    const { roleProjectContext } = await import("../src/runtime/roleProjectContext.js");
-    const context = await roleProjectContext({ role: "secretary", query: "проверка памяти" });
-    expect(context).toContain("taskflow_recall");
-    expect(context).toContain("taskflow_remember");
-    expect(ENGINE_NAME.test(context)).toBe(false);
-  });
-
   it("не называют движок в статусе поиска по памяти", async () => {
     const { roomActivity } = await import("../src/runtime/chatLiveActivity.js");
     const activity = roomActivity(

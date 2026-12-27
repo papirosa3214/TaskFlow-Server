@@ -86,8 +86,8 @@ describe("Реестр серверных параметров (MAK-95)", () => 
     const settings = response.json().settings as typeof SERVER_SETTINGS;
     expect(settings).toHaveLength(SERVER_SETTINGS.length);
     expect(settings.filter(row => !row.description?.trim()).map(row => row.key)).toEqual([]);
-    for (const key of ["chat_short_limit", "memory_duplicate_similarity"])
-      expect(settings.find(row => row.key === key)?.description).toContain("не влияет");
+    expect(settings.some(row => String(row.key) === "chat_short_limit")).toBe(false);
+    expect(settings.find(row => row.key === "memory_duplicate_similarity")?.description).toContain("не влияет");
     expect(settings.find(row => row.key === "essence_batch_enabled")?.description).toContain("Журнал смыслов");
   });
 

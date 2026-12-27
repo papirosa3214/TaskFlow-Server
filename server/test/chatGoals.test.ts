@@ -1,8 +1,5 @@
 import { beforeAll, expect, it, vi } from "vitest";
 
-vi.mock("../src/runtime/roleProjectContext.js", () => ({
-  roleProjectContext: vi.fn(async () => ""),
-}));
 vi.mock("../src/runtime/PiRuntimeAdapter.js", async (orig) => ({
   ...(await orig<typeof import("../src/runtime/PiRuntimeAdapter.js")>()),
   startChatRun: vi.fn(async () => ({text:"Проверка маршрута без вызова модели.",sessionId:null})),

@@ -433,7 +433,7 @@ export function composeLayer(role: string, layerKey: string, ownerId?:string): C
  return {layer: layerKey, title: spec.title, group: spec.group, defaultText: original,
   effective: taskBriefInstruction(layerKey, (layerKey === "role.system" || layerKey === "role.prompt" || layerKey.startsWith("owner.")) ? original : (row?.text ?? original)),
   source: row ? (roleRow ? "override" : "command_default") : "original",
-  origin: {kind: spec.sourceKind, ref: spec.originRef}, version: revision("role", role, layerKey, ownerId),
+  origin: layerKey === "role.prompt" && roleHome(role).usesSharedAgents ? {kind:"file",ref:roleHome(role).agents} : {kind: spec.sourceKind, ref: spec.originRef}, version: revision("role", role, layerKey, ownerId),
   roleVersion: revision("role", role, layerKey, ownerId), commandVersion: revision("command", "*", layerKey),
   updatedAt: row?.created_at ?? null, updatedBy: row?.created_by ?? null,
   readOnly: spec.readOnly, modes: spec.modes, placeholders: spec.placeholders ?? []};

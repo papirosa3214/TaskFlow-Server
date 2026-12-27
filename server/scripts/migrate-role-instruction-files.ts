@@ -20,6 +20,7 @@ const rows=db.prepare("SELECT key,title,summary FROM roles WHERE runtime='pi' AN
 db.close();
 for(const key of keys) if(!rows.some(row=>row.key===key)) throw new Error("Неактивная или не-Pi роль: "+key);
 const root=path.resolve(process.env.TASKFLOW_ROLES_DIR || path.join(os.homedir(),"taskflow","roles"));
+if(fs.existsSync(path.join(root,"AGENTS.md"))) throw new Error("Общий AGENTS.md уже подключён; миграция старых отдельных файлов не применяется.");
 function regular(file:string):string {
   const stat=fs.lstatSync(file);
   if(!stat.isFile() || stat.size>512*1024) throw new Error("Недопустимый файл: "+file);

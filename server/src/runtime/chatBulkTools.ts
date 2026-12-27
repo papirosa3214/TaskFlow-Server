@@ -6,7 +6,7 @@ import {isOnlyCdChain, shellCommandCount} from "./readBatchGuard.js";
 import {roleBashKillError} from "./roleBashGuard.js";
 import type {Tool} from "./universalTaskflow.js";
 
-const roles = new Set(["secretary","researcher","designer","architect"]);
+const roles = new Set(["secretary","designer","architect"]);
 const defaultGuidance = "Если известны несколько файлов, вызови read_many один раз. Для поиска и фильтрации используй один скрипт и верни только совпадения.";
 const secretaryGuidance = "Если известны несколько файлов, передай их одним вызовом read с paths. Для поиска и фильтрации используй taskflow_script и верни только совпадения.";
 

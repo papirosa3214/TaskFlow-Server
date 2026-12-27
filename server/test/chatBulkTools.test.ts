@@ -8,7 +8,7 @@ const read = {name:"read",description:"read",parameters:{},async execute(_id:str
   return {content:[{type:"text",text:args.path+" строка "+args.offset}]};
 }};
 
-it.each(["secretary","researcher","designer","architect"])("%s читает несколько файлов за один запрос", async role=>{
+it.each(["secretary","designer","architect"])("%s читает несколько файлов за один запрос", async role=>{
   const execute=vi.fn(read.execute);
   const tools=chatBulkTools(role,[{...read,execute}]);
   const batch=tools.find(t=>t.name==="read_many")!;
@@ -26,7 +26,7 @@ it("не расширяет набор других ролей или ролей
   expect(chatBulkTools("designer",[])).toEqual([]);
 });
 
-it.each(["secretary","researcher","designer","architect"])("%s запускает составную команду файлом и сохраняет код отказа", async role=>{
+it.each(["secretary","designer","architect"])("%s запускает составную команду файлом и сохраняет код отказа", async role=>{
   let file="";
   const bash=chatScriptBash(role,{name:"bash",description:"",parameters:{},async execute(_id:string,args:any){
     file=args.command.match(/^bash '([^']+)'$/)?.[1] ?? "";
@@ -48,13 +48,13 @@ it("проверяет исходную команду и не меняет то
   expect(execute.mock.calls[0]).toEqual(["x",{command:"cat a"}]);
 });
 
-it("подсказывает пакет после двух чтений без повторного запуска",async()=>{
+it("исследователь читает точечно без навязывания пакета",async()=>{
   const execute=vi.fn(read.execute);
   const [single]=chatBulkTools("researcher",[{...read,execute}]);
   const first=await single.execute("1",{path:"a"});
   const second=await single.execute("2",{path:"b"});
   expect(JSON.stringify(first)).not.toContain("read_many");
-  expect(JSON.stringify(second)).toContain("read_many");
+  expect(JSON.stringify(second)).not.toContain("read_many");
   expect(execute).toHaveBeenCalledTimes(2);
 });
 

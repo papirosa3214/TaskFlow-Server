@@ -252,7 +252,7 @@ function parseSchemaIssue(text:string):{field?:string;expected?:string}|undefine
  *  «сеансы» у Гермеса): писать ролям в чаты/темы отсюда нельзя, роли —
  *  только вызванные роли сессии (taskflow_spawn_session с role). */
 export const OWNER_SESSION_DENIED_OPS=new Set(["taskflow_thread_send"]);
-export type CatalogContext={ownerSession?:boolean;onErrorLoop?:()=>void;role:string;model?:string|null;mode:string;runId:string;budgetId?:string;sessionId?:string;taskId?:string;subtaskId?:string;chatId?:string;messageId?:string;workspace?:{cwd:string;chatId:string;branch?:string|null};executionMode?:ChatExecutionMode;/** Ход идёт в дочерней сессии вызова роли (type='child'): инструменты вызова и уточнения роли ему не выдаются. */roleCallChild?:boolean};
+export type CatalogContext={ownerSession?:boolean;onErrorLoop?:()=>void;role:string;model?:string|null;mode:string;runId:string;budgetId?:string;preloadedSkillNames?:readonly string[];sessionId?:string;taskId?:string;subtaskId?:string;chatId?:string;messageId?:string;workspace?:{cwd:string;chatId:string;branch?:string|null};executionMode?:ChatExecutionMode;/** Ход идёт в дочерней сессии вызова роли (type='child'): инструменты вызова и уточнения роли ему не выдаются. */roleCallChild?:boolean};
 /** Какие операции разрешены ходу (вынесено для проверки). */
 export function catalogAuthorize(input:Pick<CatalogContext,"role"|"subtaskId"|"ownerSession"|"taskId"|"executionMode">){
  return (name:string)=>roleToolAllowed(input.role,name) && contextToolAllowed(name,input) && (!input.subtaskId || name!=="taskflow_claim") && !(input.ownerSession && OWNER_SESSION_DENIED_OPS.has(name));
@@ -298,7 +298,8 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
   ? [cardEvidenceTool(input.role,input.taskId)] : [];
  const skillReads=new Set<string>();
  const skillBudget=createSkillCallBudget();
- const allOperations=[...evidenceTools,createRoleSkillUseTool(context,skillReads,skillBudget),createTaskflowSkillsTool(context,skillReads,skillBudget),...taskflowOperations.filter(tool=>!adapterNames.has(tool.name)),...roleHostAccessTools(input).filter(allowed),...hostTools.filter(allowed),...archifyTools,...openBranchTools,...roleCallTools,...roleCallSteerTools,...assistantOperations.filter(tool=>!adapterNames.has(tool.name)),...adapters];
+ const preloadedSkills=new Set(input.preloadedSkillNames??[]);
+ const allOperations=[...evidenceTools,createRoleSkillUseTool(context,skillReads,skillBudget,preloadedSkills),createTaskflowSkillsTool(context,skillReads,skillBudget,preloadedSkills),...taskflowOperations.filter(tool=>!adapterNames.has(tool.name)),...roleHostAccessTools(input).filter(allowed),...hostTools.filter(allowed),...archifyTools,...openBranchTools,...roleCallTools,...roleCallSteerTools,...assistantOperations.filter(tool=>!adapterNames.has(tool.name)),...adapters];
  // Владелец 15.11.2026: отсечь чужой канал до схем, групп, batch и загрузчика.
  // Владелец 15.12.2026: Помощнику нужен рабочий доступ к Mac — host-инструменты
  // (taskflow_hosts, taskflow_host_*) больше не отрезаем: они же дают файлы клиента.
@@ -476,8 +477,9 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
  // по объектам (taskflow_tasks, taskflow_step, …), действие — параметром action.
  // Отдельные операции остаются в реестре сессии: вызов прежнего имени подключается
  // автоматически (onAgentEvent), поэтому история и старые привычки ролей не ломаются.
- const grouped=buildToolGroups(aliases);
- const batch=createBatchTool(aliases);
+ const directResearch=researchBudget;
+ const grouped=directResearch?{tools:[] as Tool[],members:new Set<string>()}:buildToolGroups(aliases);
+ const batch=directResearch?null:createBatchTool(aliases);
  const hidden=new Set<string>([...grouped.members,...RETIRED_OPERATIONS]);
  const standalone=aliases.filter(tool=>!hidden.has(tool.name));
  // Активный набор: ядро, группы по объектам, пакетный вызов и загрузчик. Внешние
@@ -494,6 +496,7 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
   if(reviewer?.verdict==="changes_requested")cardStarter.add(CARD_EVIDENCE_TOOL);
  }
  const chatStarter=chatStarterNames(input.role);
+ if(directResearch) for(const name of ["taskflow_doc_read","taskflow_library","taskflow_chat_attach_file","taskflow_kb_search","taskflow_use_skill","taskflow_skills","local_model","taskflow_integrations","taskflow_integration_call"]) chatStarter.add(name);
  // Владелец 15.12.2026: Помощник в чате сразу видит инструменты Mac-хоста —
  // чтение/поиск файлов клиента и одну группу меняющих команд.
  if(input.role==="secretary"&&!cardStarter){
@@ -527,7 +530,7 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
  // их схемы активны сами — роль их уже получила, прятать нечего.
  const inStarter=(name:string)=>cardStarter ? cardStarter.has(name) : chatStarter.has(name) || (adapterNames.has(name) && !isOnDemandOperation(name));
  const gatewayActive=!!gateway&&inStarter(gateway.name);
- const activeNames=[...standalone.filter(tool=>inStarter(tool.name)).map(tool=>tool.name),...grouped.tools.filter(tool=>inStarter(tool.name)).map(tool=>tool.name),batch.name,loader.tool.name,...(gatewayActive?[gateway.name]:[])];
+ const activeNames=[...standalone.filter(tool=>inStarter(tool.name)).map(tool=>tool.name),...grouped.tools.filter(tool=>inStarter(tool.name)).map(tool=>tool.name),...(batch?[batch.name]:[]),loader.tool.name,...(gatewayActive?[gateway.name]:[])];
  const legacy=piLegacyTaskflowGateway(input.mode);
  // Чтение артефакта вывода нужно только когда предел включён: без него
  // сводок с идентификаторами не бывает. Так стартовый набор роли не растёт
@@ -538,12 +541,12 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
  // (ревью 30.11.2026, M1).
  const artifactScope={role:input.role,chatId:input.chatId,taskId:input.taskId,sessionId:input.sessionId??input.runId};
  const toolResultTool=capOn?createToolResultTool(artifactScope):null;
- const sessionTools=[...aliases,...grouped.tools,batch,loader.tool,...(gateway?[gateway]:[]),...(toolResultTool?[toolResultTool]:[])];
+ const sessionTools=[...aliases,...grouped.tools,...(batch?[batch]:[]),loader.tool,...(gateway?[gateway]:[]),...(toolResultTool?[toolResultTool]:[])];
  // Предел вывода ставится здесь, а не в обёртке intent: только тут известна
  // роль и сессия, а артефакт обязан быть привязан к своему владельцу.
  const customTools=(legacy?[universal,...sessionTools]:sessionTools).map(tool=>withToolResultCap(tool,artifactScope));
  const starterExtras=toolResultTool?[toolResultTool.name]:[];
- return {activeNames:[...activeNames,...starterExtras],registeredNames:[...aliases.map(tool=>tool.name),...grouped.tools.map(tool=>tool.name),batch.name,loader.tool.name,...(gateway?[gateway.name]:[]),...starterExtras],customTools,operations,context,scope,loader,researchBudget,onToolExecutionEnd,onAgentEvent,autoConnected,
+ return {activeNames:[...activeNames,...starterExtras],registeredNames:[...aliases.map(tool=>tool.name),...grouped.tools.map(tool=>tool.name),...(batch?[batch.name]:[]),loader.tool.name,...(gateway?[gateway.name]:[]),...starterExtras],customTools,operations,context,scope,loader,researchBudget,onToolExecutionEnd,onAgentEvent,autoConnected,
   attachSession:(session:any)=>loader.attach(session)};
 }
 

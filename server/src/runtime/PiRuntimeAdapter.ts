@@ -1,3 +1,4 @@
+import {loadResearchSkill} from "./researchSkillHook.js";
 import {ActiveTurnCeiling,withoutOwnerWaitClock} from "../lib/activeTurnCeiling.js";
 import {withChatModelRequestScope} from "./chatModelRequests.js";
 import {remoteThreadState,remoteThreadPilotEnabled} from "./remoteThreadAccess.js";
@@ -2058,7 +2059,19 @@ async function startChatRunOnce(
     // не просьбу «не забудь», а сам план с текущим этапом — роль не держит его
     // в голове и не выбирает шаг по ощущению.
     const rawRoleFiles = requireRoleFilePrompt(role);
-    const preamble = projectPiGoalPreamble(rawRoleFiles.sections.preamble, Boolean(goalRun));
+    const skillTrigger = input.messageId ? db.prepare(
+      "SELECT m.text FROM chat_messages m JOIN users u ON u.id=m.from_user_id WHERE m.chat_id=? AND m.id=? AND u.type='human' AND COALESCE(m.is_session_marker,0)=0"
+    ).get(input.chatId,input.messageId) as {text:string}|undefined : undefined;
+    // Auto activation is role- and turn-scoped. Continuations may use only the last
+    // response of this same role in this same chat, not another thread's history.
+    const previousSkillSteps = role==="researcher" && skillTrigger ? db.prepare(
+      "SELECT steps FROM chat_messages WHERE chat_id=? AND from_user_id=? AND steps IS NOT NULL AND COALESCE(is_session_marker,0)=0 ORDER BY julianday(created_at) DESC LIMIT 1"
+    ).get(input.chatId,input.roleId) as {steps:string}|undefined : undefined;
+    let previousResearch=false;
+    try { const saved=JSON.parse(previousSkillSteps?.steps??"{}"); previousResearch=Array.isArray(saved?.resource_usage?.loaded_skill_names)&&saved.resource_usage.loaded_skill_names.includes("deep-research") || Array.isArray(saved?.skills)&&saved.skills.some((skill:{name?:string})=>skill.name==="deep-research"); }catch{}
+    const researchSkill=loadResearchSkill({role,mode,compactOnly:input.compactOnly,request:skillTrigger?.text??(input.roleCallChild?input.prompt:""),previousResearch});
+    const basePreamble = projectPiGoalPreamble(rawRoleFiles.sections.preamble, Boolean(goalRun));
+    const preamble = researchSkill ? [basePreamble,researchSkill.instruction].filter(Boolean).join("\n\n") : basePreamble;
     const sections = { ...rawRoleFiles.sections, preamble };
     const roleFiles = preamble === rawRoleFiles.sections.preamble
       ? rawRoleFiles
@@ -2076,9 +2089,6 @@ async function startChatRunOnce(
         " После проверки изменений файлов вызови taskflow_change_scope action=apply; если файлы не менял, apply не нужен. После applied/cancelled не повторяй status/cancel.") +
       " Если знаешь файл и нужные строки, сразу read точного диапазона (offset/limit). Если место неизвестно, сначала grep; если контекста поиска хватает, read не нужен. Для урезанного вывода используй taskflow_tool_result, не повторяй исходный вызов. Диагностику реальной ВМ без вопросов делай через taskflow_diagnose (network, http, services, ports) и taskflow_logs (unit taskflow-server.service, manager user), Для свободного Bash или target=machine доступна реальная сеть; не делай вывод о реальной сети по ограниченной копии. Для документов используй taskflow_library, taskflow_doc_write и taskflow_chat_share_material, а не Bash. Память, навыки и вызов роли — отдельные нативные инструменты, если доступны в этом режиме. Старый шлюз отключён. Для работы на подключённом Mac вызови bash с machine=mac и нужным cwd: сервер автоматически назначит рабочую ветку и каталог, не создавай собственные worktree. MCP отдельно: taskflow_integrations и taskflow_integration_call. Для ручных кнопок владельца в HTML используй TaskFlow.runCommand(command,label) только в обработчике нажатия; не запускай автоматически.";
     const systemPrompt=roleFiles.text+scopedInstruction+(behaviorPrompt ? "\n\n"+behaviorPrompt : "");
-    const skillTrigger = input.messageId ? db.prepare(
-      "SELECT m.text FROM chat_messages m JOIN users u ON u.id=m.from_user_id WHERE m.chat_id=? AND m.id=? AND u.type='human' AND COALESCE(m.is_session_marker,0)=0"
-    ).get(input.chatId,input.messageId) as {text:string}|undefined : undefined;
     const resourceLoader = await preparation.wait(createTaskResourceLoader(
       role,
       cwd,
@@ -2088,7 +2098,7 @@ async function startChatRunOnce(
       [],
       {skillIndex:false, readOnly: mode !== "work", autoSuggestSkills:false, roleFiles:true, validateCompaction:true, scopedTask:!!scopedTask},
     ), resource => resource.disposeResources());
-    try { input.onSkills?.(resourceLoader.usedSkills()); } catch { /* показ навыков не должен ломать ход */ }
+    try { input.onSkills?.([...resourceLoader.usedSkills().filter(skill=>skill.name!==researchSkill?.name),...(researchSkill?[{name:researchSkill.name,title:researchSkill.title}]:[])]); } catch { /* показ навыков не должен ломать ход */ }
     // Один набор во всех режимах чата (владелец 07.11.2026): ни «План», ни чат задачи
     // встроенные инструменты не урезают.
     const allowed = (_name: string) => true;
@@ -2187,7 +2197,7 @@ async function startChatRunOnce(
       : routedBuiltins;
     const projectWorkspace = chatWorkspace && !workspaceUnavailable ? chatWorkspace : {cwd:process.cwd()};
     const chatBuiltins = [...chatBulkTools(role, builtins).filter(tool=>role!=="secretary" || tool.name!=="bash")
-      .map(tool=>withReadBatchLimit(tool, readBatch))];
+      .map(tool=>role==="researcher"?tool:withReadBatchLimit(tool, readBatch))];
     const builtinTools = withBuiltinResultCap(withBuiltinToolAudit(chatBuiltins, {
       role,
       model: resolvedProvider + "/" + resolvedModel,
@@ -2207,6 +2217,7 @@ async function startChatRunOnce(
         mode,
         runId: sessionManager.getSessionId(),
         budgetId: runId,
+        ...(researchSkill?{preloadedSkillNames:[researchSkill.name]}:{}),
         chatId: input.chatId,
         messageId: input.messageId,
         workspace: {cwd: projectWorkspace.cwd, chatId: input.chatId, branch: (projectWorkspace as {branch?:string|null}).branch ?? null},

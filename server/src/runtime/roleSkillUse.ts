@@ -4,7 +4,7 @@ import { russianTitle } from "../lib/skillCatalog.js";
 import { claimSkillNamedRead, type SkillCallBudget } from "./roleSkillsTool.js";
 
 /** Explicit skill invocation, rather than discovery or an ordinary file read. */
-export function createRoleSkillUseTool(context: Context, seen?: Set<string>, budget?: SkillCallBudget): Tool {
+export function createRoleSkillUseTool(context: Context, seen?: Set<string>, budget?: SkillCallBudget, preloaded?: ReadonlySet<string>): Tool {
   return {
     name: "taskflow_use_skill",
     description: "Применить навык к текущей работе. Когда выбираешь навык, вызови эту операцию с его именем и конкретной задачей, затем выполни возвращённый сценарий. Простая доступность навыка и чтение SKILL.md не считаются его применением. Не вызывай для просмотра списка или ради счётчика.",
@@ -13,6 +13,7 @@ export function createRoleSkillUseTool(context: Context, seen?: Set<string>, bud
       task: Type.String({ minLength: 1, description: "К какой конкретной части текущей работы применяешь навык" }),
     }),
     async execute(_id, input) {
+      if(preloaded?.has(String(input.name).trim())) return {content:[{type:"text",text:"Навык "+input.name+" уже подключён сервером к текущему ходу; применяй его без повторного вызова."}]};
       const { listRoleSkills } = await import("./instructionResources.js");
       const skill = (await listRoleSkills(context.role)).find(item => item.name === input.name.trim());
       if (!skill) throw new Error("Навык не установлен у этой роли: " + input.name);

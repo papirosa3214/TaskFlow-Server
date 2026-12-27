@@ -16,6 +16,7 @@ test/chatSkillsOnDemand.test.ts
 test/chatThreadResourcesRoutes.test.ts
 test/chatWorkMode.test.ts
 test/researchChildTurnBudget.test.ts
+test/researchSkillHook.test.ts
 test/chatWorkflow.test.ts
 test/chatWorkflowFilter.test.ts
 test/chatWorkspace.test.ts

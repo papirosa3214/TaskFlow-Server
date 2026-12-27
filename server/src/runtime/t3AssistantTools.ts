@@ -114,7 +114,7 @@ export function t3AssistantTools(ctx:Context):Tool[]{
     return response(page(records(shell.projects).filter(p=>p.archivedAt==null).map(p=>({projectId:p.id,title:p.title,workspaceRoot:p.workspaceRoot})),args.offset));
    }
    const providers=await api.providers(signal);
-   if(args.section==="providers")return response(page(providers.map(p=>({providerInstanceId:p.instanceId,driver:p.driver,name:p.displayName,enabled:p.enabled,installed:p.installed,status:p.status,modelCount:p.models.length})),args.offset));
+   if(args.section==="providers")return response(page(providers.map(p=>({providerInstanceId:p.instanceId,driver:p.driver,name:p.displayName,enabled:p.enabled,installed:p.installed,status:p.status,availability:p.availability,modelCount:p.models.length})),args.offset));
    const provider=providers.find(p=>p.instanceId===args.providerInstanceId);
    if(!provider)throw Error("Нет такого провайдера. Сначала section=providers.");
    return response(page(provider.models.map(m=>({model:m.slug,name:m.name,isDefault:m.isDefault})),args.offset));
@@ -152,7 +152,7 @@ export function t3AssistantTools(ctx:Context):Tool[]{
     if(!project||typeof project.workspaceRoot!=="string")throw Error("Проект T3 не найден или архивирован.");
     if(input.worktreePath&&!records(record(shell).threads).some(t=>t.projectId===input.projectId&&t.worktreePath===input.worktreePath))throw Error("Рабочая папка не зарегистрирована T3 в выбранном проекте.");
     const provider=providers.find(p=>p.instanceId===input.providerInstanceId&&p.enabled===true&&p.installed===true);
-    if(!provider||!provider.models.some(m=>m.slug===input.model))throw Error("Провайдер или модель T3 недоступны. Уточни через taskflow_t3_discover.");
+    if(!provider||provider.status==="error"||provider.status==="disabled"||provider.availability==="unavailable"||!provider.models.some(m=>m.slug===input.model))throw Error("Провайдер или модель T3 недоступны. Уточни через taskflow_t3_discover.");
     const link:DelegationLink={...api.launchIdentity(id),delegationId:id,hostId:api.host.id,hostLabel:api.host.label,providerInstanceId:input.providerInstanceId,model:input.model,title:input.title};
     if(!await approveLaunch(ctx,link,input,input.worktreePath??String(project.workspaceRoot),signal))return response({status:"not_approved"});
     assertLaunch(ctx);signal.throwIfAborted();

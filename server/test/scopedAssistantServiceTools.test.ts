@@ -135,6 +135,13 @@ it("T3 delegation is scoped to the owner's Assistant thread, idempotent and uses
   expect(scopedAssistantServiceTools({...c,role:"researcher"})).toEqual([]);
   const delegate=tools.find(t=>t.name==="taskflow_t3_delegate")!;
   const args={hostId:"vm",projectId:"p",providerInstanceId:"pi",model:"fixture-model",title:"One",text:"A bounded task"};
+  const availableProvider=(await providers())[0];
+  for(const unavailable of [{status:"error",availability:"available"},{status:"disabled",availability:"available"},{status:"ready",availability:"unavailable"}]){
+   providers.mockResolvedValueOnce([{...availableProvider,...unavailable}]);
+   await expect(delegate.execute("blocked",args)).rejects.toThrow("недоступны");
+  }
+  expect(launch).not.toHaveBeenCalled();
+  providers.mockResolvedValueOnce([{...availableProvider,status:"warning"}]);
   const result=out(await delegate.execute("call-a",args));
   expect(result).toMatchObject({hostId:"vm",threadId:launched?.threadId,status:"completed",result:"Exact T3 answer"});
   expect(launch).toHaveBeenCalledTimes(1);expect(launch.mock.calls[0][2]).toBe("server");

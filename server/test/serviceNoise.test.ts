@@ -81,6 +81,6 @@ it("keeps coordination cards in history and SQL previews for every lifecycle sta
 it("does not treat malformed or scalar coordination metadata as a visible card",async()=>{
   const {visibleChatSql}=await import("../src/lib/serviceNoise.js");
   for(const steps of ["{broken", JSON.stringify({coordination:"noise"}), JSON.stringify({coordination:null})]){
-    expect(db.prepare(`SELECT ${visibleChatSql("m")} AS visible FROM (SELECT 'system' AS message_type, 'Шаг запущен' AS text, 0 AS is_session_marker, ? AS steps) m`).get(steps)).toEqual({visible:0});
+    expect(db.prepare(`SELECT ${visibleChatSql("m")} AS visible FROM (SELECT 'system' AS message_type, 'Шаг запущен' AS text, 0 AS is_session_marker, ? AS steps, '' AS from_user_id, '' AS chat_id) m`).get(steps)).toEqual({visible:0});
   }
 });

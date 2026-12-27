@@ -9,6 +9,7 @@ import { commitsForMessage, commitsForMessages } from "../runtime/turnCommits.js
 import { chatBlocksCached, withTextBlocks } from "./chatBlocks.js";
 import { historyBlocksV1Cached } from "./chatV1/historyBlocksV1.js";
 import {compactChatReportMaterials} from "./chatReportMaterials.js";
+import {roleCallDigestCard,presentRoleCallCard} from "./roleCallPresentation.js";
 import {coordinationCardData} from "../runtime/chatCoordination.js";
 import {numberedSlotLabel} from "./slotResolution.js";
 // Сообщение чата с ролями в том виде, в каком его видит клиент.
@@ -137,6 +138,9 @@ export function formatChatMessage(
       questionOf = null;
     }
   }
+  const internalDigest=roleCallDigestCard(message);
+  const originalReply=message.reply_to_message_id ? db.prepare("SELECT chat_id,from_user_id,message_type,text FROM chat_messages WHERE id=? AND chat_id=? AND from_user_id='taskflow_system' AND message_type='system'").get(message.reply_to_message_id,message.chat_id) as Parameters<typeof roleCallDigestCard>[0]|undefined : undefined;
+  const replyCard=originalReply?roleCallDigestCard(originalReply):undefined;
   const event = message.message_type === "system" || !!planTopicEventOf.get(message.id);
   // role_envelope_json — уже нормализованный конверт (JSON.stringify при записи):
   // парсим напрямую, а не через parseRoleContractV1 (там регекс + полная валидация
@@ -158,6 +162,7 @@ export function formatChatMessage(
   let displayText = storedEnvelope
     ? structuredOutputText(storedEnvelope.output)
     : parsed ? parsed.text : message.text;
+  if(internalDigest)displayText="Результат передан вызывающей роли";
   if (typeof displayText === "string" && displayText.includes("::blocks") && message.reply_to_message_id &&
       message.from_user_id === "role_hermes" && hermesPilotEnabled(message.chat_id,"hermes")) {
     displayText = projectHermesGenUI(displayText,message.reply_to_message_id);
@@ -227,7 +232,9 @@ export function formatChatMessage(
     sequence: message.sequence ?? (messageSequenceOf!.get(message.id) as { sequence: number } | undefined)?.sequence ?? null,
     kind: event ? "system" : message.message_type ?? message.kind,
     ...(event ? { from_user_id: "taskflow_system", from_user_name: "Система", from_user_initials: "С", from_user_avatar_url: null } : {}),
-    reply_to_sender_name: message.reply_to_message_id ? (replySenderNameOf!.get(message.reply_to_message_id) as { name: string } | undefined)?.name : null,
+    ...(internalDigest?{role_call_digest_internal:true}:{}),
+    ...(replyCard?{reply_to_message_id:replyCard.id}:{}),
+    reply_to_sender_name: message.reply_to_message_id ? (replySenderNameOf!.get(replyCard?.id??message.reply_to_message_id) as { name: string } | undefined)?.name : null,
     reactions: reactionsOf!.all(message.id),
     ...(deliveryState ? { queue_delivery_state: deliveryState } : {}),
     can_withdraw: !senderIsRole && !event && canWithdrawChatMessage(message.chat_id, message.id),
@@ -269,7 +276,7 @@ export function formatChatMessage(
     // из истории теми же компонентами, что живой ответ. Прежние `blocks`
     // остаются как есть — их читает старый экран и `SyncEngine`.
     blocks_v1: typeof displayText === "string" && displayText ? overlayOpenUIState(message.id, historyBlocksV1Cached(displayText)) : [],
-    ...(coordination ? { kind: "coordination", coordination: withTextBlocks(coordinationCardData(message), ["question", "answer"]) } : {}),
+    ...(coordination ? { kind: "coordination", coordination: withTextBlocks(presentRoleCallCard(coordinationCardData(message),message.chat_id), ["question", "answer"]) } : {}),
     ...(memoryUpdate ? {
       kind: "memory_update",
       memory_update: {

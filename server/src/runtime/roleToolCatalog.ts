@@ -12,7 +12,7 @@ import {Check,Errors} from "typebox/value";
 import {Type} from "typebox";
 import {TOOL_RESULT_TOOL_NAME,readToolResultFor,toolResultCapSettings,withToolResultCap} from "./toolResultCap.js";
 import {createHash} from "node:crypto";
-import {withTurnBudget} from "./turnBudget.js";
+import {withTurnBudget,isTurnBudgetErrorResult} from "./turnBudget.js";
 import {taskflowTools} from "./inProcessRun.js";
 import {roleToolAllowed} from "../lib/roleToolScope.js";
 import {traceOfChatTurn} from "../lib/langfuseTrace.js";
@@ -22,7 +22,7 @@ import {toolRequestStore} from "./toolRequestStore.js";
 import {recordToolAudit} from "./toolAuditStore.js";
 import {MISTAKE_LIMIT,stopRoleOnErrorLoop} from "./errorLoopStop.js";
 import {createToolLoader,onDemandScopeKey,onDemandTools,rememberOnDemandTool,TOOL_LOADER_NAME} from "./nativeToolLoader.js";
-import {createRoleCallTool,createRoleCallSteerTool,resetRoleCallCounters,ROLE_CALL_TOOL,ROLE_CALL_STEER_TOOL} from "./roleCallTool.js";
+import {createRoleCallTool,createRoleCallSteerTool,isAssistantResearchCall,resetRoleCallCounters,ROLE_CALL_TOOL,ROLE_CALL_STEER_TOOL} from "./roleCallTool.js";
 import {createSecretaryOpenBranchTool} from "./secretaryVoiceBranch.js";
 import {getSetting} from "../lib/serverSettings.js";
 import {invalidArgumentsHint,serviceRefusalHint} from "./refusalHints.js";
@@ -378,7 +378,8 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
  }}));
  // Владелец 15.12.2026: все операции (включая автоподключение) считаются
  // в бюджете хода — по budgetId хода, если он передан.
- const aliases=withTurnBudget(aliasesRaw, input.budgetId??input.runId, input.mode as any);
+ const researchBudget=Boolean(input.budgetId) && isAssistantResearchCall(input);
+ const aliases=withTurnBudget(aliasesRaw, input.budgetId??input.runId, input.mode as any,researchBudget);
  const nativeByName=new Map(aliases.map(tool=>[tool.name,tool]));
  const loader=createToolLoader({operations:aliases,staged:true,categories:toolCategoriesFor(aliases.map(tool=>tool.name)),onActivated:names=>{for(const name of names)rememberOnDemandTool(scope,name);}});
  // A1: отказы, которые доходят только сюда (SDK отклонил вызов до запуска
@@ -444,6 +445,12 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
    return false;
   }
   if(!tool)return false;
+  // Защитная остановка исследования не является ошибкой аргументов SDK.
+  // Учитываем её отдельно, не лишая исследователя попытки сохранить документ.
+  if(researchBudget && isTurnBudgetErrorResult(event.result)){
+   recordToolAudit({...context,...refusalEvent,action:"invoke",tool:tool.name,operation:tool.name,outcome:"error",errorCode:"CHAT_RUN_BUDGET",errorMessage:text.slice(0,500)});
+   return false;
+  }
   // Отказ самого сервера — вызов верный, ошибкой роли не считается. В учёте он
   // остаётся и пишется своим кодом: видно, что роль ждала зря, и видно, что
   // это не её ошибка аргументов.
@@ -536,7 +543,7 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
  // роль и сессия, а артефакт обязан быть привязан к своему владельцу.
  const customTools=(legacy?[universal,...sessionTools]:sessionTools).map(tool=>withToolResultCap(tool,artifactScope));
  const starterExtras=toolResultTool?[toolResultTool.name]:[];
- return {activeNames:[...activeNames,...starterExtras],registeredNames:[...aliases.map(tool=>tool.name),...grouped.tools.map(tool=>tool.name),batch.name,loader.tool.name,...(gateway?[gateway.name]:[]),...starterExtras],customTools,operations,context,scope,loader,onToolExecutionEnd,onAgentEvent,autoConnected,
+ return {activeNames:[...activeNames,...starterExtras],registeredNames:[...aliases.map(tool=>tool.name),...grouped.tools.map(tool=>tool.name),batch.name,loader.tool.name,...(gateway?[gateway.name]:[]),...starterExtras],customTools,operations,context,scope,loader,researchBudget,onToolExecutionEnd,onAgentEvent,autoConnected,
   attachSession:(session:any)=>loader.attach(session)};
 }
 

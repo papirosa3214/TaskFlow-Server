@@ -83,7 +83,7 @@ import {
 } from "../lib/langfuseTrace.js";
 import { filterByLiveCatalog, liveGatewayModelIds, type LiveAuthResolver } from "../lib/liveModelCatalog.js";
 import { reserveChatItemAction, guardChatActions, assertChatBudgetAtTurnEnd } from "./chatActionBudget.js";
-import { withTurnBudget, isTurnBudgetErrorResult } from "./turnBudget.js";
+import { withTurnBudget, isTurnBudgetErrorResult, researchBudgetIncompleteReason, resetTurnBudget } from "./turnBudget.js";
 import {
   chatDeliveryRow,
   chatPlanViewOf,
@@ -2273,7 +2273,7 @@ async function startChatRunOnce(
           ...builtinTools,
           ...toolCatalog!.customTools,
           ...(goalRun ? [goalRun.tool] : []),
-        ].filter(tool=>!replacements.has(tool.name)).concat(assistantCatalog?.groups ?? []).map((tool: any) => withToolIntent(tool)), runId, turnBudgetMode)).map(withActiveTime),
+        ].filter(tool=>!replacements.has(tool.name)).concat(assistantCatalog?.groups ?? []).map((tool: any) => withToolIntent(tool)), runId, turnBudgetMode,toolCatalog!.researchBudget)).map(withActiveTime),
         sessionManager,
         settingsManager: SettingsManager.inMemory({
           // Владелец 19.11.2026: выжимку делает модель роли, а не локальный
@@ -2547,7 +2547,7 @@ async function startChatRunOnce(
           // инструмент после исчерпанного бюджета — ход остановлен сервером.
           if (budgetRefusals >= 2) {
             budgetFailure ??= Object.assign(
-              new Error("Остановил ход: исчерпан лимит вызовов инструментов за ход."),
+              new Error(researchBudgetIncompleteReason(runId) ?? "Остановил ход: исчерпан лимит вызовов инструментов за ход."),
               { code: "CHAT_RUN_BUDGET" },
             );
             session.abort().catch(() => {});
@@ -2684,6 +2684,8 @@ async function startChatRunOnce(
       freshAnswer = measured ? hasFreshAnswer(markBefore, markAfter) : true;
       finalSessionId = session.sessionId ?? finalSessionId;
       if (run.cancelled) throw chatRunCancelledError();
+      const researchIncomplete = researchBudgetIncompleteReason(runId);
+      if (researchIncomplete) budgetFailure ??= Object.assign(new Error(researchIncomplete + " Уже собранные материалы остаются в дочерней сессии; продолжение — отдельным поручением."),{code:"CHAT_RUN_BUDGET"});
       if (budgetFailure) throw budgetFailure;
       const lastTurn = turnState.last;
       // Что считать ответом — правило в chat-core: `getLastAssistantText()`
@@ -2720,6 +2722,7 @@ async function startChatRunOnce(
       }
     } finally {
       safelyCaptureBudgetCases(input.chatId,input.roleId,{sessionFile:sessionManager.getSessionFile(),systemPrompt,events:budgetEvents,error:budgetFailure});
+      if(toolCatalog?.researchBudget) resetTurnBudget(runId);
       steering?.close();
       closeChatSession(input.chatId, input.roleId);
       clearInterval(idleTimer);

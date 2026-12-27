@@ -88,6 +88,7 @@ import {
   chatDeliveryRow,
   chatPlanViewOf,
   chatPlanView,
+  chatPlanModelView,
   readChatWorkPlan,
   stopChatWorkPlan,
 } from "../lib/subtaskWorkPlan.js";
@@ -2333,7 +2334,7 @@ async function startChatRunOnce(
         const facts=chatPlanView(input.chatId,input.roleId);
         return [
           mode!=="work" ? "Режим: "+mode : "",
-          facts && facts.items.length ? "Чек-лист: "+JSON.stringify(facts) : "",
+          facts && facts.items.length ? "Чек-лист: "+JSON.stringify(role==="secretary"?chatPlanModelView(facts):facts) : "",
         ].filter(Boolean).join("\n\n");
       }},
       historyToolBudget: essencePilot && (input.messageId || input.compactOnly) ? {chatId:input.chatId, messageId:input.messageId ?? ""} : undefined,

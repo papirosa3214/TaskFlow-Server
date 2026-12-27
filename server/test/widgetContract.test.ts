@@ -28,7 +28,6 @@ import {
   widgetExample,
   type NewWidgetTypeSpec,
 } from "../src/lib/widgetContract.js";
-import { NEW_WIDGET_TYPES as FLAG_TYPES, newWidgetTypesEnabled } from "../src/lib/widgetFeatureFlag.js";
 import { CANONICAL_WIDGET_TYPES } from "../src/lib/widgetNormalize.js";
 
 // Флаг проверяется отдельно от текста роли: инструкция берётся из реестра
@@ -88,12 +87,11 @@ describe("контракт новых типов виджетов", () => {
     vi.unstubAllEnvs();
   });
 
-  it("имён типов восемь, и они те же в нормализаторе, флаге и каталоге", () => {
+  it("типы совпадают в нормализаторе и каталоге", () => {
     // Восемь типов галереи + карта и маршрут для генеративного UI (05.12.2026).
     expect(NEW_WIDGET_TYPES).toHaveLength(10);
     expect(NEW_WIDGET_TYPES).toContain("map");
     expect(NEW_WIDGET_TYPES).toContain("route");
-    expect([...FLAG_TYPES]).toEqual([...NEW_WIDGET_TYPES]);
     for (const type of NEW_WIDGET_TYPES) {
       expect(CANONICAL_WIDGET_TYPES).toContain(type);
       expect(SPECS_BY_TYPE.has(type)).toBe(true);
@@ -101,8 +99,6 @@ describe("контракт новых типов виджетов", () => {
   });
 
   it("строка каталога разбирается ровно в поля контракта — для всех десяти", () => {
-    expect(newWidgetTypesEnabled()).toBe(true);
-
     const lines = newWidgetTypeLines();
     expect(lines).toHaveLength(10);
 

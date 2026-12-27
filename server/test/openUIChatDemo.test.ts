@@ -1,7 +1,7 @@
 import {expect, it} from "vitest";
 import {historyBlocksV1} from "../src/lib/chatV1/historyBlocksV1.js";
 import {compileNativeOpenUI, type NativeNode} from "../src/lib/openUINative.js";
-import {openUIDashboardDemoMessage, openUIDashboardDemoProgram, openUICalculatorDemoProgram} from "../src/lib/openUIDemo.js";
+import {openUIDashboardDemoMessage, openUIDashboardDemoProgram, openUICalculatorDemoProgram} from "./fixtures/openUIDemo.js";
 
 function nodes(root: NativeNode): NativeNode[] {
   return [root, ...Object.values(root.slots).flat().flatMap(nodes)];

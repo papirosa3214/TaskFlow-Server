@@ -795,10 +795,6 @@ export async function buildApp(): Promise<FastifyInstance> {
     }
     // Порог разбора заметок: набралось — заводим задачу Помощнику владельца.
     if (legacyTaskWorkEnabled()) startKbTriageWatcher();
-    // Сторож локальной модели выключен (владелец 19.11.2026): за Ollama
-    // следит прокси request-watch, а инфраструктура .110 в TaskFlow больше
-    // не шлёт. Возврат — одной строкой startOllamaHealthWatcher() и без
-    // OLLAMA_HEALTH_WATCHER_DISABLED=1.
     // Автослияние веток ролей: очередь стоит, база падений протухла, main
     // грязный — уведомление в «Состояние системы» (LOCK-WORKTREE-MANAGER-20261019).
     startWorktreeMergeWatcher();
@@ -818,9 +814,6 @@ export async function buildApp(): Promise<FastifyInstance> {
     const stopKbSearchWatcher = startKbSearchWatcher();
     app.addHook("onClose", async () => stopKbSearchWatcher());
   }
-  // Обратной записи в журнал .110 больше нет (владелец 19.11.2026):
-  // инфраструктура .110 в TaskFlow ничего не шлёт, TaskFlow в её журнал
-  // ничего не пишет. startInboxResultsWriter не запускаем.
   registerSeedRoutes(app);
 
   // Health

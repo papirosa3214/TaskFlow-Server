@@ -7,7 +7,6 @@ import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/index.js";
 import db from "../src/db.js";
 import { short, shortTaskDates } from "../src/runtime/inProcessRun.js";
-import { newWidgetTypesEnabled } from "../src/lib/widgetFeatureFlag.js";
 
 describe("short(): срок и приоритет", () => {
   it("отдаёт срок и приоритет, когда они есть", () => {
@@ -50,27 +49,6 @@ describe("short(): срок и приоритет", () => {
       due_date: "2026-10-17",
       priority: 1,
     });
-  });
-});
-
-describe("фиче-флаг новых типов", () => {
-  it("по умолчанию выключен, включение только явным значением", () => {
-    const saved = process.env.TASKFLOW_WIDGET_NEW_TYPES;
-    try {
-      delete process.env.TASKFLOW_WIDGET_NEW_TYPES;
-      expect(newWidgetTypesEnabled()).toBe(false);
-      process.env.TASKFLOW_WIDGET_NEW_TYPES = "";
-      expect(newWidgetTypesEnabled()).toBe(false);
-      process.env.TASKFLOW_WIDGET_NEW_TYPES = "нет";
-      expect(newWidgetTypesEnabled()).toBe(false);
-      process.env.TASKFLOW_WIDGET_NEW_TYPES = "1";
-      expect(newWidgetTypesEnabled()).toBe(true);
-      process.env.TASKFLOW_WIDGET_NEW_TYPES = "on";
-      expect(newWidgetTypesEnabled()).toBe(true);
-    } finally {
-      if (saved === undefined) delete process.env.TASKFLOW_WIDGET_NEW_TYPES;
-      else process.env.TASKFLOW_WIDGET_NEW_TYPES = saved;
-    }
   });
 });
 

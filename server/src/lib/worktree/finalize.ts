@@ -25,8 +25,7 @@ function shortList(files: string[], limit = 5): string {
 
 /**
  * Текст ошибки для сдачи шага, либо `null` — можно сдавать.
- * Раньше эту проверку делал `commitGuardError` из `roleCommitCheck.ts`;
- * он остаётся и зовёт этот модуль, чтобы старые вызовы и тесты жили.
+ * Единый инспектор рабочей копии используется напрямую.
  */
 export function finalizeWorktreeError(taskId: string, options: FinalizeOptions = {}): string | null {
   if (worktreesDisabled()) return null;

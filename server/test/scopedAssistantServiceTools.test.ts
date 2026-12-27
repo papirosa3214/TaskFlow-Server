@@ -103,3 +103,72 @@ it("direct role call reaches the actual child-room runner and its result is read
   expect(db.prepare("SELECT 1 FROM chat_message_queue WHERE chat_id=? AND role_id=? AND delivery_id LIKE 'subagent:%'").get(chatId,"u-secretary")).toBeTruthy();
  }finally{delivery.mockRestore();}
 });
+
+it("T3 delegation is scoped to the owner's Assistant thread, idempotent and uses exact native identity",async()=>{
+ const {T3Adapter}=await import("../src/integrations/t3/adapter.js");
+ const {setOperationConfirmation}=await import("../src/runtime/operationConfirmation.js");
+ const {explicitOwnerT3Selection}=await import("../src/runtime/t3AssistantTools.js");
+ expect(explicitOwnerT3Selection("Делегируй через pi модель fixture-model","pi","fixture-model")).toBe(true);
+ expect(explicitOwnerT3Selection("Не делегируй через pi модель fixture-model","pi","fixture-model")).toBe(false);
+ expect(explicitOwnerT3Selection("Делегируй через pi модель fixture-model-other","pi","fixture-model")).toBe(false);
+ vi.stubEnv("TASKFLOW_T3_HOSTS",JSON.stringify([{id:"vm",label:"VM",url:"http://127.0.0.1:3773",bearerEnv:"TASKFLOW_T3_TEST_SESSION"}]));
+ const source="owner-t3-fixture";
+ db.prepare("INSERT INTO chat_messages(id,from_user_id,channel,chat_id,text) VALUES(?,'u1','chat',?,?)").run(source,chatId,"Делегируй через pi модель fixture-model");
+ let launched:ReturnType<T3Adapter["launchIdentity"]>|undefined;
+ const shell=vi.spyOn(T3Adapter.prototype,"shell").mockResolvedValue({projects:[{id:"p",workspaceRoot:"/fixture/project",title:"Fixture"}],threads:[]});
+ const providers=vi.spyOn(T3Adapter.prototype,"providers").mockResolvedValue([{instanceId:"pi",driver:"pi",displayName:"Pi",enabled:true,installed:true,status:"ready",availability:"available",models:[{slug:"fixture-model",name:"Fixture",isDefault:true}]}]);
+ const launch=vi.spyOn(T3Adapter.prototype,"launch").mockImplementation(async function(this:T3Adapter,input){
+  launched=this.launchIdentity(input.requestId);
+  return {...launched,hostId:"vm",projection:{turnItems:[],visibleTurnItems:[]}};
+ });
+ const snapshot=vi.spyOn(T3Adapter.prototype,"snapshot").mockImplementation(async()=>{
+  if(!launched)throw Error("not launched");
+  return {snapshotSequence:1,projection:{runs:[{id:"run",threadId:launched.threadId,userMessageId:launched.userMessageId,status:"completed"}],messages:[{id:"answer",threadId:launched.threadId,runId:"run",role:"assistant",streaming:false,text:"Exact T3 answer"}],turnItems:[],visibleTurnItems:[]}} as any;
+ });
+ setOperationConfirmation(chatId,false);
+ try{
+  const c={...ctx(),messageId:source};
+  const tools=scopedAssistantServiceTools(c);
+  expect(tools.map(t=>t.name)).toEqual(expect.arrayContaining(["taskflow_t3_discover","taskflow_t3_delegate","taskflow_t3_delegation_status"]));
+  expect(scopedAssistantServiceTools({...c,mode:"plan"}).map(t=>t.name)).not.toContain("taskflow_t3_delegate");
+  expect(scopedAssistantServiceTools({...c,continuation:true}).map(t=>t.name)).not.toContain("taskflow_t3_delegate");
+  expect(scopedAssistantServiceTools({...c,role:"researcher"})).toEqual([]);
+  const delegate=tools.find(t=>t.name==="taskflow_t3_delegate")!;
+  const args={hostId:"vm",projectId:"p",providerInstanceId:"pi",model:"fixture-model",title:"One",text:"A bounded task"};
+  const result=out(await delegate.execute("call-a",args));
+  expect(result).toMatchObject({hostId:"vm",threadId:launched?.threadId,status:"completed",result:"Exact T3 answer"});
+  expect(launch).toHaveBeenCalledTimes(1);expect(launch.mock.calls[0][2]).toBe("server");
+  expect(out(await delegate.execute("another-sdk-id",args)).threadId).toBe(result.threadId);
+  expect(launch).toHaveBeenCalledTimes(1);
+  const status=tools.find(t=>t.name==="taskflow_t3_delegation_status")!;
+  expect(out(await status.execute("status",{delegationId:result.delegationId})).result).toBe("Exact T3 answer");
+  await expect(status.execute("bad",{delegationId:"t3:foreign"})).rejects.toThrow("не найдена");
+ }finally{setOperationConfirmation(chatId,true);shell.mockRestore();providers.mockRestore();launch.mockRestore();snapshot.mockRestore();vi.unstubAllEnvs();}
+});
+
+it("native T3 approval goes through authenticated pill/Inbox answer, not the role or a duplicate",async()=>{
+ const {T3Adapter}=await import("../src/integrations/t3/adapter.js");
+ const {presentT3Approval}=await import("../src/runtime/t3ApprovalQuestions.js");
+ const {actionableApprovals,t3ApprovalProjected,approvalFingerprint}=await import("../src/integrations/t3/approvals.js");
+ const {questionById}=await import("../src/lib/chatQuestions.js");
+ const adapter=new T3Adapter({id:"vm",label:"VM",origin:new URL("http://127.0.0.1:3773"),bearer:()=>"fixture"});
+ const respondent=vi.spyOn(adapter,"respond").mockResolvedValue({sequence:7});
+ const approval=actionableApprovals({runtimeRequests:[{id:"req",nodeId:"node",kind:"command",status:"pending",responseCapability:{type:"live",providerSessionId:"fixture"}}],turnItems:[{id:"item",nodeId:"node",type:"approval_request",requestId:"req",requestKind:"command",prompt:"printf fixture"}]})[0];
+ const close=presentT3Approval({chatId,roleId:"u-secretary",adapter,threadId:"real-thread",approval,signal:new AbortController().signal,onTimeout:vi.fn()});
+ expect(close).not.toBeNull();
+ try{
+  const q=db.prepare("SELECT id FROM chat_questions WHERE chat_id=? AND status='open' AND json_extract(payload_json,'$.externalApproval')='t3'").get(chatId) as {id:string};
+  expect(q.id).toBeTruthy();expect(t3ApprovalProjected("vm","real-thread","req")).toBe(true);
+  const body={answers:[{questionIndex:0,selected:["Разрешить один раз"]}]};
+  const url="/api/threads/"+chatId+"/questions/"+q.id+"/answer";
+  const roleHeaders={authorization:"Bearer "+app.jwt.sign({id:"u-secretary"})};
+  expect((await app.inject({method:"POST",url,headers:roleHeaders,payload:body})).statusCode).toBe(403);
+  expect(respondent).not.toHaveBeenCalled();
+  expect((await app.inject({method:"POST",url:"/api/questions/"+q.id+"/answer",headers:auth(),payload:body})).statusCode).toBe(200);
+  expect(respondent).toHaveBeenCalledTimes(1);
+  expect(respondent).toHaveBeenCalledWith("real-thread","req","accept",expect.any(AbortSignal),approvalFingerprint(approval));
+  expect(questionById(q.id)?.status).toBe("answered");expect(t3ApprovalProjected("vm","real-thread","req")).toBe(false);
+  expect((await app.inject({method:"POST",url,headers:auth(),payload:body})).statusCode).toBe(400);
+  expect(respondent).toHaveBeenCalledTimes(1);
+ }finally{close?.();respondent.mockRestore();}
+});

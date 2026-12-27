@@ -1,5 +1,6 @@
 import { legacyTaskWorkEnabled, installLegacyTaskGuard, registerLegacyTaskGuard } from "./lib/legacyTaskPolicy.js";
 import {discardOrphanHermesApprovals} from "./runtime/hermesApprovalQuestions.js";
+import {discardOrphanT3Approvals} from "./runtime/t3ApprovalQuestions.js";
 import { registerOpenUIRoutes } from "./routes/openui.js";
 import { registerNotebookEmbed } from "./routes/notebook-embed.js";
 import {registerChatSectionRoutes} from "./routes/chat-sections.js";
@@ -125,7 +126,7 @@ import { registerReportRoutes } from "./routes/reports.js";
 import { registerResearchRoutes } from "./routes/research.js";
 import { registerChatsRoutes, recoverAgentDelivery } from "./routes/chats.js";
 import { registerTaskflowAcpRoutes } from "./routes/taskflowAcp.js";
-import { registerT3Routes } from "./routes/t3.js";
+import { registerT3Routes, T3_ROUTE_PARAM_LIMIT } from "./routes/t3.js";
 import {
   findInterruptedTurns,
   liveTurnCount,
@@ -327,6 +328,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   const redactSensitiveQuery = redactSensitiveQueryForTest;
 
   const app = Fastify({
+    // Native T3 run/item/request identifiers can exceed 400 characters.
+    routerOptions:{maxParamLength:T3_ROUTE_PARAM_LIMIT},
     logger: {
       // Заголовки с секретами не пишем вовсе: они не нужны для разбора
       // запроса, а утекают так же легко, как строка запроса.
@@ -602,6 +605,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   installLegacyTaskGuard(db);
   registerLegacyTaskGuard(app);
   discardOrphanHermesApprovals();
+  discardOrphanT3Approvals();
   try {
     const seeded = ensureBuiltinFactoryTemplates();
     if (seeded.length) console.log("[factory-seeds] опубликованы встроенные шаблоны:", seeded.join(", "));

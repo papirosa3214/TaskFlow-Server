@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer, type WebSocket } from "ws";
 import { T3Adapter, type LaunchInput } from "../src/integrations/t3/adapter.js";
 import { configuredT3Hosts, T3Transport, type T3Host } from "../src/integrations/t3/transport.js";
-import { registerT3Routes } from "../src/routes/t3.js";
+import { projectT3Approval } from "../src/integrations/t3/approvals.js";
+import { registerT3Routes, T3_ROUTE_PARAM_LIMIT } from "../src/routes/t3.js";
 
 vi.mock("../src/auth.js", () => ({
   authOrApiToken: (req: { headers: Record<string, string>; userId?: string }, reply: { code: (code: number) => { send: () => void } }) => {
@@ -34,7 +35,7 @@ const launch: LaunchInput = {
 
 type Frame = { id: string; tag: string; payload: Record<string, unknown> };
 
-async function stubT3(id: string, stalledRpc?: string) {
+async function stubT3(id: string, stalledRpc?: string, approvalId="request-a") {
   const calls: Frame[] = [];
   const receipts = new Map<string, unknown>();
   const ticket = `fixture-ticket-${id}`;
@@ -48,9 +49,9 @@ async function stubT3(id: string, stalledRpc?: string) {
   const projection = () => ({
     thread: { id: lastThreadId ?? "existing", projectId: "project-a", worktreePath: "/checkout/worktree" },
     messages: [{ id: "message-a", role: "assistant", text: "Answer" }],
-    turnItems: [{ type: "reasoning", text: "hidden" }, { type: "assistant_message", text: "Answer" }],
+    turnItems: [{ type: "reasoning", text: "hidden" }, { type: "assistant_message", text: "Answer" }, {type:"approval_request",id:"approval-item",nodeId:"node-a",requestId:approvalId,requestKind:"command",prompt:"fixture command"}],
     visibleTurnItems: [{ item: { type: "reasoning", text: "hidden" } }],
-    runtimeRequests: [{ id: "request-a", kind: "command", status: approvalStatus, responseCapability: { type: "live" } }],
+    runtimeRequests: [{ id: approvalId, nodeId:"node-a", kind: "command", status: approvalStatus, responseCapability: { type: "live" } }],
   });
 
   const server = createServer((request, response) => {
@@ -65,7 +66,7 @@ async function stubT3(id: string, stalledRpc?: string) {
     }
     if (request.method === "POST" && url.pathname === "/api/auth/websocket-ticket/rpc") return answer({ ticket });
     if (url.pathname === "/api/orchestration/shell") {
-      return answer({ snapshotSequence: 4, projects: [{ id: "project-a" }], threads: [projection().thread], archivedThreads: [] });
+      return answer({ snapshotSequence: 4, projects: [{ id: "project-a" }], threads: [{...projection().thread,pendingRuntimeRequest: approvalStatus === "pending" ? {id:approvalId} : null}], archivedThreads: [] });
     }
     if (["/api/orchestration/threads/existing", "/api/orchestration/threads/existing/bounded"].includes(url.pathname)) {
       return answer({ snapshotSequence: 4, projection: projection(), historyCursor: "c+n?", hasMoreHistory: true });
@@ -183,7 +184,7 @@ describe("T3 Code v0.1.16 adapter", () => {
     const result = await restarted.launch(launch);
     expect(stub.calls[0].payload).toEqual(stub.calls[1].payload);
     expect(stub.calls[1].payload).toMatchObject({
-      threadId: result.threadId, runtimeMode: "approval-required",
+      threadId: result.threadId, creationSource:"mobile", runtimeMode: "approval-required",
       workspaceStrategy: { type: "existing_worktree", worktreePath: launch.worktreePath },
       modelSelection: { instanceId: launch.providerInstanceId, model: launch.model },
     });
@@ -191,6 +192,7 @@ describe("T3 Code v0.1.16 adapter", () => {
     expect(await restarted.send(String(result.threadId), "msg-key", "Follow-up"))
       .toEqual(await new T3Adapter(stub.host).send(String(result.threadId), "msg-key", "Follow-up"));
     expect(stub.applied()).toBe(1);
+    expect(stub.calls.find(c=>c.payload.type==="message.dispatch")?.payload).toMatchObject({createdBy:"user",creationSource:"mobile"});
   });
 
   it("resumes a disconnected stream by sequence without repeating events or exposing reasoning", async () => {
@@ -198,8 +200,8 @@ describe("T3 Code v0.1.16 adapter", () => {
     const adapter = new T3Adapter(stub.host);
     const snapshot = await adapter.snapshot("existing");
     expect(snapshot.projection.visibleTurnItems).toEqual([]);
-    expect(snapshot.projection.turnItems).toEqual([{ type: "assistant_message", text: "Answer" }]);
-    expect(await adapter.history("existing", "c+n?")).toMatchObject({ items: [{ item: { type: "assistant_message" } }] });
+    expect(snapshot.projection.turnItems).toEqual([{ type: "assistant_message", text: "Answer" },{type:"approval_request",id:"approval-item",nodeId:"node-a",requestId:"request-a",requestKind:"command",prompt:"fixture command"}]);
+    expect(await adapter.history("existing", "c+n?")).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ item: expect.objectContaining({ type: "assistant_message" }) })]) });
     const first = adapter.events("existing", 4, AbortSignal.timeout(2000));
     expect((await first.next()).value).toEqual({ kind: "cursor", sequence: 5 });
     await expect(first.next()).rejects.toMatchObject({ status: 503 });
@@ -213,7 +215,7 @@ describe("T3 Code v0.1.16 adapter", () => {
       { id: stub.host.id, label: "Linux fixture", url: stub.host.origin.origin, bearerEnv: "TASKFLOW_T3_TEST_SESSION" },
     ]));
     vi.stubEnv("TASKFLOW_T3_TEST_SESSION", stub.host.bearer());
-    const app = Fastify();
+    const app = Fastify({routerOptions:{maxParamLength:T3_ROUTE_PARAM_LIMIT}});
     cleanup.push(() => app.close());
     await registerT3Routes(app);
     const host = "/api/t3/hosts/host-a";
@@ -237,6 +239,28 @@ describe("T3 Code v0.1.16 adapter", () => {
     ]);
   });
 
+  it("projects pending native requests once and preserves a real-shaped long approval ID through HTTP", async () => {
+    const approvalId="request:"+("native%3Arun%253A".repeat(26));
+    expect(approvalId.length).toBeGreaterThan(400);
+    const stub = await stubT3("host-long",undefined,approvalId);
+    vi.stubEnv("TASKFLOW_T3_HOSTS",JSON.stringify([{id:stub.host.id,label:"VM",url:stub.host.origin.origin,bearerEnv:"TASKFLOW_T3_TEST_SESSION"}]));
+    vi.stubEnv("TASKFLOW_T3_TEST_SESSION",stub.host.bearer());
+    const app = Fastify({routerOptions:{maxParamLength:T3_ROUTE_PARAM_LIMIT}});
+    cleanup.push(()=>app.close());
+    await registerT3Routes(app);
+    const headers={"x-test-user":"owner"};
+    expect((await app.inject({url:"/api/t3/approvals",headers:{"x-test-user":"secretary"}})).statusCode).toBe(403);
+    const get=()=>app.inject({url:"/api/t3/approvals",headers});
+    expect((await get()).json()).toMatchObject({approvals:[{hostId:"host-long",threadId:"existing",requestId:approvalId,item:{prompt:"fixture command"}}],unavailableHosts:[]});
+    const unproject=projectT3Approval("host-long","existing",approvalId,"parent-question");
+    expect(unproject).not.toBeNull();
+    try{expect((await get()).json().approvals).toEqual([]);}finally{unproject?.();}
+    const url="/api/t3/hosts/host-long/threads/existing/approvals/"+encodeURIComponent(approvalId);
+    expect((await app.inject({url,method:"POST",payload:{decision:"accept"},headers})).statusCode).toBe(200);
+    expect(stub.calls.at(-1)?.payload).toMatchObject({type:"runtime-request.respond",requestId:approvalId,threadId:"existing"});
+    expect((await get()).json().approvals).toEqual([]);
+  });
+
   it("closes the upstream WebSocket after a successful RPC", async () => {
     const stub = await stubT3("host-a");
     await new T3Adapter(stub.host).providers();
@@ -255,7 +279,7 @@ describe("T3 Code v0.1.16 adapter", () => {
       { id: stub.host.id, label: "Linux fixture", url: stub.host.origin.origin, bearerEnv: "TASKFLOW_T3_TEST_SESSION" },
     ]));
     vi.stubEnv("TASKFLOW_T3_TEST_SESSION", stub.host.bearer());
-    const app = Fastify();
+    const app = Fastify({routerOptions:{maxParamLength:T3_ROUTE_PARAM_LIMIT}});
     cleanup.push(() => app.close());
     await registerT3Routes(app);
     const origin = await app.listen({ port: 0, host: "127.0.0.1" });

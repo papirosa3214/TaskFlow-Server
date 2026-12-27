@@ -4,7 +4,9 @@ import { isOwner, isSecretary } from "../access.js";
 import { authOrApiToken } from "../auth.js";
 import { T3Adapter, type LaunchInput } from "../integrations/t3/adapter.js";
 import { configuredT3Hosts, T3Error } from "../integrations/t3/transport.js";
+import { actionableApprovals, record, records, t3ApprovalProjected } from "../integrations/t3/approvals.js";
 
+export const T3_ROUTE_PARAM_LIMIT=4096;
 const token = { type: "string", minLength: 1, maxLength: 512, pattern: "\\S" };
 const text = { ...token, maxLength: 120_000 };
 const body = (properties: Record<string, object>, required = Object.keys(properties)) => ({
@@ -83,10 +85,47 @@ export async function registerT3Routes(app: FastifyInstance) {
       if (!isOwner(userId) || isSecretary(userId)) {
         return reply.code(403).send({ error: "T3 access is restricted to the owner" });
       }
+      if (Object.values(record(request.params)).some(value => typeof value!=="string"||!value.trim()||value.length>T3_ROUTE_PARAM_LIMIT)) {
+        return reply.code(400).send({error:"Invalid T3 identifier"});
+      }
       reply.header("Cache-Control", "no-store");
     });
 
     routes.get("/hosts", async () => ({ hosts: hosts.map(({ id, label }) => ({ id, label })) }));
+    // Shell projections identify pending threads; never scan every history.
+    // A native Assistant question is already present in ownerInbox, so its
+    // external duplicate is suppressed here, not in the actual T3 thread.
+    routes.get("/approvals", async (_request, reply) => withClientSignal(reply, async signal => {
+      const approvals: Array<Record<string, unknown>> = [];
+      const unavailableHosts = new Set<string>();
+      for (const host of hosts) {
+        signal.throwIfAborted();
+        const api = adapter(host.id);
+        try {
+          const shell = record(await api.shell(signal));
+          const pending = records(shell.threads).filter(thread =>
+            typeof thread.id === "string" && thread.pendingRuntimeRequest != null);
+          for (let offset = 0; offset < pending.length; offset += 4) {
+            signal.throwIfAborted();
+            await Promise.all(pending.slice(offset, offset+4).map(async thread => {
+              const threadId = String(thread.id);
+              try {
+                const snapshot = await api.snapshot(threadId, signal);
+                for (const {request,item,decisions} of actionableApprovals(snapshot.projection)) {
+                  const requestId = String(request.id);
+                  if (t3ApprovalProjected(host.id, threadId, requestId)) continue;
+                  approvals.push({hostId:host.id,hostLabel:host.label,threadId,threadTitle:thread.title,
+                    requestId,request,item,decisions});
+                }
+              } catch { unavailableHosts.add(host.id); }
+            }));
+          }
+        } catch { unavailableHosts.add(host.id); }
+      }
+      signal.throwIfAborted();
+      return { approvals, unavailableHosts:[...unavailableHosts] };
+    }));
+
     routes.get<{ Params: Host }>("/hosts/:hostId/shell",
       async ({ params }) => adapter(params.hostId).shell());
     routes.get<{ Params: Host }>("/hosts/:hostId/providers",
@@ -102,7 +141,7 @@ export async function registerT3Routes(app: FastifyInstance) {
     routes.get<{ Params: Thread }>("/hosts/:hostId/threads/:threadId",
       async ({ params }) => adapter(params.hostId).snapshot(params.threadId));
     routes.get<{ Params: Thread; Querystring: { cursor: string } }>("/hosts/:hostId/threads/:threadId/history", {
-      schema: { querystring: { type: "object", required: ["cursor"], properties: { cursor: { ...token, maxLength: 4096 } } } },
+      schema: { querystring: { type: "object", required: ["cursor"], properties: { cursor: { ...token, maxLength: T3_ROUTE_PARAM_LIMIT } } } },
     }, async ({ params, query }) => adapter(params.hostId).history(params.threadId, query.cursor));
     routes.get<{ Params: Thread; Querystring: Cursor }>("/hosts/:hostId/threads/:threadId/events", { schema: eventsQuery },
       async ({ params, query }, reply) => {
@@ -128,7 +167,7 @@ export async function registerT3Routes(app: FastifyInstance) {
       async ({ params, body: input }, reply) => withClientSignal(reply,
         (signal) => adapter(params.hostId).send(params.threadId, input.requestId, input.text, signal)));
     routes.post<{ Params: Thread; Body: { runId: string } }>("/hosts/:hostId/threads/:threadId/stop",
-      { schema: body({ runId: token }) },
+      { schema: body({ runId: {...token,maxLength:T3_ROUTE_PARAM_LIMIT} }) },
       async ({ params, body: input }, reply) => withClientSignal(reply,
         (signal) => adapter(params.hostId).stop(params.threadId, input.runId, signal)));
     routes.post<{ Params: Thread & { requestId: string }; Body: { decision: "accept" | "decline" | "cancel" } }>(

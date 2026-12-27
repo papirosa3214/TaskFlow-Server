@@ -1,0 +1,302 @@
+import { once } from "node:events";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import Fastify from "fastify";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { WebSocketServer, type WebSocket } from "ws";
+import { T3Adapter, type LaunchInput } from "../src/integrations/t3/adapter.js";
+import { configuredT3Hosts, T3Transport, type T3Host } from "../src/integrations/t3/transport.js";
+import { registerT3Routes } from "../src/routes/t3.js";
+
+vi.mock("../src/auth.js", () => ({
+  authOrApiToken: (req: { headers: Record<string, string>; userId?: string }, reply: { code: (code: number) => { send: () => void } }) => {
+    req.userId = req.headers["x-test-user"];
+    if (!req.userId) reply.code(401).send();
+    return Promise.resolve();
+  },
+}));
+vi.mock("../src/access.js", () => ({
+  isOwner: (id: string) => id === "owner" || id === "secretary",
+  isSecretary: (id: string) => id === "secretary",
+}));
+
+const cleanup: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  for (const close of cleanup.splice(0).reverse()) await close();
+});
+
+const launch: LaunchInput = {
+  requestId: "assignment-a", projectId: "project-a", worktreePath: "/checkout/worktree",
+  title: "Test", providerInstanceId: "codex", model: "fixture-model", text: "One task",
+};
+
+type Frame = { id: string; tag: string; payload: Record<string, unknown> };
+
+async function stubT3(id: string, stalledRpc?: string) {
+  const calls: Frame[] = [];
+  const receipts = new Map<string, unknown>();
+  const ticket = `fixture-ticket-${id}`;
+  const bearer = `fixture-session-${id}`;
+  let loseLaunchReply = false;
+  let closedSockets = 0;
+  let approvalStatus = "pending";
+  let streamCount = 0;
+  let appliedCommands = 0;
+  let lastThreadId: string | undefined;
+  const projection = () => ({
+    thread: { id: lastThreadId ?? "existing", projectId: "project-a", worktreePath: "/checkout/worktree" },
+    messages: [{ id: "message-a", role: "assistant", text: "Answer" }],
+    turnItems: [{ type: "reasoning", text: "hidden" }, { type: "assistant_message", text: "Answer" }],
+    visibleTurnItems: [{ item: { type: "reasoning", text: "hidden" } }],
+    runtimeRequests: [{ id: "request-a", kind: "command", status: approvalStatus, responseCapability: { type: "live" } }],
+  });
+
+  const server = createServer((request, response) => {
+    const url = new URL(request.url ?? "", "http://localhost");
+    const answer = (value: unknown) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
+    if (url.pathname === "/.well-known/t3/environment") {
+      expect(request.headers.authorization).toBeUndefined();
+      return answer({ environmentId: id, orchestrationProtocolVersion: 2, serverVersion: "0.1.16" });
+    }
+    if (request.headers.authorization !== `Bearer ${bearer}` || request.headers["x-t3-orchestration-protocol"] !== "2") {
+      return response.writeHead(401).end();
+    }
+    if (request.method === "POST" && url.pathname === "/api/auth/websocket-ticket/rpc") return answer({ ticket });
+    if (url.pathname === "/api/orchestration/shell") {
+      return answer({ snapshotSequence: 4, projects: [{ id: "project-a" }], threads: [projection().thread], archivedThreads: [] });
+    }
+    if (["/api/orchestration/threads/existing", "/api/orchestration/threads/existing/bounded"].includes(url.pathname)) {
+      return answer({ snapshotSequence: 4, projection: projection(), historyCursor: "c+n?", hasMoreHistory: true });
+    }
+    if (url.pathname === "/api/orchestration/threads/existing/history" && url.searchParams.get("cursor") === "c+n?") {
+      return answer({ items: projection().turnItems.map((item) => ({ item })), nextCursor: null });
+    }
+    return response.writeHead(404).end();
+  });
+
+  const wss = new WebSocketServer({ noServer: true });
+  server.on("upgrade", (request, socket, head) => {
+    const url = new URL(request.url ?? "", "http://localhost");
+    if (url.pathname !== "/ws" || url.searchParams.get("orchestrationProtocol") !== "2" ||
+        url.searchParams.get("wsTicket") !== ticket) {
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(request, socket, head, (ws) => wss.emit("connection", ws));
+  });
+  wss.on("connection", (socket: WebSocket) => {
+    socket.once("close", () => { closedSockets++; });
+    let dropAfterAck = false;
+    socket.on("message", (data) => {
+      const frame = JSON.parse(String(data));
+      if (frame._tag === "Ping") return socket.send(JSON.stringify({ _tag: "Pong" }));
+      if (frame._tag === "Ack") {
+        if (dropAfterAck) socket.terminate();
+        return;
+      }
+      expect(frame._tag).toBe("Request");
+      expect(frame.headers).toEqual([]);
+      calls.push(frame);
+      const send = (value: object) => socket.send(JSON.stringify({ requestId: frame.id, ...value }));
+      const succeed = (value: unknown) => send({ _tag: "Exit", exit: { _tag: "Success", value } });
+      if (frame.tag === stalledRpc) return;
+      if (frame.tag === "server.getConfig") {
+        return succeed({ providers: [{ instanceId: "codex", driver: "codex", enabled: true, installed: true,
+          auth: { secret: "private-fixture" }, models: [{ slug: "fixture-model", name: "Fixture model" }] }] });
+      }
+      if (frame.tag === "orchestration.subscribeThread") {
+        streamCount++;
+        if (streamCount === 1) {
+          expect(frame.payload.afterSequence).toBe(4);
+          dropAfterAck = true;
+          return send({ _tag: "Chunk", values: [{ kind: "event", sequence: 5, event: {
+            type: "turn-item.updated", payload: { type: "reasoning", text: "hidden" },
+          } }] });
+        }
+        expect(frame.payload.afterSequence).toBe(5);
+        send({ _tag: "Chunk", values: [5, 6].map((sequence) => ({
+          kind: "event", sequence, event: { type: "message.updated", payload: { id: "message-a" } },
+        })) });
+        return succeed(null);
+      }
+      const { commandId } = frame.payload;
+      if (receipts.has(commandId)) return succeed(receipts.get(commandId));
+      if (frame.tag === "orchestration.launchThread") {
+        lastThreadId = frame.payload.threadId;
+        const result = { threadId: lastThreadId, resumed: false, projection: projection() };
+        receipts.set(commandId, result);
+        if (loseLaunchReply) {
+          loseLaunchReply = false;
+          return socket.terminate();
+        }
+        return succeed(result);
+      }
+      expect(frame.tag).toBe("orchestration.dispatchCommand");
+      appliedCommands++;
+      if (frame.payload.type === "runtime-request.respond") approvalStatus = "resolved";
+      const result = { sequence: 6 + appliedCommands };
+      receipts.set(commandId, result);
+      return succeed(result);
+    });
+  });
+  await listen(server);
+  const origin = new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  const host: T3Host = { id, label: id, origin, bearer: () => bearer };
+  cleanup.push(async () => {
+    for (const socket of wss.clients) socket.terminate();
+    wss.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+  return {
+    host, calls, receipts, loseNextLaunch: () => { loseLaunchReply = true; },
+    applied: () => appliedCommands, openSockets: () => wss.clients.size, closedSockets: () => closedSockets,
+  };
+}
+
+async function listen(server: Server) {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+}
+
+describe("T3 Code v0.1.16 adapter", () => {
+  it("uses the configured environment identity and keeps matching providers on different hosts", async () => {
+    const a = await stubT3("host-a");
+    const b = await stubT3("host-b");
+    const first = new T3Adapter(a.host);
+    const second = new T3Adapter(b.host);
+    expect(await first.shell()).toMatchObject({ projects: [{ id: "project-a" }], snapshotSequence: 4 });
+    expect(await first.providers()).toEqual(await second.providers());
+    expect(JSON.stringify(await first.providers())).not.toContain("private-fixture");
+    const result = await first.launch(launch);
+    expect(result).toMatchObject({ hostId: "host-a", projection: { thread: { worktreePath: launch.worktreePath } } });
+    expect(result.threadId).not.toBe((await second.launch(launch)).threadId);
+    await expect(new T3Adapter({ ...b.host, id: "wrong-host" }).shell()).rejects.toMatchObject({ status: 502 });
+  });
+
+  it("reconciles an accepted launch after disconnect and retries messages with the same T3 receipt", async () => {
+    const stub = await stubT3("host-a");
+    stub.loseNextLaunch();
+    await expect(new T3Adapter(stub.host).launch(launch)).rejects.toMatchObject({ status: 503 });
+    const restarted = new T3Adapter(stub.host);
+    const result = await restarted.launch(launch);
+    expect(stub.calls[0].payload).toEqual(stub.calls[1].payload);
+    expect(stub.calls[1].payload).toMatchObject({
+      threadId: result.threadId, runtimeMode: "approval-required",
+      workspaceStrategy: { type: "existing_worktree", worktreePath: launch.worktreePath },
+      modelSelection: { instanceId: launch.providerInstanceId, model: launch.model },
+    });
+    expect(stub.receipts.size).toBe(1);
+    expect(await restarted.send(String(result.threadId), "msg-key", "Follow-up"))
+      .toEqual(await new T3Adapter(stub.host).send(String(result.threadId), "msg-key", "Follow-up"));
+    expect(stub.applied()).toBe(1);
+  });
+
+  it("resumes a disconnected stream by sequence without repeating events or exposing reasoning", async () => {
+    const stub = await stubT3("host-a");
+    const adapter = new T3Adapter(stub.host);
+    const snapshot = await adapter.snapshot("existing");
+    expect(snapshot.projection.visibleTurnItems).toEqual([]);
+    expect(snapshot.projection.turnItems).toEqual([{ type: "assistant_message", text: "Answer" }]);
+    expect(await adapter.history("existing", "c+n?")).toMatchObject({ items: [{ item: { type: "assistant_message" } }] });
+    const first = adapter.events("existing", 4, AbortSignal.timeout(2000));
+    expect((await first.next()).value).toEqual({ kind: "cursor", sequence: 5 });
+    await expect(first.next()).rejects.toMatchObject({ status: 503 });
+    const resumed = await Array.fromAsync(adapter.events("existing", 5, AbortSignal.timeout(2000)));
+    expect(resumed).toEqual([{ kind: "event", sequence: 6, event: { type: "message.updated", payload: { id: "message-a" } } }]);
+  });
+
+  it("guards TaskFlow routes and sends stop and approval only to their exact targets", async () => {
+    const stub = await stubT3("host-a");
+    vi.stubEnv("TASKFLOW_T3_HOSTS", JSON.stringify([
+      { id: stub.host.id, label: "Linux fixture", url: stub.host.origin.origin, bearerEnv: "TASKFLOW_T3_TEST_SESSION" },
+    ]));
+    vi.stubEnv("TASKFLOW_T3_TEST_SESSION", stub.host.bearer());
+    const app = Fastify();
+    cleanup.push(() => app.close());
+    await registerT3Routes(app);
+    const host = "/api/t3/hosts/host-a";
+    const thread = `${host}/threads/existing`;
+    const headers = { "x-test-user": "owner" };
+    expect((await app.inject({ url: "/api/t3/hosts" })).statusCode).toBe(401);
+    expect((await app.inject({ url: "/api/t3/hosts", headers: { "x-test-user": "secretary" } })).statusCode).toBe(403);
+    expect((await app.inject({ url: "/api/t3/hosts", headers })).json()).toEqual({ hosts: [{ id: "host-a", label: "Linux fixture" }] });
+    expect((await app.inject({ url: `${host}/shell`, headers })).statusCode).toBe(200);
+    expect((await app.inject({ url: `${thread}/stop`, method: "POST", payload: { runId: "run-a" }, headers })).statusCode).toBe(200);
+    const approve = (id: string, decision: string) => app.inject({
+      url: `${thread}/approvals/${id}`, method: "POST", payload: { decision }, headers,
+    });
+    expect((await approve("wrong-request", "accept")).statusCode).toBe(409);
+    expect((await approve("request-a", "acceptAlways")).statusCode).toBe(400);
+    expect((await approve("request-a", "accept")).statusCode).toBe(200);
+    expect((await approve("request-a", "decline")).statusCode).toBe(409);
+    expect(stub.calls.map(({ payload }) => payload)).toEqual([
+      expect.objectContaining({ type: "run.interrupt", threadId: "existing", runId: "run-a" }),
+      expect.objectContaining({ type: "runtime-request.respond", threadId: "existing", requestId: "request-a", decision: "accept" }),
+    ]);
+  });
+
+  it("closes the upstream WebSocket after a successful RPC", async () => {
+    const stub = await stubT3("host-a");
+    await new T3Adapter(stub.host).providers();
+    await vi.waitFor(() => {
+      expect(stub.closedSockets()).toBe(1);
+      expect(stub.openSockets()).toBe(0);
+    });
+  });
+
+  it.each([
+    ["streaming", "events", "orchestration.subscribeShell"],
+    ["unary", "providers", "server.getConfig"],
+  ])("closes the upstream WebSocket when a %s HTTP client disconnects", async (_mode, path, tag) => {
+    const stub = await stubT3("host-a", tag);
+    vi.stubEnv("TASKFLOW_T3_HOSTS", JSON.stringify([
+      { id: stub.host.id, label: "Linux fixture", url: stub.host.origin.origin, bearerEnv: "TASKFLOW_T3_TEST_SESSION" },
+    ]));
+    vi.stubEnv("TASKFLOW_T3_TEST_SESSION", stub.host.bearer());
+    const app = Fastify();
+    cleanup.push(() => app.close());
+    await registerT3Routes(app);
+    const origin = await app.listen({ port: 0, host: "127.0.0.1" });
+    const controller = new AbortController();
+    try {
+      const response = fetch(`${origin}/api/t3/hosts/host-a/${path}`, {
+        headers: { "x-test-user": "owner" }, signal: controller.signal,
+      });
+      const outcome = expect(response).rejects.toMatchObject({ name: "AbortError" });
+      await vi.waitFor(() => expect(stub.calls).toHaveLength(1));
+      expect(stub.openSockets()).toBe(1);
+      controller.abort();
+      await outcome;
+      await vi.waitFor(() => {
+        expect(stub.closedSockets()).toBe(1);
+        expect(stub.openSockets()).toBe(0);
+      });
+    } finally {
+      controller.abort();
+    }
+  });
+
+  it("closes an established WebSocket when an idle stream times out", async () => {
+    const stub = await stubT3("host-a", "orchestration.subscribeShell");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const stream = new T3Transport(stub.host).stream("orchestration.subscribeShell", {}, new AbortController().signal);
+    const next = stream.next().catch((error: unknown) => error);
+    await vi.waitFor(() => expect(stub.calls).toHaveLength(1));
+    expect(stub.openSockets()).toBe(1);
+    await vi.advanceTimersByTimeAsync(45_000);
+    vi.useRealTimers();
+    await vi.waitFor(() => {
+      expect(stub.closedSockets()).toBe(1);
+      expect(stub.openSockets()).toBe(0);
+    });
+    expect(await next).toMatchObject({ status: 503 });
+  });
+
+  it("rejects insecure remote origins in server configuration", () => {
+    expect(() => configuredT3Hosts({
+      TASKFLOW_T3_HOSTS: '[{"id":"a","label":"A","url":"http://remote.invalid","bearerEnv":"TASKFLOW_T3_TEST_SESSION"}]',
+    })).toThrow("HTTPS");
+  });
+});

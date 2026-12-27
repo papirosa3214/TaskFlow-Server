@@ -2169,7 +2169,7 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
     // сейчас исполняет, а не то, что прислала модель.
     const source = chatDeliveryRow(chatId, req.userId, planMessageId)?.message_id ?? null;
     try {
-      const plan = saveChatWorkPlan(chatId, req.userId, Number.isFinite(base) ? base : 0, items, { sourceMessageId: source, defer: req.body?.defer });
+      const plan = saveChatWorkPlan(chatId, req.userId, Number.isFinite(base) ? base : 0, items, { sourceMessageId: source, defer: req.body?.defer, useCurrentRevision: req.body?.base_revision === undefined });
       const view = chatPlanViewOf(plan);
       broadcastToUsers(memberIds(chatId).concat(ownerIdsForChat(chatId)), { type: "chat:work_plan", chat_id: chatId, plan: view });
       return view;
@@ -2202,10 +2202,15 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
         return reply.code(404).send({ error: "Чат не найден" });
       const itemId = typeof req.body?.item_id === "string" ? req.body.item_id.trim() : "";
       if (!itemId) return reply.code(400).send({ error: "item_id обязателен" });
-      const outcome = req.body?.outcome === "blocked" ? "blocked" : "done";
-      const blockType = typeof req.body?.block_type === "string" ? req.body.block_type.trim() : null;
-      if (blockType && !["dependency", "needs_input", "capability", "transient"].includes(blockType))
-        return reply.code(400).send({ error: "block_type: dependency | needs_input | capability | transient" });
+      const rawOutcome=req.body?.outcome;
+      if(rawOutcome!==undefined && !["done","blocked","cancelled"].includes(rawOutcome))
+        return reply.code(400).send({error:"outcome: done | blocked | cancelled (для Помощника)"});
+      const outcome = rawOutcome === "cancelled" ? "cancelled" : rawOutcome === "blocked" ? "blocked" : "done";
+      let blockType = typeof req.body?.block_type === "string" ? req.body.block_type.trim() : null;
+      if (blockType && !["dependency", "needs_input", "capability", "transient"].includes(blockType)) {
+        if(roleKey==="secretary" && targetId===req.userId) blockType=null;
+        else return reply.code(400).send({ error: "block_type: dependency | needs_input | capability | transient" });
+      }
       const messageId = typeof req.body?.message_id === "string" && req.body.message_id ? req.body.message_id : undefined;
       try {
         const result = submitChatWorkItem({

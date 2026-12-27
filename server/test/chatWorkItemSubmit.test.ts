@@ -9,7 +9,7 @@ import { beforeAll, afterAll, it, expect } from "vitest";
 import { buildApp } from "../src/index.js";
 import db,{withOwnerChatCreation} from "../src/db.js";
 import { seedRoleAccounts } from "./helpers/seedOwner.js";
-import { chatPlanView, chatPlanProcedureFindings, readChatWorkPlan, saveChatWorkPlan, submitChatWorkItem } from "../src/lib/subtaskWorkPlan.js";
+import { chatPlanView, chatPlanProcedureFindings, readChatWorkPlan, saveChatWorkPlan, stopChatWorkPlan, submitChatWorkItem } from "../src/lib/subtaskWorkPlan.js";
 
 let app: any;
 const role = "role_builder";
@@ -314,4 +314,93 @@ it("Нативный инструмент Помощника не возвращ
   expect(parsed.view).toBeUndefined();
   expect(parsed.item.result).toBeUndefined();
   expect(readChatWorkPlan(chatId,assistant)!.outcomes.impl.result).toHaveLength(411);
+});
+
+it("Помощник отменяет несколько пунктов одной записью и выбирает исследование, без ложного done", async () => {
+  const assistant="u-secretary";
+  const {chatId,messageId}=chatWithRun(1,planItems,true,assistant);
+  const auth={authorization:"Bearer "+app.jwt.sign({id:assistant})};
+  const items=[
+    ...planItems.map(item=>({...item,state:"cancelled",reason:"Владелец отменил задачу"})),
+    {id:"research",title:"Исследование",state:"in_progress"},
+    {id:"review",title:"Проверка",state:"pending"},
+  ];
+  const response=await app.inject({method:"PUT",url:`/api/threads/${chatId}/work-plan`,headers:auth,payload:{message_id:messageId,items}});
+  expect(response.statusCode,response.body).toBe(200);
+  expect(response.json().current_item_id).toBe("research");
+  expect(response.json().items.slice(0,3).map((i:any)=>[i.state,i.cancelled])).toEqual([["stopped",true],["stopped",true],["stopped",true]]);
+  expect(readChatWorkPlan(chatId,assistant)!.outcomes.impl.state).toBe("cancelled");
+  expect(chatPlanProcedureFindings(chatId,assistant,messageId)).toEqual([]);
+});
+
+it("Помощник свободно переставляет текущий пункт и блокирует вне очереди, чужие правила unchanged", async () => {
+  const assistant="u-secretary";
+  const {chatId,messageId}=chatWithRun(1,planItems,true,assistant);
+  const auth={authorization:"Bearer "+app.jwt.sign({id:assistant})};
+  const response=await app.inject({method:"PUT",url:`/api/threads/${chatId}/work-plan`,headers:auth,payload:{message_id:messageId,base_revision:1,items:
+    [ {...planItems[2],state:"in_progress"},planItems[0],planItems[1] ]}});
+  expect(response.statusCode,response.body).toBe(200);
+  expect(response.json().current_item_id).toBe("report");
+  const block=await app.inject({method:"POST",url:`/api/threads/${chatId}/work-plan/submit`,headers:auth,payload:{message_id:messageId,item_id:"verify",outcome:"blocked",block_type:"dependency",reason:"ждём результат"}});
+  expect(block.statusCode,block.body).toBe(200);
+  expect(block.json().current_item_id).toBe("report");
+  const cancel=await app.inject({method:"POST",url:`/api/threads/${chatId}/work-plan/submit`,headers:auth,payload:{message_id:messageId,item_id:"impl",outcome:"cancelled",reason:"Владелец отменил"}});
+  expect(cancel.statusCode,cancel.body).toBe(200);
+  expect(cancel.json().item).toMatchObject({state:"stopped",cancelled:true});
+  expect(cancel.json().current_item_id).toBe("report");
+});
+
+it("Помощник может заменить устаревшие пункты новым заданием; пропущенное проверяет наблюдатель",async()=>{
+  const assistant="u-secretary";
+  const {chatId,messageId}=chatWithRun(1,planItems,true,assistant);
+  const response=await app.inject({method:"PUT",url:`/api/threads/${chatId}/work-plan`,headers:{authorization:"Bearer "+app.jwt.sign({id:assistant})},payload:{message_id:messageId,items:[{id:"research",title:"Новое исследование",state:"in_progress"}]}});
+  expect(response.statusCode,response.body).toBe(200);
+  expect(response.json().current_item_id).toBe("research");
+  expect(response.json().items.map((i:any)=>i.id)).toEqual(["research"]);
+  expect(chatPlanProcedureFindings(chatId,assistant,messageId)).toHaveLength(3);
+  expect(readChatWorkPlan(chatId,assistant)!.outcomes.impl.state).toBe("cancelled");
+});
+
+it("Помощник не расходует новые вызовы на отменённый пункт; нативные инструменты видят cancelled",async()=>{
+  const assistant="u-secretary";
+  const {chatId,messageId}=chatWithRun(1,planItems,true,assistant);
+  const catalog=buildRoleToolCatalog({role:"secretary",mode:"work",runId:crypto.randomUUID(),chatId,messageId});
+  const update=catalog.customTools.find(tool=>tool.name==="taskflow_work_plan")!;
+  const submit=catalog.customTools.find(tool=>tool.name==="taskflow_work_item_submit")!;
+  const result=await update.execute("cancel-batch",{items:planItems.map(i=>({...i,state:"cancelled",reason:"Владелец отменил"}))});
+  const view=JSON.parse(result.content[0].text);
+  expect(view.items.map((i:any)=>i.state)).toEqual(["cancelled","cancelled","cancelled"]);
+  expect(view.status).toBe("finished");
+  const repeat=await submit.execute("repeat",{item_id:"impl",outcome:"done",result:"ошибочная повторная сдача"});
+  const receipt=JSON.parse(repeat.content[0].text);
+  expect(receipt).toMatchObject({item:{id:"impl",state:"cancelled"},idempotent:true,status:"finished"});
+  expect(readChatWorkPlan(chatId,assistant)!.outcomes.impl.state).toBe("cancelled");
+});
+
+it("Помощник принимает неполную блокировку как временную и оставляет замечание проверяющему",async()=>{
+  const assistant="u-secretary";
+  const {chatId,messageId}=chatWithRun(1,planItems,true,assistant);
+  const response=await app.inject({method:"POST",url:`/api/threads/${chatId}/work-plan/submit`,headers:{authorization:"Bearer "+app.jwt.sign({id:assistant})},payload:{message_id:messageId,item_id:"report",outcome:"blocked",block_type:"deferred",reason:"Уточнить позже"}});
+  expect(response.statusCode,response.body).toBe(200);
+  expect(readChatWorkPlan(chatId,assistant)!.outcomes.report.block_type).toBe("transient");
+  expect(chatPlanProcedureFindings(chatId,assistant,messageId)).toEqual([expect.stringContaining("Тип блокировки")]);
+});
+it("Серверный план цели Помощника может быть создан до сообщения-хода",()=>{
+  const assistant="u-secretary";
+  const {chatId}=chatWithRun(1,planItems,true,assistant);
+  db.prepare("DELETE FROM chat_work_plans WHERE chat_id=? AND role_id=?").run(chatId,assistant);
+  const plan=saveChatWorkPlan(chatId,assistant,0,planItems,{sourceMessageId:"approved-goal-id"});
+  expect(plan.source_message_id).toBe("approved-goal-id");
+  expect(chatPlanView(chatId,assistant)!.current_item_id).toBe("impl");
+});
+
+it("Стоп владельца не превращается в процедурный совет: прежний ход не возобновляет план",async()=>{
+  const assistant="u-secretary";
+  const {chatId,messageId}=chatWithRun(1,planItems,true,assistant);
+  expect(stopChatWorkPlan(chatId,assistant,"owner_stop")?.status).toBe("finished");
+  const auth={authorization:"Bearer "+app.jwt.sign({id:assistant})};
+  const attempt=await app.inject({method:"PUT",url:`/api/threads/${chatId}/work-plan`,headers:auth,payload:{message_id:messageId,items:[{id:"again",title:"Продолжать",state:"in_progress"}]}});
+  expect(attempt.statusCode).toBe(409);
+  expect(chatPlanView(chatId,assistant)?.stop_reason).toBe("owner_stop");
+  expect(()=>submitChatWorkItem({chatId,roleId:assistant,itemId:"impl",outcome:"cancelled",reason:"поздно",messageId})).toThrow(/План закрыт/);
 });

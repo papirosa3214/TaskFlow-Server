@@ -1,7 +1,7 @@
 import { planLinkOf } from "../runtime/chatPlanLinks.js";
 import db from "../db.js";
 import { currentChatGeneration } from "../runtime/chatQueue.js";
-export type WorkPlanItem = { id: string; title: string; state: "pending" | "in_progress" | "done"; result?: string };
+export type WorkPlanItem = { id: string; title: string; state: "pending" | "in_progress" | "done" | "cancelled" | "blocked"; result?: string; reason?: string };
 export const WORK_PLAN_INSTRUCTION = "РАБОЧИЙ ЧЕК-ЛИСТ — это твой рабочий план, а не отчёт. Заведи его ДО начала работы через taskflow_work_plan, из того, как ТЫ сам видишь путь к результату: обычно 3–7 этапов, у каждого понятно, что считается сделанным. Он нужен тебе, чтобы не теряться и не закрутиться: следующий шаг берёшь по нему, а не по ощущению «ещё чуть-чуть». ГРАНИЦА: работа закончена, когда выполнены «Результат» и «Критерии приёмки» карточки. Всё, что сверх этого, — уже не твой этап: не раздувай объём и не уходи в перфекционизм. В начале прочитай сохранённый план (инструмент без items), при продолжении используй его и не обнуляй выполненное. Перед этапом отметь его in_progress, по факту выполнения — done, при необходимости дополни список. Передавай весь актуальный список с устойчивыми id и base_revision из последнего ответа. Чек-лист не запрещает сдачу: галочки не сдача и не ревью, обычную сдачу делай через taskflow_subtask_done, после успешной сдачи сервер сам закроет последний пункт. Честность: не заводи пункты, которые не собираешься выполнять, и не дописывай план перед самой сдачей лишь бы он выглядел заполненным — владелец смотрит на него, чтобы видеть ход работы.";
 export function validateWorkPlan(raw: unknown, acceptResult=false): WorkPlanItem[] {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > 20) throw new Error("План содержит от 1 до 20 этапов");
@@ -10,9 +10,9 @@ export function validateWorkPlan(raw: unknown, acceptResult=false): WorkPlanItem
     if (!item || typeof item.id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(item.id) || ids.has(item.id)) throw new Error("У этапов должны быть уникальные устойчивые id");
     ids.add(item.id);
     if (typeof item.title !== "string" || !item.title.trim() || item.title.trim().length > 200) throw new Error("Название этапа: 1–200 символов");
-    if (!["pending", "in_progress", "done"].includes(item.state)) throw new Error("Состояние этапа: pending, in_progress или done");
-    if (item.state === "in_progress" && ++current > 1) throw new Error("Текущим может быть только один этап");
-    return {id:item.id, title:item.title.trim(), state:item.state, ...(acceptResult && typeof item.result === "string" ? {result:item.result} : {})};
+    if (!(acceptResult ? ["pending","in_progress","done","cancelled","blocked"] : ["pending","in_progress","done"]).includes(item.state)) throw new Error(acceptResult ? "Состояние этапа: pending, in_progress, done, cancelled или blocked" : "Состояние этапа: pending, in_progress или done");
+    if (item.state === "in_progress" && ++current > 1 && !acceptResult) throw new Error("Текущим может быть только один этап");
+    return {id:item.id, title:item.title.trim(), state:item.state, ...(acceptResult && typeof item.result === "string" ? {result:item.result} : {}), ...(acceptResult && typeof item.reason === "string" ? {reason:item.reason} : {})};
   });
 }
 export function readWorkPlan(subtaskId: string) {
@@ -53,9 +53,10 @@ const conciseResult = (value: string | null): string | null => value && value.le
 export type ChatPlanOutcome = {
   source_message_id?: string | null;
   procedure_warnings?: string[];
+  item_title?: string;
   /** Итог, который принял сервер. `stale` — запись отклонённой (устаревшей) сдачи. */
   /** `unclosed` — роль закончила ход, не сдав пункт: отметка сервера «не закрыт ролью». */
-  state: "done" | "blocked" | "unclosed";
+  state: "done" | "blocked" | "unclosed" | "cancelled";
   prerequisites?: Array<{ item_id: string; reason: string; revision: number }>;
   /** Кто отметил, если не сама роль (вызвавшая роль или владелец через виджет). */
   marked_by?: string | null;
@@ -91,6 +92,8 @@ export type ChatPlanViewItem = {
   state: ChatPlanItemState;
   result?: string | null;
   block_reason?: string | null;
+  /** Backward-compatible wire state stopped; cancellation is not completion. */
+  cancelled?: boolean;
   /** Кто отметил пункт, если не сама роль. */
   marked_by?: string | null;
 };
@@ -162,17 +165,20 @@ export function acceptedOutcome(plan: ChatWorkPlan, itemId: string): ChatPlanOut
 }
 /** Единственное вычисление состояния плана — по нему живут и клиент, и промпт
  *  роли, и допуск следующего пункта. Чистая функция: без БД. */
+const terminalOutcome = (outcome: ChatPlanOutcome | null): boolean => outcome?.state === "done" || outcome?.state === "cancelled";
 export function chatPlanViewOf(plan: ChatWorkPlan): ChatPlanView {
   const items: ChatPlanViewItem[] = [];
   let currentItemId: string | null = null;
   let pendingCandidate: ChatWorkPlan["items"][number] | null = null;
-  for (const item of plan.items) {
-    const outcome = acceptedOutcome(plan, item.id);
-    if (!pendingCandidate && outcome?.state !== "done") pendingCandidate = item;
-  }
+  const advisory = advisoryChatPlan(plan.role_id);
+  const available = plan.items.filter(item => {
+    const outcome = acceptedOutcome(plan,item.id);
+    return !terminalOutcome(outcome) && (!advisory || outcome?.state !== "blocked");
+  });
+  pendingCandidate = advisory ? available.find(item=>item.state==="in_progress") ?? available[0] ?? null : available[0] ?? null;
   const storedStatus: ChatPlanStatus =
     plan.status === "stopped" ? "stopped" : plan.status === "finished" ? "finished" : "active";
-  const obviousFinished = plan.items.length > 0 && plan.items.every((item) => acceptedOutcome(plan, item.id)?.state === "done");
+  const obviousFinished = plan.items.length > 0 && plan.items.every((item) => terminalOutcome(acceptedOutcome(plan, item.id)));
   const status: ChatPlanStatus = storedStatus !== "active" ? storedStatus : obviousFinished ? "finished" : "active";
   if (status === "active") currentItemId = pendingCandidate?.id ?? null;
   else if (status === "stopped") currentItemId = null;
@@ -181,8 +187,9 @@ export function chatPlanViewOf(plan: ChatWorkPlan): ChatPlanView {
     const outcome = acceptedOutcome(plan, item.id);
     let state: ChatPlanItemState = "pending";
     if (outcome?.state === "done") state = "done";
+    else if (outcome?.state === "cancelled") state = "stopped";
     else if (outcome?.state === "blocked") state = "blocked";
-    else if (outcome?.state === "unclosed") state = "unclosed";
+    else if (outcome?.state === "unclosed" && !advisory) state = "unclosed";
     else if (status === "stopped" && item.id === pendingCandidate?.id) state = "stopped";
     else if (status === "active" && item.id === currentItemId) state = "in_progress";
     items.push({
@@ -191,6 +198,7 @@ export function chatPlanViewOf(plan: ChatWorkPlan): ChatPlanView {
       state,
       ...(outcome?.state === "done" ? { result: advisoryChatPlan(plan.role_id) ? conciseResult(outcome.result ?? null) : outcome.result ?? null } : {}),
       ...(outcome?.state === "blocked" ? { block_reason: outcome.reason ?? outcome.block_type ?? null } : {}),
+      ...(outcome?.state === "cancelled" ? { cancelled:true, block_reason:outcome.reason ?? null } : {}),
       ...(outcome?.marked_by ? { marked_by: outcome.marked_by } : {}),
     });
   }
@@ -205,6 +213,10 @@ export function chatPlanViewOf(plan: ChatWorkPlan): ChatPlanView {
     items,
     updated_at: plan.updated_at,
   };
+}
+/** One projection for Assistant-facing context/tools. Installed clients still decode stopped+cancelled. */
+export function chatPlanModelView(view:ChatPlanView) {
+  return {...view,items:view.items.map(item=>item.cancelled?{...item,state:"cancelled" as const,reason:item.block_reason}:item)};
 }
 export function chatPlanView(chatId: string, roleId: string): ChatPlanView | null {
   const plan = readChatWorkPlan(chatId, roleId);
@@ -234,8 +246,23 @@ export class ChatPlanWriteRejection extends Error {
 }
 export type SaveChatWorkPlanOptions = {
   sourceMessageId?: string | null;
+  /** An omitted revision on a verified serial Assistant turn can use the current revision. */
+  useCurrentRevision?: boolean;
   defer?: { item_id: string; prerequisite_id: string; reason: string };
 };
+
+/** Both strict and advisory policies persist one canonical plan and outcome ledger. */
+function persistChatPlan(chatId:string,roleId:string,revision:number,items:WorkPlanItem[],now:string,
+  status:ChatPlanStatus,sourceMessageId:string|null,outcomes:ChatPlanOutcomes,resetCycle:boolean):ChatWorkPlan {
+  db.prepare(`INSERT INTO chat_work_plans(chat_id,role_id,revision,items_json,updated_at,status,stop_reason,stopped_at,source_message_id,outcomes_json)
+      VALUES(?,?,?,?,?,?,NULL,NULL,?,?) ON CONFLICT(chat_id,role_id) DO UPDATE SET revision=excluded.revision,items_json=excluded.items_json,
+      updated_at=excluded.updated_at,status=excluded.status,stop_reason=NULL,stopped_at=NULL,source_message_id=excluded.source_message_id,outcomes_json=excluded.outcomes_json`)
+    .run(chatId,roleId,revision,JSON.stringify(items),now,status,sourceMessageId,JSON.stringify(outcomes));
+  if(resetCycle)db.prepare("UPDATE chat_work_plans SET action_budget_json=?,cycle_json='{}' WHERE chat_id=? AND role_id=?").run("{}",chatId,roleId);
+  const link=planLinkOf(chatId,roleId);
+  if(link)db.prepare("UPDATE chat_work_plans SET parent_role_id=?,question_id=? WHERE chat_id=? AND role_id=?").run(link.parentRoleId,link.questionId,chatId,roleId);
+  return readChatWorkPlan(chatId,roleId)!;
+}
 
 export function saveChatWorkPlan(
   chatId: string,
@@ -245,33 +272,74 @@ export function saveChatWorkPlan(
   options: SaveChatWorkPlanOptions = {},
 ): ChatWorkPlan {
   return db.transaction(() => {
+    const deliveryChatId=chatId;
     const existing = readChatWorkPlan(chatId, roleId);
     chatId = existing?.chat_id ?? chatPlanRootId(chatId);
     const existingView = existing ? chatPlanViewOf(existing) : null;
     // Остановленный или закрытый план заменяется новым: без сверки revision,
     // с чистыми записями сдач. Старый план не возобновляется (контракт §3.2 п.6).
     const replaceable = !!existing && (existingView!.status !== "active" || isWorkPlanFinished(existing.items));
+    const advisoryDelivery=advisoryChatPlan(roleId)&&options.sourceMessageId?chatDeliveryRow(deliveryChatId,roleId,options.sourceMessageId):null;
+    if (advisoryDelivery && options.useCurrentRevision) revision=existing?.revision??0;
     if (!replaceable && (existing?.revision ?? 0) !== revision)
       throw new ChatPlanWriteRejection("revision_conflict", "План уже обновлён: прочитай его заново и возьми свежий revision", {
         current: existingView,
       });
 
-    // Совместимость с записью done в плане: не вынуждаем модель повторять
-    // действие. Сервер проводит каждое завершение тем же путём сдачи.
-    if (advisoryChatPlan(roleId) && options.sourceMessageId) {
-      const completed = items.filter(item => item.state === "done" &&
-        (replaceable || !existing || acceptedOutcome(existing,item.id)?.state !== "done"));
-      if (completed.length) {
-        const ids = new Set(completed.map(item => item.id));
-        const normalized = items.map(({result, ...item}) =>
-          ids.has(item.id) ? {...item,state:"pending" as const} : item);
-        saveChatWorkPlan(chatId,roleId,revision,normalized,options);
-        for (const item of completed) submitChatWorkItem({
-          chatId,roleId,itemId:item.id,result:item.result,outcome:"done",
-          messageId:options.sourceMessageId,
-        });
-        return readChatWorkPlan(chatId,roleId)!;
+    if(advisoryChatPlan(roleId)&&!advisoryDelivery&&items.some(i=>i.state==="cancelled"||i.state==="blocked"))
+      throw new ChatItemSubmitError({code:"run_stale",status:409,message:"Для отмены или блокировки нужен действующий ход Помощника"});
+    if (advisoryDelivery && options.sourceMessageId) {
+      // The advisory checklist is not an execution gate. Store one atomic revision,
+      // including accepted outcomes; retain removed open items as audit receipts.
+      const source=options.sourceMessageId;
+      const delivery=advisoryDelivery;
+      if(!delivery || !["picked","done"].includes(delivery.status) ||
+         delivery.session_generation < currentChatGeneration(deliveryChatId,roleId))
+        throw new ChatItemSubmitError({code:"run_stale",status:409,message:"Запись плана из устаревшего хода отклонена"});
+      if(existing?.stop_reason==="owner_stop" && existing.source_message_id===source)
+        throw new ChatItemSubmitError({code:"plan_stopped",status:409,message:"План остановил владелец"});
+      const now=new Date().toISOString();
+      const nextRevision=(existing?.revision??0)+1;
+      const outcomes:ChatPlanOutcomes=existing && !replaceable ? {...existing.outcomes} : {};
+      const record=(id:string,title:string,state:"done"|"blocked"|"cancelled",result:string|null,reason:string|null,warnings:string[])=>{
+        outcomes[id]={state,item_title:title,source_message_id:source,procedure_warnings:warnings,
+          result,reason,block_type:state==="blocked"?"transient":null,submitted_at:now,
+          submission_id:`${delivery.id}:${id}:${state}`,session_generation:delivery.session_generation,
+          plan_revision:nextRevision,stale:false};
+      };
+      const incoming=new Set(items.map(item=>item.id));
+      for(const old of existing && !replaceable ? existing.items : []) {
+        if(!incoming.has(old.id) && !terminalOutcome(acceptedOutcome(existing!,old.id)))
+          record(old.id,old.title,"cancelled",null,"Пункт убран из актуального плана",
+            ["Пункт исключён без явного пояснения отмены."]);
       }
+      const nextItems=items.map(({result,reason,...item})=>{
+        const prior=outcomes[item.id];
+        if(prior && !prior.stale && terminalOutcome(prior)) {
+          const title=existing?.items.find(old=>old.id===item.id)?.title??prior.item_title??item.title;
+          return {...item,title,state:prior.state==="done"?"done" as const:"cancelled" as const};
+        }
+        if(item.state==="done") {
+          const note=(result??"").trim();
+          record(item.id,item.title,"done",note,null,note?[]:["Пункт отмечен выполненным без пояснения результата."]);
+        } else if(item.state==="cancelled") {
+          const why=(reason??result??"").trim();
+          record(item.id,item.title,"cancelled",null,why||null,why?[]:["Пункт отменён без пояснения причины."]);
+        } else if(item.state==="blocked") {
+          const why=(reason??result??"").trim();
+          if(!prior || prior.stale || prior.state!=="blocked" || why)
+            record(item.id,item.title,"blocked",null,why||null,why?[]:["Пункт заблокирован без пояснения причины."]);
+        } else if(item.state==="in_progress" && prior && !prior.stale && ["blocked","unclosed"].includes(prior.state)) {
+          delete outcomes[item.id];
+        }
+        return {...item,state:item.state};
+      });
+      const finished=nextItems.length>0&&nextItems.every(item=>terminalOutcome(outcomes[item.id]&&!outcomes[item.id].stale?outcomes[item.id]:null));
+      const stored=persistChatPlan(chatId,roleId,nextRevision,nextItems,now,finished?"finished":"active",
+        existing&&!replaceable?existing.source_message_id:source,outcomes,!existing||replaceable);
+      for(const [id,outcome] of Object.entries(outcomes)) if(outcome.plan_revision===nextRevision && outcome.state==="done")
+        db.prepare("UPDATE chat_plan_hints SET submitted_after=1,submitted_at=? WHERE chat_id=? AND role_id=? AND item_id=? AND submitted_after IS NULL").run(now,chatId,roleId,id);
+      return stored;
     }
 
     let nextItems = items.map(({result,...item}) => item);
@@ -345,18 +413,10 @@ export function saveChatWorkPlan(
 
     const nextRevision = (existing?.revision ?? 0) + 1;
     const now = new Date().toISOString();
-    const outcomes = existing && !replaceable ? JSON.stringify(existing.outcomes) : "{}";
-    const sourceMessageId = replaceable || !existing ? (options.sourceMessageId ?? null) : existing.source_message_id;
-    db.prepare(`INSERT INTO chat_work_plans(chat_id,role_id,revision,items_json,updated_at,status,stop_reason,stopped_at,source_message_id,outcomes_json)
-        VALUES(?,?,?,?,?,'active',NULL,NULL,?,?)
-      ON CONFLICT(chat_id,role_id) DO UPDATE SET revision=excluded.revision,items_json=excluded.items_json,updated_at=excluded.updated_at,
-        status='active',stop_reason=NULL,stopped_at=NULL,source_message_id=excluded.source_message_id,outcomes_json=excluded.outcomes_json`)
-      .run(chatId, roleId, nextRevision, JSON.stringify(nextItems), now, sourceMessageId, outcomes);
-    if (!existing || replaceable)
-      db.prepare("UPDATE chat_work_plans SET action_budget_json=?,cycle_json='{}' WHERE chat_id=? AND role_id=?").run("{}",chatId,roleId);
-    const link = planLinkOf(chatId, roleId);
-    if (link) db.prepare("UPDATE chat_work_plans SET parent_role_id=?,question_id=? WHERE chat_id=? AND role_id=?").run(link.parentRoleId, link.questionId, chatId, roleId);
-    return readChatWorkPlan(chatId, roleId)!;
+    const outcomes=existing&&!replaceable?existing.outcomes:{};
+    const sourceMessageId=replaceable||!existing?(options.sourceMessageId??null):existing.source_message_id;
+    return persistChatPlan(chatId,roleId,nextRevision,nextItems,now,"active",sourceMessageId,outcomes,!existing||replaceable);
+
   })();
 }
 /** «Новая сессия» роли в чате начинает и план с чистого листа. */
@@ -408,7 +468,7 @@ export type ChatItemSubmitInput = {
   roleId: string;
   itemId: string;
   result?: string | null;
-  outcome: "done" | "blocked";
+  outcome: "done" | "blocked" | "cancelled";
   blockType?: ChatBlockType | null;
   reason?: string | null;
   /** Сообщение, из которого пришла сдача: по нему находится доставка. */
@@ -456,9 +516,20 @@ export function submitChatWorkItem(input: ChatItemSubmitInput): ChatItemSubmitRe
       throw new ChatItemSubmitError({ code: "chat_plan_missing", status: 409, message: "Сначала заведи чек-лист: план не найден" });
     const view = chatPlanViewOf(plan);
     const byOther = !!input.markedBy && input.markedBy !== input.roleId;
+    const advisory = advisoryChatPlan(input.roleId) && !byOther;
+    if(input.outcome==="cancelled"&&!advisory) throw new ChatItemSubmitError({code:"result_required",status:400,message:"Отмена доступна только в собственном плане Помощника"});
     if (byOther && !input.markedBy!.startsWith("owner:") && plan.parent_role_id !== input.markedBy)
       throw new ChatItemSubmitError({ code: "not_caller", status: 403, message: "Пункт чужого плана сдаёт только роль, которая позвала эту роль" });
-    // Сданный и закрытый (в том числе закрытый стопом) план сдачи не принимает.
+    // A repeat on a terminal advisory item returns the actual receipt instead
+    // of forcing another model request. It cannot change a cancelled to done.
+    const accepted=acceptedOutcome(plan,input.itemId);
+    if(advisory && terminalOutcome(accepted) && view.items.some(i=>i.id===input.itemId)) {
+      const delivery=chatDeliveryRow(input.chatId,input.roleId,input.messageId);
+      if(delivery && ["picked","done"].includes(delivery.status)&&delivery.session_generation>=currentChatGeneration(input.chatId,input.roleId))
+        return {plan_revision:plan.revision,item:view.items.find(i=>i.id===input.itemId)!,current_item_id:view.current_item_id,
+          next_item:view.items.find(i=>i.id===view.current_item_id)??null,status:view.status,idempotent:true,view};
+    }
+    // A stopped or finished plan cannot accept new submissions.
     if (view.status !== "active")
       throw new ChatItemSubmitError({
         code: "plan_stopped",
@@ -474,14 +545,13 @@ export function submitChatWorkItem(input: ChatItemSubmitInput): ChatItemSubmitRe
         extra: { current_item_id: view.current_item_id },
       });
     const result = (input.result ?? "").trim();
-    const advisory = advisoryChatPlan(input.roleId) && !byOther;
     if (input.outcome === "done" && !advisory && (!result || result.length > 400))
       throw new ChatItemSubmitError({
         code: "result_required",
         status: 400,
         message: "Для сдачи нужен result: 1–2 предложения (до 400 символов)",
       });
-    if (input.outcome === "blocked" && !input.blockType)
+    if (input.outcome === "blocked" && !input.blockType && !advisory)
       throw new ChatItemSubmitError({
         code: "block_type_required",
         status: 400,
@@ -495,13 +565,13 @@ export function submitChatWorkItem(input: ChatItemSubmitInput): ChatItemSubmitRe
     // пункт: иначе восстановление после рестарта получило бы отказ вместо
     // прежнего результата (контракт §5.3, п.4).
     const previous = plan.outcomes[input.itemId];
-    if (previous && !previous.stale && previous.state === "done") {
-      if (previous.submission_id === submissionId) {
+    if (previous && !previous.stale && terminalOutcome(previous)) {
+      if (previous.submission_id === submissionId || (advisory && previous.state===input.outcome && generation===currentChatGeneration(input.chatId,input.roleId) && ["picked","done"].includes(delivery?.status??""))) {
         return {
           plan_revision: plan.revision,
           item: view.items.find((i) => i.id === input.itemId)!,
           current_item_id: view.current_item_id,
-          next_item: view.items.find((i) => i.state === "pending" || i.state === "in_progress") ?? null,
+          next_item: (advisory ? view.items.find(i=>i.id===view.current_item_id) : view.items.find((i) => i.state === "pending" || i.state === "in_progress")) ?? null,
           status: view.status,
           idempotent: true,
           view,
@@ -510,11 +580,11 @@ export function submitChatWorkItem(input: ChatItemSubmitInput): ChatItemSubmitRe
       throw new ChatItemSubmitError({
         code: "item_already_done",
         status: 409,
-        message: "Пункт уже сдан",
+        message: previous.state==="cancelled" ? "Пункт отменён: не выполняй его повторно" : "Пункт уже сдан",
         extra: { current_item_id: view.current_item_id },
       });
     }
-    if (view.current_item_id !== input.itemId && !(advisory && input.outcome === "done"))
+    if (view.current_item_id !== input.itemId && !advisory)
       throw new ChatItemSubmitError({
         code: "item_not_current",
         status: 409,
@@ -529,15 +599,19 @@ export function submitChatWorkItem(input: ChatItemSubmitInput): ChatItemSubmitRe
     const procedureWarnings = advisory && input.outcome === "done" ? [
       ...(view.current_item_id !== input.itemId ? ["Пункт сдан вне очереди; текущий пункт оставался открытым."] : []),
       ...(!result ? ["Пункт отмечен выполненным без пояснения результата."] : []),
-    ] : [];
+    ] : advisory && input.outcome === "cancelled" && !(input.reason??"").trim() ? ["Пункт отменён без пояснения причины."]
+      : advisory && input.outcome === "blocked" ? [
+        ...(!input.blockType?["Тип блокировки не указан, сохранена временная блокировка."]:[]),
+        ...(!(input.reason??"").trim()?["Пункт заблокирован без пояснения причины."]:[]),
+      ] : [];
     const outcomes: ChatPlanOutcomes = {
       ...plan.outcomes,
       [input.itemId]: {
         state: input.outcome,
-        ...(advisory ? {source_message_id:delivery?.message_id ?? input.messageId ?? null,procedure_warnings:procedureWarnings} : {}),
+        ...(advisory ? {source_message_id:delivery?.message_id ?? input.messageId ?? null,item_title:plan.items.find(i=>i.id===input.itemId)?.title,procedure_warnings:procedureWarnings} : {}),
         ...(byOther ? { marked_by: input.markedBy } : {}),
         result: input.outcome === "done" ? result : null,
-        block_type: input.outcome === "blocked" ? (input.blockType ?? null) : null,
+        block_type: input.outcome === "blocked" ? (input.blockType ?? (advisory?"transient":null)) : null,
         reason: (input.reason ?? null) || null,
         submitted_at: now,
         submission_id: submissionId,
@@ -558,11 +632,12 @@ export function submitChatWorkItem(input: ChatItemSubmitInput): ChatItemSubmitRe
       });
     }
 
-    const nextPlan: ChatWorkPlan = { ...plan, revision: plan.revision + 1, outcomes, updated_at: now };
+    const nextItems=advisory?plan.items.map(item=>item.id===input.itemId?{...item,state:input.outcome}:item):plan.items;
+    const nextPlan: ChatWorkPlan = { ...plan, items:nextItems, revision: plan.revision + 1, outcomes, updated_at: now };
     const nextView = chatPlanViewOf(nextPlan);
     const finished = nextView.status === "finished";
-    db.prepare("UPDATE chat_work_plans SET revision=?,outcomes_json=?,updated_at=?,status=?,stopped_at=NULL,stop_reason=NULL WHERE chat_id=? AND role_id=?")
-      .run(nextPlan.revision, JSON.stringify(outcomes), now, finished ? "finished" : "active", plan.chat_id, input.roleId);
+    db.prepare("UPDATE chat_work_plans SET revision=?,items_json=?,outcomes_json=?,updated_at=?,status=?,stopped_at=NULL,stop_reason=NULL WHERE chat_id=? AND role_id=?")
+      .run(nextPlan.revision, JSON.stringify(nextItems), JSON.stringify(outcomes), now, finished ? "finished" : "active", plan.chat_id, input.roleId);
     if (input.outcome === "done")
       db.prepare("UPDATE chat_plan_hints SET submitted_after=1,submitted_at=? WHERE chat_id=? AND role_id=? AND item_id=? AND submitted_after IS NULL").run(now, plan.chat_id, input.roleId, input.itemId);
     const stored = readChatWorkPlan(input.chatId, input.roleId)!;
@@ -571,7 +646,7 @@ export function submitChatWorkItem(input: ChatItemSubmitInput): ChatItemSubmitRe
       plan_revision: stored.revision,
       item: storedView.items.find((i) => i.id === input.itemId)!,
       current_item_id: storedView.current_item_id,
-      next_item: storedView.items.find((i) => i.state === "in_progress" || i.state === "pending") ?? null,
+      next_item: (advisory ? storedView.items.find(i=>i.id===storedView.current_item_id) : storedView.items.find((i) => i.state === "in_progress" || i.state === "pending")) ?? null,
       status: storedView.status,
       idempotent: false,
       view: storedView,
@@ -584,10 +659,10 @@ export function chatPlanProcedureFindings(chatId:string,roleId:string,sourceId:s
   if(!advisoryChatPlan(roleId))return [];
   const plan=readChatWorkPlan(chatId,roleId);
   if(!plan)return [];
-  return plan.items.flatMap(item=>{
-    const outcome=acceptedOutcome(plan,item.id);
-    return outcome?.source_message_id===sourceId
-      ? (outcome.procedure_warnings??[]).map(warning=>`«${item.title}»: ${warning}`) : [];
+  return Object.entries(plan.outcomes).flatMap(([id,outcome])=>{
+    if(outcome.stale||outcome.source_message_id!==sourceId)return [];
+    const title=plan.items.find(item=>item.id===id)?.title??outcome.item_title??id;
+    return (outcome.procedure_warnings??[]).map(warning=>`«${title}»: ${warning}`);
   });
 }
 
@@ -666,7 +741,7 @@ export function chatWorkPlanPromptText(view: ChatPlanView | null): string {
   if (!view || !view.items.length) return CHAT_PLAN_MISSING_PROMPT;
   if (view.status === "finished") return "";
   const mark = (item: ChatPlanViewItem) =>
-    item.state === "done" ? "✓" : item.state === "blocked" ? "⊘" : item.state === "stopped" ? "■" : item.id === view.current_item_id ? "▶" : "•";
+    item.cancelled ? "× отменён" : item.state === "done" ? "✓" : item.state === "blocked" ? "⊘" : item.state === "stopped" ? "■" : item.id === view.current_item_id ? "▶" : "•";
   const list = view.items.map((item) => `${mark(item)} ${item.title}`).join("\n");
   if (view.status === "stopped") {
     const reason = view.stop_reason === "budget_exhausted" ? "исчерпан бюджет" : view.stop_reason === "owner_stop" ? "остановил владелец" : view.stop_reason ?? "остановлен";
@@ -678,11 +753,11 @@ export function chatWorkPlanPromptText(view: ChatPlanView | null): string {
     ].join("\n");
   }
   const current = view.items.find((item) => item.id === view.current_item_id);
-  if (!current) return CHAT_PLAN_MISSING_PROMPT;
+  if (!current) return advisoryChatPlan(view.role_id) ? `ЧЕК-ЛИСТ (revision ${view.revision}):\n${list}\nОткрытых готовых к работе пунктов нет; при новом поручении обнови план, отменённые не возобновляй.` : CHAT_PLAN_MISSING_PROMPT;
   const blocked = current.state === "blocked";
   if(advisoryChatPlan(view.role_id))return [
     `ТВОЙ ЧЕК-ЛИСТ (revision ${view.revision}):`,list,
-    `Рекомендуемый следующий пункт: ${current.id}. Сдавай готовый пункт с его id: taskflow_work_item_submit {item_id:"${current.id}",result:"что сделано"}. Порядок рекомендуемый; отклонения проверяются после ответа.`,
+    `Рекомендуемый следующий пункт: ${current.id}. Сдавай готовый пункт с его id: taskflow_work_item_submit {item_id:"${current.id}",result:"что сделано"}. Порядок свободный: укажи in_progress у нужного пункта и переставь список. Отменённое отмечай cancelled с причиной, не done. Отклонения проверяются после ответа.`,
     "Итог желательно до 400 символов; длинный сохраняется полностью, повторная сдача не нужна. При блокировке укажи outcome blocked, block_type и причину. Остановленный план не продолжай.",
   ].join("\n");
   return [
@@ -703,7 +778,10 @@ export function chatWorkPlanPromptText(view: ChatPlanView | null): string {
 
 /** Что сервер подкладывает роли в начало чатового хода: текущий пункт её плана. */
 export function chatWorkPlanPrompt(chatId: string, roleId: string): string {
-  return chatWorkPlanPromptText(chatPlanView(chatId, roleId));
+  const view=chatPlanView(chatId, roleId);
+  if(advisoryChatPlan(roleId) && (!view||!view.items.length))
+    return "Чек-лист Помощника необязателен: для многошаговой работы заведи его, для короткого ответа не нужен. При новом поручении не тащи старые отменённые пункты.";
+  return chatWorkPlanPromptText(view);
 }
 
 /** Пункт, который роль обязана сдать: план активен, текущий пункт ни сдан, ни заблокирован, ни помечен. */

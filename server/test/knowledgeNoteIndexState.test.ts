@@ -92,3 +92,11 @@ describe("состояние индексации", () => {
     expect(res.json().index_state).toBe("queued");
   });
 });
+
+it("исключает исполненные отчёты из обычного списка, но оставляет историю доступной", async()=>{
+  NOTE("active-knowledge");NOTE("historic-report");
+  db.prepare("INSERT INTO task_events (id,kind,to_value) VALUES ('old-delivery-list','role_result_report','historic-report')").run();
+  expect((await list()).json().notes.map((n:any)=>n.id)).toEqual(["active-knowledge"]);
+  const history=await app.inject({method:"GET",url:"/api/notes?include_reports=1",headers:{authorization:`Bearer ${token}`}});
+  expect(new Set(history.json().notes.map((n:any)=>n.id))).toEqual(new Set(["active-knowledge","historic-report"]));
+});

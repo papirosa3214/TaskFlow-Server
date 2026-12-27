@@ -29,6 +29,7 @@ const STOP = new Set([
   "там", "где", "когда", "если", "чтобы", "про", "the", "and", "for",
 ]);
 
+export const KNOWLEDGE_ONLY = "n.id NOT IN (SELECT to_value FROM task_events WHERE kind='role_result_report' AND to_value IS NOT NULL)";
 let ftsKnown: boolean | null = null;
 
 function ftsReady(): boolean {
@@ -146,7 +147,7 @@ function searchNotesFts(
            FROM user_notes_fts
            JOIN user_notes n ON n.rowid = user_notes_fts.rowid
            LEFT JOIN journal_folders f ON f.id = n.folder_id
-          WHERE user_notes_fts MATCH ?
+          WHERE user_notes_fts MATCH ? AND ${KNOWLEDGE_ONLY}
           ORDER BY rank
           LIMIT ?`,
       )
@@ -194,9 +195,9 @@ function searchNotesLegacy(
   })();
   const sql = hasSearchText
     ? `SELECT n.id,n.title,n.content,n.search_text,n.updated_at,f.name AS folder
-         FROM user_notes n LEFT JOIN journal_folders f ON f.id=n.folder_id`
+         FROM user_notes n LEFT JOIN journal_folders f ON f.id=n.folder_id WHERE ${KNOWLEDGE_ONLY}`
     : `SELECT n.id,n.title,n.content,n.updated_at,f.name AS folder
-         FROM user_notes n LEFT JOIN journal_folders f ON f.id=n.folder_id`;
+         FROM user_notes n LEFT JOIN journal_folders f ON f.id=n.folder_id WHERE ${KNOWLEDGE_ONLY}`;
   const rows = db.prepare(sql).all() as Array<{
     id: string;
     title: string;
@@ -259,7 +260,9 @@ export function searchNotes(
   passageSize = 900,
 ): NoteSearchHit[] {
   const fts = searchNotesFts(query, topK, passageSize);
-  if (fts) return fts;
+  // Старые заметки могут ещё не иметь search_text. Пустая FTS-выдача
+  // не доказывает отсутствие материала: используем существующий локальный fallback.
+  if (fts?.length) return fts;
   return searchNotesLegacy(query, topK, passageSize);
 }
 

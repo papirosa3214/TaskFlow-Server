@@ -35,6 +35,7 @@ import {
   deriveTitleFromMarkdown,
 } from "../lib/markdownToTiptap.js";
 import { noteSearchText } from "../lib/noteSearchText.js";
+import { KNOWLEDGE_ONLY } from "../lib/noteSearch.js";
 
 // Таблица называется user_notes: имя notes занято заброшенной
 // таблицей из миграции 010 (единая страница «Заметки», одна строка).
@@ -55,17 +56,22 @@ export function registerNoteRoutes(app: FastifyInstance) {
   // Контент тянется отдельным запросом при открытии заметки, иначе
   // список из сотни заметок вёз бы мегабайты TipTap-JSON.
   // folder_id (08.10.2026) — фильтр по папке; без параметра — все.
-  app.get<{ Querystring: { folder_id?: string } }>(
+  app.get<{ Querystring: { folder_id?: string; include_reports?: string } }>(
     "/api/notes",
     { preHandler: authPre },
     async (req: any) => {
       const folderId = req.query?.folder_id;
-      const where = folderId ? "WHERE folder_id = ?" : "";
+      const filters: string[] = [];
+      if (folderId) filters.push("n.folder_id = ?");
+      // Historical task-delivery reports remain directly readable by ID, but
+      // should not fill the knowledge list unless history is requested.
+      if (req.query?.include_reports !== "1") filters.push(KNOWLEDGE_ONLY);
+      const where = filters.length ? "WHERE " + filters.join(" AND ") : "";
       const params = folderId ? [Number(folderId)] : [];
       const rows = db
         .prepare(
           `SELECT id, title, content, folder_id, created_at, updated_at
-           FROM user_notes ${where} ORDER BY updated_at DESC, created_at DESC`,
+           FROM user_notes n ${where} ORDER BY updated_at DESC, created_at DESC`,
         )
         .all(...params) as NoteRow[];
       // Индексация — одним запросом на весь список: рядом с заметкой дневник

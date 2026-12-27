@@ -1,0 +1,123 @@
+import { Readable } from "node:stream";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { isOwner, isSecretary } from "../access.js";
+import { authOrApiToken } from "../auth.js";
+import { T3Adapter, type LaunchInput } from "../integrations/t3/adapter.js";
+import { configuredT3Hosts, T3Error } from "../integrations/t3/transport.js";
+
+const token = { type: "string", minLength: 1, maxLength: 512, pattern: "\\S" };
+const text = { ...token, maxLength: 120_000 };
+const body = (properties: Record<string, object>, required = Object.keys(properties)) => ({
+  body: { type: "object", properties, required, additionalProperties: false },
+});
+const eventsQuery = {
+  querystring: {
+    type: "object", properties: { afterSequence: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER } },
+  },
+};
+
+type Host = { hostId: string };
+type Thread = Host & { threadId: string };
+type Cursor = { afterSequence?: number };
+
+function forward(reply: FastifyReply, events: (signal: AbortSignal) => AsyncIterable<unknown>) {
+  const controller = new AbortController();
+  const close = () => controller.abort();
+  reply.raw.once("close", close);
+  async function* lines() {
+    try {
+      for await (const event of events(controller.signal)) yield JSON.stringify(event) + "\n";
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        const status = error instanceof T3Error ? error.status : 502;
+        yield JSON.stringify({ kind: "disconnected", status }) + "\n";
+      }
+    } finally {
+      controller.abort();
+      reply.raw.off("close", close);
+    }
+  }
+  return reply.header("Cache-Control", "no-store, no-transform")
+    .type("application/x-ndjson").send(Readable.from(lines(), { objectMode: false }));
+}
+
+export async function registerT3Routes(app: FastifyInstance) {
+  let hosts;
+  try {
+    hosts = configuredT3Hosts(process.env);
+  } catch {
+    app.log.error("Invalid TASKFLOW_T3_HOSTS configuration");
+    return;
+  }
+  const adapters = new Map(hosts.map((host) => [host.id, new T3Adapter(host)]));
+  const adapter = (id: string) => {
+    const result = adapters.get(id);
+    if (!result) throw new T3Error(404, "T3 host not configured");
+    return result;
+  };
+
+  await app.register(async (routes) => {
+    routes.setErrorHandler((error, _request, reply) => {
+      if (error instanceof T3Error) return reply.code(error.status).send({ error: error.message });
+      if (typeof error === "object" && error !== null && "statusCode" in error && error.statusCode === 400) {
+        return reply.code(400).send({ error: "Invalid T3 request" });
+      }
+      return reply.code(502).send({ error: "T3 integration failed" });
+    });
+    routes.addHook("onRequest", authOrApiToken);
+    routes.addHook("onRequest", async (request, reply) => {
+      const { userId } = request as FastifyRequest & { userId: string };
+      if (!isOwner(userId) || isSecretary(userId)) {
+        return reply.code(403).send({ error: "T3 access is restricted to the owner" });
+      }
+      reply.header("Cache-Control", "no-store");
+    });
+
+    routes.get("/hosts", async () => ({ hosts: hosts.map(({ id, label }) => ({ id, label })) }));
+    routes.get<{ Params: Host }>("/hosts/:hostId/shell",
+      async ({ params }) => adapter(params.hostId).shell());
+    routes.get<{ Params: Host }>("/hosts/:hostId/providers",
+      async ({ params }) => ({ providers: await adapter(params.hostId).providers() }));
+    routes.get<{ Params: Host; Querystring: Cursor }>("/hosts/:hostId/events", { schema: eventsQuery },
+      async ({ params, query }, reply) => {
+        const host = adapter(params.hostId);
+        return forward(reply, (signal) => host.shellEvents(query.afterSequence, signal));
+      });
+
+    routes.get<{ Params: Thread }>("/hosts/:hostId/threads/:threadId",
+      async ({ params }) => adapter(params.hostId).snapshot(params.threadId));
+    routes.get<{ Params: Thread; Querystring: { cursor: string } }>("/hosts/:hostId/threads/:threadId/history", {
+      schema: { querystring: { type: "object", required: ["cursor"], properties: { cursor: { ...token, maxLength: 4096 } } } },
+    }, async ({ params, query }) => adapter(params.hostId).history(params.threadId, query.cursor));
+    routes.get<{ Params: Thread; Querystring: Cursor }>("/hosts/:hostId/threads/:threadId/events", { schema: eventsQuery },
+      async ({ params, query }, reply) => {
+        const host = adapter(params.hostId);
+        return forward(reply, (signal) => host.events(params.threadId, query.afterSequence, signal));
+      });
+
+    routes.get<{ Params: Thread & { itemId: string } }>("/hosts/:hostId/threads/:threadId/items/:itemId/output",
+      async ({ params }, reply) => {
+        const host = adapter(params.hostId);
+        return forward(reply, (signal) => host.commandOutput(params.threadId, params.itemId, signal));
+      });
+
+    routes.post<{ Params: Host; Body: LaunchInput }>("/hosts/:hostId/threads", {
+      schema: body(
+        { requestId: token, projectId: token, worktreePath: { ...token, maxLength: 4096 },
+          title: token, providerInstanceId: token, model: token, text },
+        ["requestId", "projectId", "title", "providerInstanceId", "model", "text"],
+      ),
+    }, async ({ params, body: input }) => adapter(params.hostId).launch(input));
+    routes.post<{ Params: Thread; Body: { requestId: string; text: string } }>("/hosts/:hostId/threads/:threadId/messages",
+      { schema: body({ requestId: token, text }) },
+      async ({ params, body: input }) => adapter(params.hostId).send(params.threadId, input.requestId, input.text));
+    routes.post<{ Params: Thread; Body: { runId: string } }>("/hosts/:hostId/threads/:threadId/stop",
+      { schema: body({ runId: token }) },
+      async ({ params, body: input }) => adapter(params.hostId).stop(params.threadId, input.runId));
+    routes.post<{ Params: Thread & { requestId: string }; Body: { decision: "accept" | "decline" | "cancel" } }>(
+      "/hosts/:hostId/threads/:threadId/approvals/:requestId",
+      { schema: body({ decision: { type: "string", enum: ["accept", "decline", "cancel"] } }) },
+      async ({ params, body: input }) => adapter(params.hostId).respond(params.threadId, params.requestId, input.decision),
+    );
+  }, { prefix: "/api/t3" });
+}

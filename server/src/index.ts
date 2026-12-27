@@ -125,6 +125,7 @@ import { registerReportRoutes } from "./routes/reports.js";
 import { registerResearchRoutes } from "./routes/research.js";
 import { registerChatsRoutes, recoverAgentDelivery } from "./routes/chats.js";
 import { registerTaskflowAcpRoutes } from "./routes/taskflowAcp.js";
+import { registerT3Routes } from "./routes/t3.js";
 import {
   findInterruptedTurns,
   liveTurnCount,
@@ -724,6 +725,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerResearchRoutes(app);
   registerChatsRoutes(app);
   registerTaskflowAcpRoutes(app);
+  if (process.env.TASKFLOW_T3_HOSTS) await registerT3Routes(app);
   registerRunToolsRoutes(app);
   registerAgentMailRoutes(app);
   registerRunsRoutes(app);

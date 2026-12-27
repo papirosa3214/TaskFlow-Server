@@ -39,7 +39,11 @@ function visibleProjection(value: unknown) {
 
 function visibleSnapshot(value: unknown) {
   const snapshot = object(value);
-  return { ...snapshot, projection: visibleProjection(snapshot.projection) };
+  const projection = visibleProjection(snapshot.projection);
+  const approvalFingerprints = Object.fromEntries(actionableApprovals(projection)
+    .filter(approval => approval.decisions.length > 0)
+    .map(approval => [String(approval.request.id), approvalFingerprint(approval)]));
+  return { ...snapshot, projection, approvalFingerprints };
 }
 
 export class T3Adapter {

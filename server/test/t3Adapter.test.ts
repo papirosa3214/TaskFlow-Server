@@ -43,13 +43,14 @@ async function stubT3(id: string, stalledRpc?: string, approvalId="request-a") {
   let loseLaunchReply = false;
   let closedSockets = 0;
   let approvalStatus = "pending";
+  let approvalPrompt = "fixture command";
   let streamCount = 0;
   let appliedCommands = 0;
   let lastThreadId: string | undefined;
   const projection = () => ({
     thread: { id: lastThreadId ?? "existing", projectId: "project-a", worktreePath: "/checkout/worktree" },
     messages: [{ id: "message-a", role: "assistant", text: "Answer" }],
-    turnItems: [{ type: "reasoning", text: "hidden" }, { type: "assistant_message", text: "Answer" }, {type:"approval_request",id:"approval-item",nodeId:"node-a",requestId:approvalId,requestKind:"command",prompt:"fixture command"}],
+    turnItems: [{ type: "reasoning", text: "hidden" }, { type: "assistant_message", text: "Answer" }, {type:"approval_request",id:"approval-item",nodeId:"node-a",requestId:approvalId,requestKind:"command",prompt:approvalPrompt}],
     visibleTurnItems: [{ item: { type: "reasoning", text: "hidden" } }],
     runtimeRequests: [{ id: approvalId, nodeId:"node-a", kind: "command", status: approvalStatus, responseCapability: { type: "live" } }],
   });
@@ -151,7 +152,7 @@ async function stubT3(id: string, stalledRpc?: string, approvalId="request-a") {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
   return {
-    host, calls, receipts, loseNextLaunch: () => { loseLaunchReply = true; },
+    host, calls, receipts, changeApprovalPrompt: (prompt:string) => { approvalPrompt=prompt; }, loseNextLaunch: () => { loseLaunchReply = true; },
     applied: () => appliedCommands, openSockets: () => wss.clients.size, closedSockets: () => closedSockets,
   };
 }
@@ -226,12 +227,21 @@ describe("T3 Code v0.1.16 adapter", () => {
     expect((await app.inject({ url: "/api/t3/hosts", headers })).json()).toEqual({ hosts: [{ id: "host-a", label: "Linux fixture" }] });
     expect((await app.inject({ url: `${host}/shell`, headers })).statusCode).toBe(200);
     expect((await app.inject({ url: `${thread}/stop`, method: "POST", payload: { runId: "run-a" }, headers })).statusCode).toBe(200);
-    const approve = (id: string, decision: string) => app.inject({
-      url: `${thread}/approvals/${id}`, method: "POST", payload: { decision }, headers,
+    const snapshot = (await app.inject({url:thread,headers})).json();
+    const fingerprint = snapshot.approvalFingerprints["request-a"];
+    expect(fingerprint).toMatch(/^[a-f0-9]{64}$/);
+    const approve = (id: string, decision: string, shownFingerprint=fingerprint) => app.inject({
+      url: `${thread}/approvals/${id}`, method: "POST", payload: { decision, fingerprint:shownFingerprint }, headers,
     });
     expect((await approve("wrong-request", "accept")).statusCode).toBe(409);
     expect((await approve("request-a", "acceptAlways")).statusCode).toBe(400);
-    expect((await approve("request-a", "accept")).statusCode).toBe(200);
+    expect((await approve("request-a", "accept", "0".repeat(64))).statusCode).toBe(409);
+    expect((await app.inject({url:`${thread}/approvals/request-a`,method:"POST",payload:{decision:"accept"},headers})).statusCode).toBe(400);
+    stub.changeApprovalPrompt("changed command on same native request ID");
+    expect((await approve("request-a", "accept")).statusCode).toBe(409);
+    const updatedFingerprint=(await app.inject({url:thread,headers})).json().approvalFingerprints["request-a"];
+    expect(updatedFingerprint).not.toBe(fingerprint);
+    expect((await approve("request-a", "accept",updatedFingerprint)).statusCode).toBe(200);
     expect((await approve("request-a", "decline")).statusCode).toBe(409);
     expect(stub.calls.map(({ payload }) => payload)).toEqual([
       expect.objectContaining({ type: "run.interrupt", threadId: "existing", runId: "run-a" }),
@@ -255,8 +265,10 @@ describe("T3 Code v0.1.16 adapter", () => {
     const unproject=projectT3Approval("host-long","existing",approvalId,"parent-question");
     expect(unproject).not.toBeNull();
     try{expect((await get()).json().approvals).toEqual([]);}finally{unproject?.();}
+    const fingerprint=(await get()).json().approvals[0].fingerprint;
+    expect(fingerprint).toMatch(/^[a-f0-9]{64}$/);
     const url="/api/t3/hosts/host-long/threads/existing/approvals/"+encodeURIComponent(approvalId);
-    expect((await app.inject({url,method:"POST",payload:{decision:"accept"},headers})).statusCode).toBe(200);
+    expect((await app.inject({url,method:"POST",payload:{decision:"accept",fingerprint},headers})).statusCode).toBe(200);
     expect(stub.calls.at(-1)?.payload).toMatchObject({type:"runtime-request.respond",requestId:approvalId,threadId:"existing"});
     expect((await get()).json().approvals).toEqual([]);
   });

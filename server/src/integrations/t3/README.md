@@ -124,3 +124,5 @@ and a rotation procedure. Do not copy tokens to tool results or source control.
 Other hosts require a verified HTTPS origin and a separate authorized scoped
 environment session. No public exposure, VPN changes or new machine enrollment
 are required for the initial VM integration.
+
+Direct owner approval responses require the `fingerprint` shown with the same native request: `approvalFingerprints[requestId]` in a bounded thread snapshot, or `fingerprint` in the owner Inbox projection. An event changing request/item details invalidates the displayed fingerprint until a new snapshot is loaded. A stale fingerprint is rejected without dispatch. This protects the shown operation even if a native provider updates content under the same ID. The V1 parent-chat action stores the link once its existing step completes; use the live external-agent thread list to open an executing thread before then. No new V1 streaming protocol is introduced.

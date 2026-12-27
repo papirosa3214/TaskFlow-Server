@@ -4,7 +4,7 @@ import { isOwner, isSecretary } from "../access.js";
 import { authOrApiToken } from "../auth.js";
 import { T3Adapter, type LaunchInput } from "../integrations/t3/adapter.js";
 import { configuredT3Hosts, T3Error } from "../integrations/t3/transport.js";
-import { actionableApprovals, record, records, t3ApprovalProjected } from "../integrations/t3/approvals.js";
+import { actionableApprovals, approvalFingerprint, record, records, t3ApprovalProjected } from "../integrations/t3/approvals.js";
 
 export const T3_ROUTE_PARAM_LIMIT=4096;
 const token = { type: "string", minLength: 1, maxLength: 512, pattern: "\\S" };
@@ -111,11 +111,12 @@ export async function registerT3Routes(app: FastifyInstance) {
               const threadId = String(thread.id);
               try {
                 const snapshot = await api.snapshot(threadId, signal);
-                for (const {request,item,decisions} of actionableApprovals(snapshot.projection)) {
+                for (const approval of actionableApprovals(snapshot.projection)) {
+                  const {request,item,decisions}=approval;
                   const requestId = String(request.id);
                   if (t3ApprovalProjected(host.id, threadId, requestId)) continue;
                   approvals.push({hostId:host.id,hostLabel:host.label,threadId,threadTitle:thread.title,
-                    requestId,request,item,decisions});
+                    requestId,request,item,decisions,fingerprint:approvalFingerprint(approval)});
                 }
               } catch { unavailableHosts.add(host.id); }
             }));
@@ -170,11 +171,12 @@ export async function registerT3Routes(app: FastifyInstance) {
       { schema: body({ runId: {...token,maxLength:T3_ROUTE_PARAM_LIMIT} }) },
       async ({ params, body: input }, reply) => withClientSignal(reply,
         (signal) => adapter(params.hostId).stop(params.threadId, input.runId, signal)));
-    routes.post<{ Params: Thread & { requestId: string }; Body: { decision: "accept" | "decline" | "cancel" } }>(
+    routes.post<{ Params: Thread & { requestId: string }; Body: { decision: "accept" | "decline" | "cancel"; fingerprint:string } }>(
       "/hosts/:hostId/threads/:threadId/approvals/:requestId",
-      { schema: body({ decision: { type: "string", enum: ["accept", "decline", "cancel"] } }) },
+      { schema: body({ decision: { type: "string", enum: ["accept", "decline", "cancel"] },
+        fingerprint:{type:"string",pattern:"^[a-f0-9]{64}$"} }) },
       async ({ params, body: input }, reply) => withClientSignal(reply,
-        (signal) => adapter(params.hostId).respond(params.threadId, params.requestId, input.decision, signal)),
+        (signal) => adapter(params.hostId).respond(params.threadId, params.requestId, input.decision, signal, input.fingerprint)),
     );
   }, { prefix: "/api/t3" });
 }

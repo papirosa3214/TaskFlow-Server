@@ -219,8 +219,15 @@ async function executeResearchTool(
         // уже исполненный инструмент в ошибку и провоцировать повтор записи.
       }
     }
-    const notice = extensionNotice ?? (checkpoint
-      ? "Приближается контрольная точка исследования. Если есть новые успешные действия, ход продолжится автоматически; если материал уже готов, сохрани полный документ сейчас." : null);
+    // Reserve synthesis time well before the absolute ceiling, rather than asking
+    // for the first report after all available Bash calls have been exhausted.
+    const saveNotice = !reserve && (state.used === 100 || state.used === 118)
+      ? state.used === 118
+        ? `Осталось ${RESEARCH_SAFETY_LIMIT-state.used} действий до защитного предела. Не ищи новые источники и не разбирай скрипты. Сформулируй выводы по сохранённым фактам, перечисли пробелы, сохрани отчёт через taskflow_doc_write сейчас. Если отчёт неполный, явно отметь это.`
+        : `Использовано ${state.used} из ${RESEARCH_SAFETY_LIMIT} действий. Проверь, что источники и точные фрагменты уже сохранены, сформулируй рабочие выводы и сохрани частичный документ через taskflow_doc_write. Ищи только конкретные пробелы.`
+      : null;
+    const notice = [extensionNotice,saveNotice ?? (checkpoint
+      ? "Приближается контрольная точка исследования. Если есть новые успешные действия, ход продолжится автоматически; если материал уже готов, сохрани полный документ сейчас." : null)].filter(Boolean).join("\n") || null;
     return notice ? appendTurnNotice(result,notice) : result;
   } finally {
     state.pending.delete(pending);

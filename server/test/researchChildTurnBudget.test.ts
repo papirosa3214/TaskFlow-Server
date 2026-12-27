@@ -140,7 +140,11 @@ describe("MAK-447 research child budget",()=>{
   it("absolute safety cap permits final document write and reports an incomplete research run",async()=>{
     const run="research-safety";
     const [tool,document]=withTurnBudget([search,save],run,"work",true);
-    for(let i=0;i<120;i++) await tool.execute(String(i),{q:i});
+    for(let i=0;i<120;i++) {
+      const result = await tool.execute(String(i),{q:i});
+      if(i===99) expect(JSON.stringify(result)).toContain("сохрани частичный документ");
+      if(i===117) expect(JSON.stringify(result)).toContain("Не ищи новые источники");
+    }
     let failure="";
     try{await tool.execute("121",{q:120});}catch(e){failure=String(e);}
     expect(isTurnBudgetErrorResult({content:[{type:"text",text:failure}]})).toBe(true);

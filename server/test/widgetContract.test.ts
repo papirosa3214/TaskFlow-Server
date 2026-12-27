@@ -1,4 +1,4 @@
-// Контракт восьми новых типов виджетов (карточка 3e27dafe, регресс D1).
+// Контракт расширенных типов виджетов (карточка 3e27dafe, регресс D1).
 //
 // D1: проза инструкции роли описывала heatmap как «weeks, cells: date, value,
 // max» — max уезжал внутрь ячеек. Роль, собравшая блок по инструкции, получала
@@ -7,7 +7,7 @@
 // проверял ни один тест.
 //
 // Здесь три проверки:
-//   1. строка инструкции разбирается ровно в поля каталога — для всех восьми;
+//   1. строка инструкции разбирается ровно в поля каталога — для каждого расширенного типа;
 //   2. пример, собранный по каталогу, принимает словарь валидатора помощника владельца
 //      (файл лежит вне git, поэтому проверка условная);
 //   3. max внутри ячейки heatmap словарь отвергает — регресс на сам дефект.
@@ -61,10 +61,10 @@ function parseTypeLine(line: string): ParsedTypeLine {
   const memberPart = inner.slice(0, cut).trim();
   const rootPart = inner.slice(cut + "; в корне: ".length).trim();
 
-  const label = /^(.+?)\[\]: (.+)$/.exec(memberPart) ?? /^(.+?): (.+)$/.exec(memberPart);
+  const label = /^(.+?)\[\]:\s*(.*)$/.exec(memberPart) ?? /^(.+?):\s*(.*)$/.exec(memberPart);
   if (!label) throw new Error(`не разбирается перечень элементов: ${line}`);
   const split = (part: string) =>
-    part.split(", ").map((f) => (f.endsWith("?") ? f.slice(0, -1) : f));
+    part.split(", ").filter(Boolean).map((f) => (f.endsWith("?") ? f.slice(0, -1) : f));
   const optionalOf = (part: string) =>
     part.split(", ").filter((f) => f.endsWith("?")).map((f) => f.slice(0, -1));
 
@@ -81,6 +81,13 @@ function parseTypeLine(line: string): ParsedTypeLine {
 }
 
 const SPECS_BY_TYPE = new Map(NEW_WIDGET_TYPE_SPECS.map((s) => [s.type, s]));
+// Явный контракт: восемь типов галереи, карта/маршрут и четыре
+// вложенных/интерактивных блока. Случайное выпадение типа должно ломать тест.
+const EXPECTED_NEW_WIDGET_TYPES = [
+  "status_board", "bars_list", "chain", "ladder", "timeline",
+  "calendar_grid", "heatmap", "compare", "map", "route",
+  "panel", "form", "buttons", "tabs",
+];
 
 describe("контракт новых типов виджетов", () => {
   afterEach(() => {
@@ -88,19 +95,16 @@ describe("контракт новых типов виджетов", () => {
   });
 
   it("типы совпадают в нормализаторе и каталоге", () => {
-    // Восемь типов галереи + карта и маршрут для генеративного UI (05.12.2026).
-    expect(NEW_WIDGET_TYPES).toHaveLength(10);
-    expect(NEW_WIDGET_TYPES).toContain("map");
-    expect(NEW_WIDGET_TYPES).toContain("route");
+    expect([...NEW_WIDGET_TYPES]).toEqual(EXPECTED_NEW_WIDGET_TYPES);
     for (const type of NEW_WIDGET_TYPES) {
       expect(CANONICAL_WIDGET_TYPES).toContain(type);
       expect(SPECS_BY_TYPE.has(type)).toBe(true);
     }
   });
 
-  it("строка каталога разбирается ровно в поля контракта — для всех десяти", () => {
+  it("строка каталога разбирается ровно в поля контракта — для каждого расширенного типа", () => {
     const lines = newWidgetTypeLines();
-    expect(lines).toHaveLength(10);
+    expect(lines.map((line) => parseTypeLine(line).type)).toEqual(EXPECTED_NEW_WIDGET_TYPES);
 
     for (const line of lines) {
       const parsed = parseTypeLine(line);

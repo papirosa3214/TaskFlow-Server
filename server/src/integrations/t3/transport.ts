@@ -98,8 +98,9 @@ export class T3Transport {
     return this.json(path, "GET", signal);
   }
 
-  async call(tag: string, payload: object) {
-    for await (const response of this.exchange(tag, payload, AbortSignal.timeout(timeoutMs))) {
+  async call(tag: string, payload: object, signal?: AbortSignal) {
+    const deadline = AbortSignal.timeout(timeoutMs);
+    for await (const response of this.exchange(tag, payload, signal ? AbortSignal.any([signal, deadline]) : deadline)) {
       if (response._tag === "Exit") return response.value;
       throw new T3Error(502, "Unexpected T3 RPC stream");
     }

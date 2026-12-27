@@ -57,8 +57,8 @@ export class T3Adapter {
     return this.transport.get(shellPath);
   }
 
-  async providers() {
-    const config = object(await this.transport.call("server.getConfig", {}));
+  async providers(signal?: AbortSignal) {
+    const config = object(await this.transport.call("server.getConfig", {}, signal));
     return list(config.providers).map((value) => {
       const provider = object(value);
       return {
@@ -88,7 +88,7 @@ export class T3Adapter {
     return { ...page, items: visibleItems(page.items) };
   }
 
-  async launch(input: LaunchInput) {
+  async launch(input: LaunchInput, signal?: AbortSignal) {
     const threadId = this.key("thread", input.requestId);
     const result = object(await this.transport.call("orchestration.launchThread", {
       commandId: this.key("launch", input.requestId),
@@ -102,29 +102,29 @@ export class T3Adapter {
         ? { type: "root" }
         : { type: "existing_worktree", worktreePath: input.worktreePath },
       initialMessage: { messageId: this.key("first-message", input.requestId), text: input.text, attachments: [] },
-    }));
+    }, signal));
     if (result.threadId !== threadId) throw new T3Error(502, "T3 returned an unexpected thread ID");
     return { ...result, hostId: this.host.id, projection: visibleProjection(result.projection) };
   }
 
-  send(threadId: string, requestId: string, text: string) {
+  send(threadId: string, requestId: string, text: string, signal?: AbortSignal) {
     return this.transport.call(dispatch, {
       type: "message.dispatch",
       commandId: this.key("send", threadId, requestId),
       messageId: this.key("message", threadId, requestId),
       threadId, text, attachments: [],
       dispatchMode: { type: "queue_after_active" },
-    });
+    }, signal);
   }
 
-  stop(threadId: string, runId: string) {
+  stop(threadId: string, runId: string, signal?: AbortSignal) {
     return this.transport.call(dispatch, {
       type: "run.interrupt", commandId: this.key("stop", threadId, runId), threadId, runId,
-    });
+    }, signal);
   }
 
-  async respond(threadId: string, requestId: string, decision: "accept" | "decline" | "cancel") {
-    const snapshot = object(await this.transport.get(threadPath(threadId)));
+  async respond(threadId: string, requestId: string, decision: "accept" | "decline" | "cancel", signal?: AbortSignal) {
+    const snapshot = object(await this.transport.get(threadPath(threadId), signal));
     const request = list(object(snapshot.projection).runtimeRequests)
       .map(object)
       .find((entry) => entry.id === requestId);
@@ -135,7 +135,7 @@ export class T3Adapter {
     return this.transport.call(dispatch, {
       type: "runtime-request.respond",
       commandId: this.key("approval", threadId, requestId), threadId, requestId, decision,
-    });
+    }, signal);
   }
 
   async *events(threadId: string, afterSequence: number | undefined, signal: AbortSignal) {

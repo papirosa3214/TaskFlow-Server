@@ -34,7 +34,7 @@ const launch: LaunchInput = {
 
 type Frame = { id: string; tag: string; payload: Record<string, unknown> };
 
-async function stubT3(id: string) {
+async function stubT3(id: string, stalledRpc?: string) {
   const calls: Frame[] = [];
   const receipts = new Map<string, unknown>();
   const ticket = `fixture-ticket-${id}`;
@@ -101,11 +101,11 @@ async function stubT3(id: string) {
       calls.push(frame);
       const send = (value: object) => socket.send(JSON.stringify({ requestId: frame.id, ...value }));
       const succeed = (value: unknown) => send({ _tag: "Exit", exit: { _tag: "Success", value } });
+      if (frame.tag === stalledRpc) return;
       if (frame.tag === "server.getConfig") {
         return succeed({ providers: [{ instanceId: "codex", driver: "codex", enabled: true, installed: true,
           auth: { secret: "private-fixture" }, models: [{ slug: "fixture-model", name: "Fixture model" }] }] });
       }
-      if (frame.tag === "orchestration.subscribeShell") return;
       if (frame.tag === "orchestration.subscribeThread") {
         streamCount++;
         if (streamCount === 1) {
@@ -246,8 +246,11 @@ describe("T3 Code v0.1.16 adapter", () => {
     });
   });
 
-  it("closes the upstream WebSocket when an HTTP streaming client disconnects", async () => {
-    const stub = await stubT3("host-a");
+  it.each([
+    ["streaming", "events", "orchestration.subscribeShell"],
+    ["unary", "providers", "server.getConfig"],
+  ])("closes the upstream WebSocket when a %s HTTP client disconnects", async (_mode, path, tag) => {
+    const stub = await stubT3("host-a", tag);
     vi.stubEnv("TASKFLOW_T3_HOSTS", JSON.stringify([
       { id: stub.host.id, label: "Linux fixture", url: stub.host.origin.origin, bearerEnv: "TASKFLOW_T3_TEST_SESSION" },
     ]));
@@ -258,7 +261,7 @@ describe("T3 Code v0.1.16 adapter", () => {
     const origin = await app.listen({ port: 0, host: "127.0.0.1" });
     const controller = new AbortController();
     try {
-      const response = fetch(`${origin}/api/t3/hosts/host-a/events`, {
+      const response = fetch(`${origin}/api/t3/hosts/host-a/${path}`, {
         headers: { "x-test-user": "owner" }, signal: controller.signal,
       });
       const outcome = expect(response).rejects.toMatchObject({ name: "AbortError" });
@@ -276,7 +279,7 @@ describe("T3 Code v0.1.16 adapter", () => {
   });
 
   it("closes an established WebSocket when an idle stream times out", async () => {
-    const stub = await stubT3("host-a");
+    const stub = await stubT3("host-a", "orchestration.subscribeShell");
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const stream = new T3Transport(stub.host).stream("orchestration.subscribeShell", {}, new AbortController().signal);
     const next = stream.next().catch((error: unknown) => error);

@@ -20,10 +20,23 @@ type Host = { hostId: string };
 type Thread = Host & { threadId: string };
 type Cursor = { afterSequence?: number };
 
+async function withClientSignal<T>(reply: FastifyReply, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const close = () => controller.abort();
+  reply.raw.once("close", close);
+  if (reply.raw.destroyed) close();
+  try {
+    return await run(controller.signal);
+  } finally {
+    reply.raw.off("close", close);
+  }
+}
+
 function forward(reply: FastifyReply, events: (signal: AbortSignal) => AsyncIterable<unknown>) {
   const controller = new AbortController();
   const close = () => controller.abort();
   reply.raw.once("close", close);
+  if (reply.raw.destroyed) close();
   async function* lines() {
     try {
       for await (const event of events(controller.signal)) yield JSON.stringify(event) + "\n";
@@ -77,7 +90,9 @@ export async function registerT3Routes(app: FastifyInstance) {
     routes.get<{ Params: Host }>("/hosts/:hostId/shell",
       async ({ params }) => adapter(params.hostId).shell());
     routes.get<{ Params: Host }>("/hosts/:hostId/providers",
-      async ({ params }) => ({ providers: await adapter(params.hostId).providers() }));
+      async ({ params }, reply) => withClientSignal(reply, async (signal) => ({
+        providers: await adapter(params.hostId).providers(signal),
+      })));
     routes.get<{ Params: Host; Querystring: Cursor }>("/hosts/:hostId/events", { schema: eventsQuery },
       async ({ params, query }, reply) => {
         const host = adapter(params.hostId);
@@ -107,17 +122,20 @@ export async function registerT3Routes(app: FastifyInstance) {
           title: token, providerInstanceId: token, model: token, text },
         ["requestId", "projectId", "title", "providerInstanceId", "model", "text"],
       ),
-    }, async ({ params, body: input }) => adapter(params.hostId).launch(input));
+    }, async ({ params, body: input }, reply) => withClientSignal(reply, (signal) => adapter(params.hostId).launch(input, signal)));
     routes.post<{ Params: Thread; Body: { requestId: string; text: string } }>("/hosts/:hostId/threads/:threadId/messages",
       { schema: body({ requestId: token, text }) },
-      async ({ params, body: input }) => adapter(params.hostId).send(params.threadId, input.requestId, input.text));
+      async ({ params, body: input }, reply) => withClientSignal(reply,
+        (signal) => adapter(params.hostId).send(params.threadId, input.requestId, input.text, signal)));
     routes.post<{ Params: Thread; Body: { runId: string } }>("/hosts/:hostId/threads/:threadId/stop",
       { schema: body({ runId: token }) },
-      async ({ params, body: input }) => adapter(params.hostId).stop(params.threadId, input.runId));
+      async ({ params, body: input }, reply) => withClientSignal(reply,
+        (signal) => adapter(params.hostId).stop(params.threadId, input.runId, signal)));
     routes.post<{ Params: Thread & { requestId: string }; Body: { decision: "accept" | "decline" | "cancel" } }>(
       "/hosts/:hostId/threads/:threadId/approvals/:requestId",
       { schema: body({ decision: { type: "string", enum: ["accept", "decline", "cancel"] } }) },
-      async ({ params, body: input }) => adapter(params.hostId).respond(params.threadId, params.requestId, input.decision),
+      async ({ params, body: input }, reply) => withClientSignal(reply,
+        (signal) => adapter(params.hostId).respond(params.threadId, params.requestId, input.decision, signal)),
     );
   }, { prefix: "/api/t3" });
 }

@@ -12,7 +12,7 @@ import {Check,Errors} from "typebox/value";
 import {Type} from "typebox";
 import {TOOL_RESULT_TOOL_NAME,readToolResultFor,toolResultCapSettings,withToolResultCap} from "./toolResultCap.js";
 import {createHash} from "node:crypto";
-import {withTurnBudget,isTurnBudgetErrorResult} from "./turnBudget.js";
+import {withTurnBudget,isTurnBudgetErrorResult,usesResearchTurnBudget} from "./turnBudget.js";
 import {taskflowTools} from "./inProcessRun.js";
 import {roleToolAllowed} from "../lib/roleToolScope.js";
 import {traceOfChatTurn} from "../lib/langfuseTrace.js";
@@ -22,7 +22,7 @@ import {toolRequestStore} from "./toolRequestStore.js";
 import {recordToolAudit} from "./toolAuditStore.js";
 import {MISTAKE_LIMIT,stopRoleOnErrorLoop} from "./errorLoopStop.js";
 import {createToolLoader,onDemandScopeKey,onDemandTools,rememberOnDemandTool,TOOL_LOADER_NAME} from "./nativeToolLoader.js";
-import {createRoleCallTool,createRoleCallSteerTool,isAssistantResearchCall,resetRoleCallCounters,ROLE_CALL_TOOL,ROLE_CALL_STEER_TOOL} from "./roleCallTool.js";
+import {createRoleCallTool,createRoleCallSteerTool,resetRoleCallCounters,ROLE_CALL_TOOL,ROLE_CALL_STEER_TOOL} from "./roleCallTool.js";
 import {createSecretaryOpenBranchTool} from "./secretaryVoiceBranch.js";
 import {getSetting} from "../lib/serverSettings.js";
 import {invalidArgumentsHint,serviceRefusalHint} from "./refusalHints.js";
@@ -378,7 +378,7 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
  }}));
  // Владелец 15.12.2026: все операции (включая автоподключение) считаются
  // в бюджете хода — по budgetId хода, если он передан.
- const researchBudget=Boolean(input.budgetId) && isAssistantResearchCall(input);
+ const researchBudget=usesResearchTurnBudget(input);
  const aliases=withTurnBudget(aliasesRaw, input.budgetId??input.runId, input.mode as any,researchBudget);
  const nativeByName=new Map(aliases.map(tool=>[tool.name,tool]));
  const loader=createToolLoader({operations:aliases,staged:true,categories:toolCategoriesFor(aliases.map(tool=>tool.name)),onActivated:names=>{for(const name of names)rememberOnDemandTool(scope,name);}});

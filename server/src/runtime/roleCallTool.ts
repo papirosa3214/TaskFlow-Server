@@ -103,14 +103,6 @@ export function isRoleCallRun(): boolean {
   return roleCallScope.getStore() !== undefined;
 }
 
-/** Бюджет исследования разрешает серверный контекст штатного вызова,
- * а не значение из текста задания, схемы инструмента или запроса модели. */
-export function isAssistantResearchCall(input: {role: string; roleCallChild?: boolean}): boolean {
-  const scope = roleCallScope.getStore();
-  return input.roleCallChild === true && input.role === "researcher"
-    && scope?.requesterRole === "secretary" && scope.recipientRole === input.role;
-}
-
 /** Выполнить fn в контексте хода вызванной роли. */
 export function runAsRoleCall<T>(scope: RoleCallScope, fn: () => T): T {
   return roleCallScope.run(scope, fn);

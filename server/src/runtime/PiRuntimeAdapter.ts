@@ -2685,7 +2685,7 @@ async function startChatRunOnce(
       finalSessionId = session.sessionId ?? finalSessionId;
       if (run.cancelled) throw chatRunCancelledError();
       const researchIncomplete = researchBudgetIncompleteReason(runId);
-      if (researchIncomplete) budgetFailure ??= Object.assign(new Error(researchIncomplete + " Уже собранные материалы остаются в дочерней сессии; продолжение — отдельным поручением."),{code:"CHAT_RUN_BUDGET"});
+      if (researchIncomplete) budgetFailure ??= Object.assign(new Error(researchIncomplete + " Уже собранные материалы остаются в текущей сессии; продолжение — отдельным поручением."),{code:"CHAT_RUN_BUDGET"});
       if (budgetFailure) throw budgetFailure;
       const lastTurn = turnState.last;
       // Что считать ответом — правило в chat-core: `getLastAssistantText()`

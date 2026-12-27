@@ -18,7 +18,9 @@ export function shouldLoadResearchSkill(input:ResearchTrigger):boolean {
   const english=/(?:conduct|perform|carry out|do|start|continue)\s+(?:a\s+|an\s+|deep\s+|comprehensive\s+|the\s+){0,4}research\b|\bresearch\s+(?:the|how|why)\b/i;
   const simple=/^(?:что такое исследован|как (?:проводить|провести|устроен).*исследован|расскажи о своих инструментах|какие.*инструмент|привет[!., ]*$|спасибо[!., ]*$)/u;
   if(simple.test(text))return false;
-  if(explicit.test(text)||english.test(text)||/^(?:пожалуйста,?\s*)?исследуй/u.test(text))return true;
+  // The iOS starter sends a first-person task card ("Исследую ... Сопоставлю ...").
+  const starter=/^(?:я\s+)?исследую(?:[\s:,.!]|$)/u;
+  if(explicit.test(text)||english.test(text)||starter.test(text)||/^(?:пожалуйста,?\s*)?исследуй/u.test(text))return true;
   if(researchVerb.test(text)&&investigation.test(text))return true;
   return !!input.previousResearch && /(?:продолжай|доработай|перепроверь|углуби|проверь (?:отч[её]т|ссылки|источники)|переделай|дополни)/u.test(text);
 }

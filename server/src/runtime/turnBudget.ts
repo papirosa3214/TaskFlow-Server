@@ -8,6 +8,7 @@
  * (контекстные режимы вроде task_chat).
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 import { MODE_SPEC, type ChatWorkMode } from "./chatWorkMode.js";
 import { getSetting } from "../lib/serverSettings.js";
 
@@ -64,11 +65,12 @@ export function isTurnBudgetErrorResult(result: unknown): boolean {
 
 /** Сколько уже израсходовано — для журнала и подсказок. */
 export function turnBudgetUsed(runId: string): number {
-  return turns.get(runId)?.used ?? 0;
+  return researchTurns.get(runId)?.used ?? turns.get(runId)?.used ?? 0;
 }
 
 export function resetTurnBudget(runId: string): void {
   turns.delete(runId);
+  researchTurns.delete(runId);
 }
 
 /** Предупреждение роли о расходе лимита — на 50%, 80%, 95% и 100%. */
@@ -103,18 +105,135 @@ function appendTurnNotice(value: any, notice: string): any {
   return { content: [{ type: "text", text: notice }], details: value && typeof value === "object" ? value.details : undefined };
 }
 
+// MAK-447: у штатного дочернего исследователя Помощника окно работы — не
+// потолок исследования. Продлеваем тот же ход только по новым успешным
+// исследовательским действиям. Повторные запросы и ошибки не дают продления.
+// Общий предохранитель затрат + две попытки сохранения отчёта, но не права.
+const RESEARCH_WINDOW = 20;
+const RESEARCH_SAFETY_LIMIT = 120;
+const RESEARCH_SAVE_RESERVE = 2;
+const RESEARCH_PROGRESS_TOOLS = new Set([
+  "web_search", "web_get", "read", "grep", "find", "ls", "bash",
+  "taskflow_doc_read", "taskflow_docs", "taskflow_kb_search",
+  "taskflow_rag_search", "taskflow_recall", "taskflow_doc_write",
+  "taskflow_knowledge", "taskflow_tool_result", "youtube",
+]);
+type ResearchEntry = {
+  used: number; limit: number; reserveUsed: number; progress: number;
+  seen: Set<string>; pending: Set<Promise<void>>; refused: string | null;
+};
+const researchTurns = new Map<string, ResearchEntry>();
+
+function researchEntry(runId: string): ResearchEntry {
+  let state = researchTurns.get(runId);
+  if (!state) {
+    state = { used: 0, limit: RESEARCH_WINDOW, reserveUsed: 0, progress: 0,
+      seen: new Set(), pending: new Set(), refused: null };
+    researchTurns.set(runId, state);
+  }
+  return state;
+}
+
+/** Порядок свойств и технический request_id не превращают тот же запрос
+ * в новое исследовательское действие. В памяти только дайджест аргументов. */
+function researchFingerprint(tool: string, args: unknown): string {
+  const stable = (value: any): any => Array.isArray(value) ? value.map(stable)
+    : value && typeof value === "object"
+      ? Object.fromEntries(Object.keys(value).sort().filter(key => key !== "request_id")
+        .map(key => [key, stable(value[key])]))
+      : value;
+  return createHash("sha256").update(JSON.stringify([tool,stable(args)])).digest("hex");
+}
+
+function finalDocumentWrite(name: string, args: any): boolean {
+  return name === "taskflow_doc_write"
+    || (name === "taskflow_knowledge" && args?.action === "doc_write");
+}
+
+function researchStopReason(state: ResearchEntry): string | null {
+  if (state.limit >= RESEARCH_SAFETY_LIMIT) {
+    return `Исследование приостановлено: достигнут защитный предел ${RESEARCH_SAFETY_LIMIT} вызовов.`;
+  }
+  if (state.progress < 2) {
+    return `Исследование приостановлено: в последних ${RESEARCH_WINDOW} вызовах нет достаточного нового подтверждённого прогресса.`;
+  }
+  return null;
+}
+
+/** Даже один реальный отказ по бюджету означает неполное исследование,
+ * независимо от того, успела ли роль написать итог до второго отказа. */
+export function researchBudgetIncompleteReason(runId: string): string | null {
+  return researchTurns.get(runId)?.refused ?? null;
+}
+
+async function executeResearchTool(
+  runId: string, tool: {name:string;execute:(...args:any[])=>any}, args:any[],
+): Promise<any> {
+  const state = researchEntry(runId);
+  // Pi может запустить несколько инструментов пакетом. Не решаем, что
+  // прогресса нет, пока предыдущие действительно допущенные вызовы идут.
+  while (state.used >= state.limit && state.pending.size) {
+    await Promise.all([...state.pending]);
+  }
+  if (args[2]?.aborted) throw args[2].reason ?? new Error("Вызов отменён");
+  let reserve = false;
+  let extensionNotice: string | null = null;
+  if (state.used >= state.limit) {
+    const reason = researchStopReason(state);
+    if (!reason) {
+      state.limit += RESEARCH_WINDOW;
+      state.progress = 0;
+      extensionNotice = `Исследование продолжается: обнаружены новые успешные действия. Следующая контрольная точка — ${state.limit} вызовов. Не повторяй источники и сохрани полный материал, когда он готов.`;
+    } else if (finalDocumentWrite(tool.name,args[1]) && state.reserveUsed < RESEARCH_SAVE_RESERVE) {
+      state.reserveUsed++;
+      reserve = true;
+    } else {
+      state.refused ??= reason;
+      throw Object.assign(new Error(`Исследование: исчерпан бюджет ${state.limit} вызовов за ход. ${reason} Если есть материал, сохрани его как частичный через taskflow_doc_write и верни конкретный остаток работы. Не повторяй поиск.`),
+        {code:"CHAT_RUN_BUDGET"});
+    }
+  }
+  state.used++;
+  const checkpoint = state.used === state.limit - 2;
+  let settled!:()=>void;
+  const pending = new Promise<void>(resolve => settled=resolve);
+  state.pending.add(pending);
+  try {
+    const result = await insideTurn.run(runId,()=>tool.execute(...args));
+    if (!reserve && result?.isError !== true && RESEARCH_PROGRESS_TOOLS.has(tool.name)) {
+      try {
+        const digest = researchFingerprint(tool.name,args[1]);
+        if (!state.seen.has(digest)) {
+          state.seen.add(digest);
+          state.progress++;
+        }
+      } catch {
+        // Некорректные данные не подтверждают прогресс, но нельзя превращать
+        // уже исполненный инструмент в ошибку и провоцировать повтор записи.
+      }
+    }
+    const notice = extensionNotice ?? (checkpoint
+      ? "Приближается контрольная точка исследования. Если есть новые успешные действия, ход продолжится автоматически; если материал уже готов, сохрани полный документ сейчас." : null);
+    return notice ? appendTurnNotice(result,notice) : result;
+  } finally {
+    state.pending.delete(pending);
+    settled();
+  }
+}
+
 /** Обёртка инструмента Pi: считает каждый вызов хода, шлёт роли
  *  предупреждения на 50/80/95% и после потолка не даёт выполнить следующий.
  *  Вложенные вызовы (группа, batch, автоподключение) не считаются дважды:
  *  пока идёт обёрнутый вызов того же хода, внутренние обёртки пропускают счёт. */
 export function withTurnBudget<T extends {name:string;execute:(...args:any[])=>any}>(
-  tools:T[], runId:string|undefined, mode:ChatWorkMode,
+  tools:T[], runId:string|undefined, mode:ChatWorkMode, researchChild = false,
 ):T[] {
   const key = runId ?? "__no_budget__";
   return tools.map(tool => ({
     ...tool,
     execute: async (...args:any[]) => {
       if (insideTurn.getStore() === key) return tool.execute(...args);
+      if (runId && researchChild) return executeResearchTool(runId,tool,args);
       const over = chargeTurnBudget(runId, mode);
       if (over) throw Object.assign(new Error(over), { code: "CHAT_RUN_BUDGET" });
       const notice = turnBudgetNotice(runId, mode);

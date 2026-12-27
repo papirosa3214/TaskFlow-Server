@@ -68,6 +68,8 @@ describe("MAK-447 research child budget",()=>{
     const catalog=runAsRoleCall(scope,()=>buildRoleToolCatalog({...base,budgetId:run},[fakeSearch]));
     expect(catalog.researchBudget).toBe(true);
     expect(catalog.registeredNames).not.toContain("taskflow_call_role");
+    expect(catalog.registeredNames).not.toContain("taskflow_batch");
+    expect(catalog.activeNames).toContain("taskflow_doc_read");
     expect(runAsRoleCall(scope,()=>buildRoleToolCatalog(base,[fakeSearch])).researchBudget).toBe(false);
     const directRun="direct-research-catalog";
     const direct=buildRoleToolCatalog({...base,roleCallChild:false,budgetId:directRun},[fakeSearch]);

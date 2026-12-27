@@ -165,6 +165,7 @@ export interface TurnResourceUsage {
   skills_used: number;
   /** Навыки, поднятые к ходу загрузчиком — факт подготовки (05.12.2026). */
   skills_loaded: number;
+  loaded_skill_names?: string[];
   memory_calls: number;
   kb_calls: number;
   /** Скрипты и оболочка: bash/execute/execute_code. */
@@ -1404,7 +1405,7 @@ export class LiveTurn {
     for (const trigger of guidance.triggers) this.hintTriggers.add(trigger);
     return {
       duration_ms: Date.now() - this.startedAt.getTime(),
-      resource_usage:{skills_used:this.skillsOfTurn.length,skills_loaded:this.skillsLoadedOfTurn.length,memory_calls:this.memoryCalls,kb_calls:this.kbCalls,scripts_calls:this.scriptsCalls,server_hints:this.serverHints,hint_triggers:[...this.hintTriggers]},
+      resource_usage:{skills_used:this.skillsOfTurn.length,skills_loaded:this.skillsLoadedOfTurn.length,loaded_skill_names:this.skillsLoadedOfTurn.map(skill=>skill.name),memory_calls:this.memoryCalls,kb_calls:this.kbCalls,scripts_calls:this.scriptsCalls,server_hints:this.serverHints,hint_triggers:[...this.hintTriggers]},
       items,
       ...(savedSkills ? { skills: savedSkills } : {}),
       ...(usage ? { usage } : {}),

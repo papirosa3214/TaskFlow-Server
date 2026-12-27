@@ -34,7 +34,7 @@ export function claimSkillNamedRead(budget: SkillCallBudget | undefined): void {
   budget.named += 1;
 }
 
-export function createTaskflowSkillsTool(context: Context, seen?: Set<string>, budget?: SkillCallBudget): Tool {
+export function createTaskflowSkillsTool(context: Context, seen?: Set<string>, budget?: SkillCallBudget, preloaded?: ReadonlySet<string>): Tool {
   return {
     name: TASKFLOW_SKILLS_OPERATION,
     description: "Навыки этой роли. Без аргументов — каталог по категориям: у каждой группы «когда открывать» и список имён с описанием до 120 символов. С category — только эта группа. С именем — где лежит навык и его полный текст (SKILL.md). Применить навык к работе — taskflow_use_skill.",
@@ -43,9 +43,10 @@ export function createTaskflowSkillsTool(context: Context, seen?: Set<string>, b
       category: Type.Optional(Type.String({ minLength: 1, description: "Категория: " + SKILL_CATEGORIES.map((item) => item.id).join(" | ") })),
     }),
     async execute(_id, input: any) {
+      const name = typeof input?.name === "string" ? input.name.trim() : "";
+      if(name && preloaded?.has(name)) return {content:[{type:"text",text:"Навык "+name+" уже подключён сервером к текущему ходу. Выполни его методику без повторного чтения."}]};
       const { listRoleSkills } = await import("./instructionResources.js");
       const skills = await listRoleSkills(context.role);
-      const name = typeof input?.name === "string" ? input.name.trim() : "";
       const categoryInput = typeof input?.category === "string" ? input.category.trim() : "";
       if (!name) {
         if (budget) {

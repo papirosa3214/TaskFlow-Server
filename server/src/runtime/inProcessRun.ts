@@ -319,7 +319,7 @@ async function callResearchTool(name: string, args: unknown, role = "researcher"
     // ожидания результата (PromiseWithChild даёт доступ к процессу через
     // .child, не дожидаясь await).
     const home = ensureRoleHome(role);
-    const pending = execFileAsync("python3", [path.join(home.scripts, "research_server.py"), "--call", name], {
+    const pending = execFileAsync("python3", [path.resolve(process.cwd(), "scripts", "research_server.py"), "--call", name], {
       cwd: home.workspace,
       timeout: RESEARCH_TOOL_TIMEOUT_MS,
       maxBuffer: 16 * 1024 * 1024,

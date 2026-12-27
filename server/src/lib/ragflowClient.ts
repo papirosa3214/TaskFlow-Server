@@ -34,8 +34,8 @@ export interface RagflowDataset {
 }
 
 
-export async function listDatasets():Promise<RagflowDataset[]> { return knowledgeDatasets(); }
-export async function listDocuments(dataset:string,page=1,pageSize=50) {return knowledgeDocuments(dataset,page,pageSize);}
+export async function listDatasets():Promise<RagflowDataset[]> { return knowledgeDatasets(false); }
+export async function listDocuments(dataset:string,page=1,pageSize=50) {return knowledgeDocuments(dataset,page,pageSize,undefined,false);}
 export async function uploadDocument(dataset:string,name:string,bytes:Uint8Array,_contentType?:string) {return storeKnowledgeDocument(dataset,name,bytes);}
 export const deleteDocuments = removeKnowledgeDocuments;
 export async function parseDocuments(dataset:string,ids:string[]) {for(const id of ids) if(!knowledgeDoc(dataset,id)) throw new Error("Документ не найден");}

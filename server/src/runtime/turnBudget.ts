@@ -105,10 +105,17 @@ function appendTurnNotice(value: any, notice: string): any {
   return { content: [{ type: "text", text: notice }], details: value && typeof value === "object" ? value.details : undefined };
 }
 
-// MAK-447: у штатного дочернего исследователя Помощника окно работы — не
-// потолок исследования. Продлеваем тот же ход только по новым успешным
+// MAK-447/453: для нативного Исследователя окно работы — не потолок,
+// независимо от того, вызван ли он другой ролью или работает в прямом чате.
+// Продлеваем тот же ход только по новым успешным
 // исследовательским действиям. Повторные запросы и ошибки не дают продления.
 // Общий предохранитель затрат + две попытки сохранения отчёта, но не права.
+/** Роль и режим устанавливает сервер до запуска нативного Pi-каталога.
+ * Режимы План/Цель/Обсуждение и обычные роли сохраняют свои бюджеты. */
+export function usesResearchTurnBudget(input:{role:string;mode?:string;budgetId?:string}):boolean {
+  return Boolean(input.budgetId) && input.role === "researcher"
+    && (input.mode === "work" || input.mode === "deep_research");
+}
 const RESEARCH_WINDOW = 20;
 const RESEARCH_SAFETY_LIMIT = 120;
 const RESEARCH_SAVE_RESERVE = 2;
@@ -226,14 +233,14 @@ async function executeResearchTool(
  *  Вложенные вызовы (группа, batch, автоподключение) не считаются дважды:
  *  пока идёт обёрнутый вызов того же хода, внутренние обёртки пропускают счёт. */
 export function withTurnBudget<T extends {name:string;execute:(...args:any[])=>any}>(
-  tools:T[], runId:string|undefined, mode:ChatWorkMode, researchChild = false,
+  tools:T[], runId:string|undefined, mode:ChatWorkMode, researchRun = false,
 ):T[] {
   const key = runId ?? "__no_budget__";
   return tools.map(tool => ({
     ...tool,
     execute: async (...args:any[]) => {
       if (insideTurn.getStore() === key) return tool.execute(...args);
-      if (runId && researchChild) return executeResearchTool(runId,tool,args);
+      if (runId && researchRun) return executeResearchTool(runId,tool,args);
       const over = chargeTurnBudget(runId, mode);
       if (over) throw Object.assign(new Error(over), { code: "CHAT_RUN_BUDGET" });
       const notice = turnBudgetNotice(runId, mode);

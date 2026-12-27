@@ -5,8 +5,8 @@ import {runMigrations} from "../src/migrations.js";
 import {seedRoleAccounts} from "./helpers/seedOwner.js";
 import {buildRoleToolCatalog} from "../src/runtime/roleToolCatalog.js";
 beforeAll(()=>{migrate();runMigrations();seedRoleAccounts(db);});
-import { runAsRoleCall, isAssistantResearchCall } from "../src/runtime/roleCallTool.js";
-import { withTurnBudget, turnBudgetUsed, resetTurnBudget, researchBudgetIncompleteReason, isTurnBudgetErrorResult } from "../src/runtime/turnBudget.js";
+import { runAsRoleCall } from "../src/runtime/roleCallTool.js";
+import { withTurnBudget, turnBudgetUsed, resetTurnBudget, researchBudgetIncompleteReason, isTurnBudgetErrorResult, usesResearchTurnBudget } from "../src/runtime/turnBudget.js";
 
 const success = {content:[{type:"text",text:"source"}]};
 const search = {name:"web_search",execute:async (_id:string,_args:unknown)=>success};
@@ -15,16 +15,19 @@ const caps = {name:"status",execute:async (_id:string,_args:unknown)=>success};
 const searchError = {name:"web_get",execute:async (_id:string,_args:unknown)=>({isError:true,content:[{type:"text",text:"error"}]})};
 
 describe("MAK-447 research child budget",()=>{
-  it("only the trusted Assistant research child can get research budget",()=>{
-    expect(isAssistantResearchCall({role:"researcher",roleCallChild:true})).toBe(false);
-    runAsRoleCall({requesterRole:"secretary",recipientRole:"researcher"},()=>{
-      expect(isAssistantResearchCall({role:"researcher",roleCallChild:true})).toBe(true);
-      expect(isAssistantResearchCall({role:"researcher"})).toBe(false);
-      expect(isAssistantResearchCall({role:"builder",roleCallChild:true})).toBe(false);
-    });
-    runAsRoleCall({requesterRole:"code_orchestrator",recipientRole:"researcher"},()=>{
-      expect(isAssistantResearchCall({role:"researcher",roleCallChild:true})).toBe(false);
-    });
+  it("native researcher gets the same adaptive budget in work/research modes regardless of caller",()=>{
+    const input={role:"researcher",mode:"work",budgetId:"run"};
+    expect(usesResearchTurnBudget(input)).toBe(true);
+    expect(usesResearchTurnBudget({...input,mode:"deep_research"})).toBe(true);
+    expect(usesResearchTurnBudget({...input,budgetId:undefined})).toBe(false);
+    expect(usesResearchTurnBudget({...input,role:"builder"})).toBe(false);
+    expect(usesResearchTurnBudget({...input,mode:"plan"})).toBe(false);
+    expect(usesResearchTurnBudget({...input,mode:"goal"})).toBe(false);
+    for(const requesterRole of ["secretary","architect"]){
+      runAsRoleCall({requesterRole,recipientRole:"researcher"},()=>{
+        expect(usesResearchTurnBudget(input)).toBe(true);
+      });
+    }
   });
   it("ordinary work still stops at the configured 20 even on productive work",async()=>{
     const run="ordinary-productive";
@@ -56,7 +59,7 @@ describe("MAK-447 research child budget",()=>{
     await expect(document.execute("24",{title:"Partial3"})).rejects.toThrow(/исчерпан бюджет/);
     resetTurnBudget(run);
   });
-  it("actual child catalog enables native adapter wrapper; ordinary catalog and ACP are unchanged",async()=>{
+  it("actual child and direct researcher catalogs use adaptive budget; non-researcher stays ordinary",async()=>{
     const run="catalog-research";
     const fakeSearch={name:"web_search",description:"Fixture; no network",parameters:Type.Object({query:Type.String()}),
       execute:vi.fn(async()=>success)};
@@ -66,7 +69,20 @@ describe("MAK-447 research child budget",()=>{
     expect(catalog.researchBudget).toBe(true);
     expect(catalog.registeredNames).not.toContain("taskflow_call_role");
     expect(runAsRoleCall(scope,()=>buildRoleToolCatalog(base,[fakeSearch])).researchBudget).toBe(false);
-    expect(buildRoleToolCatalog({...base,budgetId:"ordinary-catalog"},[fakeSearch]).researchBudget).toBe(false);
+    const directRun="direct-research-catalog";
+    const direct=buildRoleToolCatalog({...base,roleCallChild:false,budgetId:directRun},[fakeSearch]);
+    expect(direct.researchBudget).toBe(true);
+    expect(buildRoleToolCatalog({...base,role:"builder",roleCallChild:false,budgetId:"ordinary-catalog"},[fakeSearch]).researchBudget).toBe(false);
+    const [directTool]=withTurnBudget(direct.customTools.filter(t=>t.name==="web_search"),directRun,"work",direct.researchBudget);
+    for(let i=0;i<20;i++) {
+      const result=await directTool.execute(String(i),{query:"direct source "+i});
+      expect(JSON.stringify(result)).not.toContain("20 из 20");
+    }
+    const next=await directTool.execute("21",{query:"next direct source"});
+    expect(JSON.stringify(next)).toContain("Следующая контрольная точка");
+    expect(turnBudgetUsed(directRun)).toBe(21);
+    resetTurnBudget(directRun);
+    fakeSearch.execute.mockClear();
     const [tool]=withTurnBudget(catalog.customTools.filter(t=>t.name==="web_search"),run,"work",catalog.researchBudget);
     for(let i=0;i<43;i++) await tool.execute(String(i),{query:"source "+i});
     expect(fakeSearch.execute).toHaveBeenCalledTimes(43);

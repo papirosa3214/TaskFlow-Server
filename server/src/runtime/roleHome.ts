@@ -15,10 +15,15 @@ export function roleHome(role: string) {
   if (!/^[a-z][a-z0-9_-]{1,31}$/.test(role)) throw new Error("недопустимый ключ роли");
   const root = path.resolve(process.env.TASKFLOW_ROLES_DIR || path.join(os.homedir(), "taskflow", "roles"));
   const dir = path.join(root, role);
+  // A root AGENTS.md is the owner-selected common source. Older installations
+  // without it keep their local file until the explicit migration.
+  const sharedAgents = path.join(root, "AGENTS.md");
+  const usesSharedAgents = fs.lstatSync(sharedAgents, {throwIfNoEntry:false}) !== undefined;
   return {
     dir,
     system: path.join(dir, "SYSTEM.md"),
-    agents: path.join(dir, "AGENTS.md"),
+    agents: usesSharedAgents ? sharedAgents : path.join(dir, "AGENTS.md"),
+    usesSharedAgents,
     skills: path.join(dir, "skills"),
     scripts: path.join(dir, "scripts"),
     workspace: path.join(dir, "workspace"),
@@ -29,6 +34,11 @@ export function roleHome(role: string) {
 
 export function roleHomeInstruction(role: string): string {
   const home = roleHome(role);
+  if(home.usesSharedAgents) return [
+    `Папка роли: ${home.dir}.`,
+    `Общие правила уже загружены из ${home.agents}. Не перечитывай их.`,
+    `Навыки: ${home.skills}; скрипты: ${home.scripts}.`,
+  ].join("\n");
   return [
     "Рядом с утверждением какого-либо факта ставь ссылку на источник, который об этом свидетельствует: файл со строкой (`src/…:1255`), документ TaskFlow (`note://<id>`), запись памяти или URL. Нет источника — так и скажи и не выдавай догадку за факт.",
     `Постоянная папка роли ${role}: ${home.dir}.`,
@@ -94,7 +104,7 @@ export function renderSystemPrompt(role: string, home: ReturnType<typeof roleHom
     "",
     identity,
     "",
-    "Ты работаешь в трекере TaskFlow: карточки, роли, инструменты, ответственность за результат.",
+    home.usesSharedAgents ? "Твоё назначение — в ROLE.md. Общие правила содержатся в едином AGENTS.md и уже включены в контекст." : "Ты работаешь в трекере TaskFlow: карточки, роли, инструменты, ответственность за результат.",
     "",
     "## Твоя папка",
     "",
@@ -139,7 +149,7 @@ export function importRoleResources(role: string, legacyDir: string, dryRun = fa
   }
   const legacyAgents = path.join(legacyDir, "AGENTS.md");
   const marker = "legacy-import:" + crypto.createHash("sha256").update(path.resolve(legacyDir)).digest("hex");
-  if (fs.existsSync(legacyAgents) && (!fs.existsSync(home.agents) || !fs.readFileSync(home.agents, "utf8").includes(marker))) {
+  if (!home.usesSharedAgents && fs.existsSync(legacyAgents) && (!fs.existsSync(home.agents) || !fs.readFileSync(home.agents, "utf8").includes(marker))) {
     written.push(home.agents);
     if (!dryRun) fs.appendFileSync(home.agents, `\n<!-- ${marker} -->\n\n## Перенесённые инструкции\n\n${fs.readFileSync(legacyAgents, "utf8")}\n`);
   }
@@ -251,11 +261,11 @@ export function commitRoleInstructions(files?: GitRoleFile[], message = "Пра�
   try {
     const candidates = files?.length
       ? files
-      : fs.readdirSync(root, { withFileTypes: true }).filter(e => e.isDirectory())
-          .flatMap(e => ["SYSTEM.md", "ROLE.md", "AGENTS.md"].map(n => path.join(e.name, n)));
+      : ["AGENTS.md", ...fs.readdirSync(root, { withFileTypes: true }).filter(e => e.isDirectory())
+          .flatMap(e => ["SYSTEM.md", "ROLE.md", "AGENTS.md"].map(n => path.join(e.name, n)))];
     const rels = [...new Set(candidates
       .map(f => path.relative(root, path.resolve(root, f)))
-      .filter(rel => /^[^/]+\/(SYSTEM|ROLE|AGENTS)\.md$/.test(rel) && fs.existsSync(path.join(root, rel))))];
+      .filter(rel => (rel === "AGENTS.md" || /^[^/]+\/(SYSTEM|ROLE|AGENTS)\.md$/.test(rel)) && fs.existsSync(path.join(root, rel))))];
     if (!rels.length) return false;
     const add = spawnSync("git", ["-C", root, "add", "--", ...rels], { encoding: "utf8" });
     if (add.status !== 0) return false;
@@ -271,6 +281,7 @@ export function commitRoleInstructions(files?: GitRoleFile[], message = "Пра�
  *  её в git репозитория ролей (если он есть). Сбой git не отменяет запись. */
 export function writeRoleAgents(role: string, text: string, author: string): void {
   const home = ensureRoleHome(role);
+  if (home.usesSharedAgents) throw new Error("Общий AGENTS.md редактируется только через актуальный файл с проверкой версии.");
   fs.writeFileSync(home.agents, text.endsWith("\n") ? text : text + "\n", { mode: 0o600 });
   commitRoleInstructions([role + "/AGENTS.md"], `${role}: правка инструкции из приложения (${author})`, author);
 }

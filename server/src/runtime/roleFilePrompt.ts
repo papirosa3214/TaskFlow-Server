@@ -41,7 +41,7 @@ function readFile(file:string):Buffer {
   } finally { fs.closeSync(fd); }
 }
 
-export type RoleInstructionDocument={name:RoleInstructionName;text:string;revision:string};
+export type RoleInstructionDocument={name:RoleInstructionName;text:string;revision:string;shared?:true};
 function document(file:string,name:RoleInstructionName):RoleInstructionDocument {
   const bytes=readFile(file);
   return {name,text:new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(bytes),revision:createHash("sha256").update(bytes).digest("hex")};
@@ -49,7 +49,9 @@ function document(file:string,name:RoleInstructionName):RoleInstructionDocument 
 
 export function readRoleInstructionDocument(role:string,name:RoleInstructionName):RoleInstructionDocument|null {
   if(!isRoleInstructionName(name) || !hasRoleInstructionFiles(role))return null;
-  return document(path.join(roleHome(role).dir,name),name);
+  const home=roleHome(role);
+  const value=document(name==="AGENTS.md"?home.agents:path.join(home.dir,name),name);
+  return name==="AGENTS.md"&&home.usesSharedAgents?{...value,shared:true}:value;
 }
 
 function replaceRoleInstruction(file:string,text:string,beforeWrite:()=>void=()=>{},create=false){
@@ -91,20 +93,22 @@ export function writeRoleInstructionDocument(role:string,name:RoleInstructionNam
     throw new RoleInstructionInvalid("Нужен текст UTF-8 размером до 512 КБ.");
   if(role==="secretary" && name==="SYSTEM.md") projectSecretarySystem(text);
   if(text===before.text)return before;
-  const file=path.join(roleHome(role).dir,name);
+  const home=roleHome(role);
+  if (name==="AGENTS.md" && Boolean(before.shared)!==home.usesSharedAgents) throw new RoleInstructionConflict("Источник AGENTS.md изменился. Открой файл заново.");
+  const file=name==="AGENTS.md"?home.agents:path.join(home.dir,name);
   replaceRoleInstruction(file,text,()=>{
     if(document(file,name).revision!==revision)throw new RoleInstructionConflict("Файл уже изменился на сервере. Твоя правка не отправлена.");
   });
-  commitRoleInstructions([role + "/" + name], `${role}: правка ${name} из приложения`);
-  return document(file,name);
+  commitRoleInstructions([name==="AGENTS.md"&&home.usesSharedAgents?"AGENTS.md":role + "/" + name], `${role}: правка ${name} из приложения`);
+  return readRoleInstructionDocument(role,name);
 }
 
 /** Инструкция роли: SYSTEM.md (общее) → ROLE.md (роль) → AGENTS.md (агент). Пустые пропускаются. */
 export function readRoleFilePrompt(role:string):RoleFilePrompt {
   // Изменения инструкций, сделанные ролью через обычный write/edit, попадают
   // в git-историю перед сборкой промпта следующего хода.
-  commitRoleInstructions([role + "/SYSTEM.md", role + "/ROLE.md", role + "/AGENTS.md"], "авто: правка инструкций роли " + role);
   const home=roleHome(role);
+  commitRoleInstructions([role + "/SYSTEM.md", role + "/ROLE.md", home.usesSharedAgents?"AGENTS.md":role + "/AGENTS.md"], "авто: правка инструкций роли " + role);
   const read=(name:RoleInstructionName,file:string):string=>{
     if(!fs.existsSync(file)) return "";
     const raw=document(file,name).text;
@@ -112,7 +116,7 @@ export function readRoleFilePrompt(role:string):RoleFilePrompt {
   };
   const system=read("SYSTEM.md",home.system);
   const roleFile=read("ROLE.md",path.join(home.dir,"ROLE.md"));
-  const agentsFile=read("AGENTS.md",home.agents);
+  const agentsFile=home.usesSharedAgents?document(home.agents,"AGENTS.md").text:read("AGENTS.md",home.agents);
   const {preamble,voiceOnly,voiceWorkerSuffix}=role==="secretary"?projectSecretarySystem(system):{preamble:system};
   const sections={preamble,role_file:roleFile,agents_file:agentsFile};
   const text=[sections.preamble,sections.role_file,sections.agents_file].filter(Boolean).join("\n\n");
@@ -127,6 +131,13 @@ export function requireRoleFilePrompt(role:string):RoleFilePrompt {
 export function initializeRoleInstructionFiles(role:string,title:string,summary:string,prompt:string){
   const home=ensureRoleHome(role);
   if (!fs.lstatSync(home.dir).isDirectory())throw new Error("Папка роли не является обычным каталогом");
+  if (home.usesSharedAgents) {
+    // New roles inherit the same file; their specialization never goes into it.
+    const identity=path.join(home.dir,"ROLE.md");
+    if (!fs.existsSync(identity)) replaceRoleInstruction(identity,[`# ${title}`,`Ключ роли: ${role}.`,summary,prompt].filter(Boolean).join("\n\n")+"\n",()=>{},true);
+    commitRoleInstructions([role+"/SYSTEM.md",role+"/ROLE.md"],role+": создание роли с общими правилами");
+    return;
+  }
   if (fs.existsSync(home.system) && fs.readFileSync(home.system,"utf8").trim()) return;
   const base=[`# ${title}`,`Ключ роли: ${role}.`,summary,prompt].filter(Boolean).join("\n\n");
   replaceRoleInstruction(home.system,base.replaceAll("{{OPENUI_COMPONENTS}}",()=>openUIInstruction())+"\n",()=>{},true);

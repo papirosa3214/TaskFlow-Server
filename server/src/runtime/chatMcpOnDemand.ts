@@ -271,7 +271,7 @@ export function chatMcpOnDemand(input:{role:string;mode:string;chatId:string;cwd
   const {role,mode,chatId,cwd,restricted}=input;
   const services:Service[]=input.remoteWorkspace?[]:[{id:"graft",purpose:"Поиск по графу исходного кода",connect:()=>connectGraft(cwd)}];
   if(!restricted){
-    if(knowledgeRoleAllowed(role))services.push({id:"knowledge",purpose:"База знаний: поиск и чтение заметок, документов и источников; запуск фонового исследования NotebookLM (получить результат по jobId).",connect:()=>connectKnowledge(role)});
+    if(knowledgeRoleAllowed(role))services.push({id:"knowledge",purpose:"База знаний: сначала поиск проверенных исследований, документации и источников NotebookLM; отдельный поиск заметок и отчётов только при недостатке материалов или явном запросе. Чтение по ссылке, запуск фонового исследования (результат по jobId).",connect:()=>connectKnowledge(role)});
     if(wealthfolioRoleAllowed(role))services.push({id:"wealthfolio",purpose:"Финансы и портфель",connect:()=>connectWealthfolio(role)});
     if(changedetectionRoleAllowed(role))services.push({id:"changedetection",purpose:"Наблюдение за страницами",connect:()=>connectChangedetection(role)});
     if(reaRoleAllowed(role))services.push({id:"rea",purpose:"Разбор бинарных файлов",connect:()=>connectRea(role)});

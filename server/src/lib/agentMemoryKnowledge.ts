@@ -21,11 +21,14 @@ function init() {
 // Подлинные заметки в ней сохраняем; автогенерацию исключаем из выдачи.
 const LEGACY_ARTIFACT_DATASET = "Артефакты чата";
 const ACTIVE_KNOWLEDGE_DOCUMENT = "NOT (d.name = 'Артефакты чата' AND x.name LIKE 'chat-artifact-%')";
+// Indexed copies of live notes are not standalone user documents. Keep them
+// for retrieval and synchronisation, but omit them from the document shelf.
+const STANDALONE_DOCUMENT = "NOT EXISTS (SELECT 1 FROM user_notes n WHERE x.name = 'taskflow-'||n.id||'.md')";
 type Doc = {id:string;dataset_id:string;name:string;content:string;memories:string;created_at:string};
-export function knowledgeDatasets(): any[] {
+export function knowledgeDatasets(includeNoteProjections = true): any[] {
   init();
   return db.prepare(`SELECT d.id,d.name,d.created_at AS update_date,
-    (SELECT count(*) FROM agentmemory_kb_documents x WHERE x.dataset_id=d.id AND ${ACTIVE_KNOWLEDGE_DOCUMENT}) AS document_count
+    (SELECT count(*) FROM agentmemory_kb_documents x WHERE x.dataset_id=d.id AND ${ACTIVE_KNOWLEDGE_DOCUMENT}${includeNoteProjections ? "" : " AND " + STANDALONE_DOCUMENT}) AS document_count
     FROM agentmemory_kb_datasets d ORDER BY d.created_at,d.id`).all();
 }
 export function defaultKnowledgeDataset(): string {
@@ -51,9 +54,9 @@ export function createKnowledgeDataset(name:string) {
   db.prepare("INSERT INTO agentmemory_kb_datasets(id,name) VALUES (?,?)").run(id,title);
   return {id,name:title};
 }
-export function knowledgeDocuments(dataset:string,page=1,pageSize=50,name?:string) {
+export function knowledgeDocuments(dataset:string,page=1,pageSize=50,name?:string,includeNoteProjections=true) {
   requireDataset(dataset);
-  const rows = db.prepare(`SELECT x.id,x.dataset_id,x.name,x.memories,x.created_at FROM agentmemory_kb_documents x JOIN agentmemory_kb_datasets d ON d.id=x.dataset_id WHERE x.dataset_id=? AND ${ACTIVE_KNOWLEDGE_DOCUMENT} ORDER BY x.created_at,x.id`).all(dataset) as Doc[];
+  const rows = db.prepare(`SELECT x.id,x.dataset_id,x.name,x.memories,x.created_at FROM agentmemory_kb_documents x JOIN agentmemory_kb_datasets d ON d.id=x.dataset_id WHERE x.dataset_id=? AND ${ACTIVE_KNOWLEDGE_DOCUMENT}${includeNoteProjections ? "" : " AND " + STANDALONE_DOCUMENT} ORDER BY x.created_at,x.id`).all(dataset) as Doc[];
   const matching=name ? rows.filter(d=>d.name===name) : rows;
   return {docs:matching.slice((page-1)*pageSize,page*pageSize).map(d=>({...d,run:"DONE",progress:1,chunk_count:JSON.parse(d.memories).length})),total:matching.length};
 }

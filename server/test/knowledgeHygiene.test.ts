@@ -3,6 +3,7 @@ import db,{migrate} from "../src/db.js";
 import {runMigrations} from "../src/migrations.js";
 import {createKnowledgeDataset,defaultKnowledgeDataset,knowledgeDatasets,knowledgeDoc,knowledgeDocuments,searchKnowledge} from "../src/lib/agentMemoryKnowledge.js";
 import {ensureDatasetRows,patchDataset} from "../src/lib/knowledgeRegistry.js";
+import {listDatasets,listDocuments} from "../src/lib/ragflowClient.js";
 
 let old:string,docs:string;
 beforeAll(()=>{migrate();runMigrations();knowledgeDatasets();});
@@ -33,4 +34,14 @@ it("выбирает активный обычный набор вместо п�
   expect(defaultKnowledgeDataset()).toBe(docs);
   ensureDatasetRows([docs]);patchDataset(docs,{enabled:false});
   expect(defaultKnowledgeDataset()).toBe("");
+});
+
+it("показывает оригинальную заметку только в заметках, индекс не превращается во второй документ",async()=>{
+  db.prepare("INSERT INTO user_notes(id,title,content) VALUES ('original-note','Исследование','{}')").run();
+  expect(knowledgeDocuments(old).docs.map(d=>d.id)).toEqual(["note"]);
+  expect((await listDocuments(old)).docs).toEqual([]);
+  expect((await listDatasets()).find(d=>d.id===old)?.document_count).toBe(0);
+  expect((await listDocuments(docs)).docs.map(d=>d.id)).toEqual(["manual"]);
+  expect((await searchKnowledge({question:"test",dataset_ids:[old]})).chunks.map(c=>c.document_id)).toEqual(["note"]);
+  expect(knowledgeDoc(old,"note")?.id).toBe("note");
 });

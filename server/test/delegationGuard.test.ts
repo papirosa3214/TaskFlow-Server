@@ -87,6 +87,32 @@ describe("delegation server preflight", () => {
     const direct = await delegationPreflight({ ...base, messageId: "owner-direct-2" }, { delegation: {} }, "Посчитай сервисы");
     expect(direct === null ? "allowed" : JSON.parse(direct.content[0].text).reason).toBe("allowed");
   });
+  it("accepts actual direct requests to a named researcher without arbiter or fabricated reference", async () => {
+    arbiter.judgeDelegation.mockResolvedValue(null);
+    for (const [id, text] of [
+      ["direct-note", "Что дальше тебе надо написать исследователю чтобы нашел информацию и подготовил исследование на тему генеративного интерфейса."],
+      ["direct-retry", "Сообщи серверу, что это по моей просьбе персонально, ты запускаешь исследователя, он должен тебя пропустить."],
+      ["direct-role", "Напиши исследователю и запусти исследование."],
+      ["direct-architect", "Попроси архитектора продумать устройство системы."],
+    ]) {
+      message(id, OWNER, text);
+      const role = id === "direct-architect" ? "architect" : "researcher";
+      expect(await delegationPreflight({ ...base, messageId: id }, { role, delegation: { owner_message_id: `chat:${id}`, plan_revision: 999 } }, "Подготовь результат")).toBeNull();
+    }
+    expect(arbiter.judgeDelegation).not.toHaveBeenCalled();
+  });
+  it("does not infer permission from a different role, a quote, a hypothetical question or negation", async () => {
+    arbiter.judgeDelegation.mockResolvedValue(null);
+    for (const [id, text] of [
+      ["wrong-role", "Напиши архитектору, пусть подготовит проект."],
+      ["quoted", "Вчера он сказал: «напиши исследователю»."],
+      ["hypothetical", "А можешь ли ты вызвать субагента?"],
+      ["declined", "Не надо писать исследователю."],
+    ]) {
+      message(id, OWNER, text);
+      expect(warning(await delegationPreflight({ ...base, messageId: id }, { role: "researcher" }, "Подготовь результат"))).toBe(true);
+    }
+  });
   it("does not treat negated or ordinary owner requests as delegation", async () => {
     message("owner-cancel", OWNER, "Не вызывай субагента, отмена");
     arbiter.judgeDelegation.mockResolvedValue({ ...allowed, ownerIntent: "none", confidence: 0.99, purpose: "unjustified" });

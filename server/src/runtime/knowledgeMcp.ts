@@ -5,7 +5,7 @@ import {connectHttpMcpTools,emptyMcpConnection,type McpConnection} from "./mcpAd
  * Other roles do not inherit the owner MCP credential by cloning or delegation.
  */
 export const knowledgeRoleAllowed=(role:string):boolean=>role==="secretary";
-const EXPECTED=new Set(["knowledge_search","knowledge_read","knowledge_research"]);
+const EXPECTED=new Set(["knowledge_search","knowledge_notes_search","knowledge_read","knowledge_research"]);
 
 export async function connectKnowledge(role:string):Promise<McpConnection>{
   if(!knowledgeRoleAllowed(role))return emptyMcpConnection();
@@ -21,7 +21,7 @@ export async function connectKnowledge(role:string):Promise<McpConnection>{
   const names=new Set(connection.tools.map(t=>t.name));
   if(names.size!==EXPECTED.size||[...EXPECTED].some(n=>!names.has(n))){
     await connection.close();
-    throw new Error("MCP базы знаний не соответствует контракту трёх инструментов.");
+    throw new Error("MCP базы знаний не соответствует контракту четырёх инструментов.");
   }
   return connection;
 }

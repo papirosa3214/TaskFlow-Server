@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { Readable } from "node:stream";
 import { resolveUserIdFromToken } from "../auth.js";
 import db from "../db.js";
+import {isOwnerLibraryPath,readNotebookOwnerCredential} from "../lib/notebookOwnerCredential.js";
 
 /** Fixed loopback upstream: never accept a remote host from a request. */
 export function registerNotebookEmbed(app: FastifyInstance): void {
@@ -24,10 +25,13 @@ export function registerNotebookEmbed(app: FastifyInstance): void {
   if(req.headers["content-type"])headers["content-type"]=req.headers["content-type"];
   const body:BodyInit|undefined=["GET","HEAD"].includes(req.method)?undefined:Buffer.isBuffer(req.body)?new Uint8Array(req.body):typeof req.body==="string"?req.body:JSON.stringify(req.body);
   try {
+   if(api&&isOwnerLibraryPath(path))headers.authorization="Bearer "+await readNotebookOwnerCredential();
    const init:any={method:req.method,headers,body,redirect:"manual"};
    const upstream=await fetch(`http://127.0.0.1:${api?4001:8085}${path}`,init);
    reply.code(upstream.status).header("Cache-Control","no-store");
    const type=upstream.headers.get("content-type");if(type)reply.header("Content-Type",type);
+   const disposition=upstream.headers.get("content-disposition");if(disposition)reply.header("Content-Disposition",disposition);
+   const nosniff=upstream.headers.get("x-content-type-options");if(nosniff)reply.header("X-Content-Type-Options",nosniff);
    const location=upstream.headers.get("location");if(location?.startsWith("/"))reply.header("Location","/research"+location);
    if(type?.includes("text/html")) {
     const html=(await upstream.text()).replace(/(["\'(])\/(?!\/|research\/)(assets\/|favicon|manifest|icons\/)/g, '$1/research/$2');

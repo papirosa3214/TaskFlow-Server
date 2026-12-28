@@ -180,6 +180,10 @@ export const DEFAULTS = {
   auto_merge_mode: "off",
   auto_merge_test_timeout_min: 20,
 
+  // T3 Code: авто-подтверждение запросов разрешения от внешнего агента.
+  // off — владельцу задаётся вопрос (прежнее поведение).
+  t3_auto_approve: "off" as "off" | "accept",
+
   // In-process Pi: legacy-шлюз taskflow (operation/arguments) в customTools
   pi_legacy_taskflow_gateway: false,
 } as const satisfies Record<string, number | boolean | string>;
@@ -260,6 +264,8 @@ export const SERVER_SETTINGS: readonly ServerSetting[] = [
     description: "Управляет автоматическим слиянием рабочих веток в main. «Выкл.» не сливает; пробный режим проверяет, не меняя main; «Вкл.» разрешает слияние после проверок." },
   { key: "auto_merge_test_timeout_min", label: "Таймаут тестов при слиянии", group: "интеграция", kind: "duration_min", default: DEFAULTS.auto_merge_test_timeout_min, min: 1, max: 120, applies_to: ["runtime/worktreeMergeQueue.ts"],
     description: "Сколько сервер ждёт тесты при проверке слияния ветки. После превышения времени эта попытка не считается успешной. Обычные проверки кода вне слияния не затрагивает." },
+  { key: "t3_auto_approve", label: "Авто-подтверждение запросов T3 Code", group: "интеграция", kind: "enum", default: DEFAULTS.t3_auto_approve, options: ["off", "accept"], applies_to: ["runtime/t3ApprovalQuestions.ts", "integrations/t3/delegation.ts"],
+    description: "Как сервер отвечает на запросы разрешения от T3 Code во время делегирования. «Выкл.» — вопрос владельцу. «Разрешать» — сервер сам подтверждает запрос (accept) без вопроса. Только для делегаций, запущенных по поручению владельца." },
   { key: "pi_legacy_taskflow_gateway", label: "Legacy-шлюз taskflow в Pi", group: "интеграция", kind: "bool", default: DEFAULTS.pi_legacy_taskflow_gateway,
     description: "Возвращает в Pi старый единый инструмент TaskFlow для совместимости. Если выключено, Pi использует отдельные инструменты. Голосовой режим подключает старый шлюз отдельно.",
     applies_to: ["runtime/roleToolCatalog.ts"] },
@@ -484,6 +490,7 @@ export const DEV_OVERRIDES: Defaults = {
   memory_observer_chat_idle_min: envOverride("memory_observer_chat_idle_min", DEFAULTS.memory_observer_chat_idle_min),
   auto_merge_mode: envOverride("auto_merge_mode", DEFAULTS.auto_merge_mode),
   auto_merge_test_timeout_min: envOverride("auto_merge_test_timeout_min", DEFAULTS.auto_merge_test_timeout_min),
+  t3_auto_approve: envOverride("t3_auto_approve", DEFAULTS.t3_auto_approve),
   pi_legacy_taskflow_gateway: envOverride("pi_legacy_taskflow_gateway", DEFAULTS.pi_legacy_taskflow_gateway),
   task_intake_mode: envOverride("task_intake_mode", DEFAULTS.task_intake_mode),
   reviewer_first_default: envOverride("reviewer_first_default", DEFAULTS.reviewer_first_default),

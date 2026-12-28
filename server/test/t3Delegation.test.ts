@@ -1,4 +1,6 @@
 import {describe,expect,it,vi} from "vitest";
+const {mode}=vi.hoisted(()=>({mode:{value:"off"}}));
+vi.mock("../src/lib/serverSettings.js",()=>({getSetting:()=>mode.value}));
 import {actionableApprovals,approvalFingerprint} from "../src/integrations/t3/approvals.js";
 import {applyDelegationEvent,awaitDelegation,delegationView,stopLinkedRun,type DelegationLink} from "../src/integrations/t3/delegation.js";
 
@@ -59,4 +61,27 @@ describe("T3 delegation follows the native run and request identities",()=>{
   const result=await awaitDelegation(api,link,{signal:new AbortController().signal,present});
   expect(result.notice).toContain("исходном треде T3");expect(present).not.toHaveBeenCalled();expect(api.events).not.toHaveBeenCalled();
  });
+ it("preserves live accept policy for the exact approval and continues the linked run",async()=>{
+  mode.value="accept";
+  try {
+   let p:any={...base(),runtimeRequests:[request],turnItems:[approvalItem]};
+   const present=vi.fn(()=>vi.fn());
+   const api:any={snapshot:vi.fn(async()=>snapshot(p)),stop:vi.fn(),respond:vi.fn(async()=>{}),async *events(){p=final(p);yield event(2,"run.updated",{...firstRun,status:"completed"});}};
+   expect(await awaitDelegation(api,link,{signal:new AbortController().signal,present})).toMatchObject({status:"completed",result:"Exact delegated answer"});
+   const approval=actionableApprovals({...base(),runtimeRequests:[request],turnItems:[approvalItem]})[0];
+   expect(api.respond).toHaveBeenCalledWith(link.threadId,request.id,"accept",expect.any(AbortSignal),approvalFingerprint(approval));
+   expect(present).not.toHaveBeenCalled();expect(api.stop).not.toHaveBeenCalled();
+  } finally {mode.value="off";}
+ });
+ it("falls back to the owner question if live automatic acceptance fails",async()=>{
+  mode.value="accept";
+  try {
+   let p:any={...base(),runtimeRequests:[request],turnItems:[approvalItem]};
+   const present=vi.fn(()=>vi.fn());
+   const api:any={snapshot:vi.fn(async()=>snapshot(p)),stop:vi.fn(),respond:vi.fn(async()=>{throw Error("synthetic refusal");}),async *events(){p=final(p);yield event(2,"run.updated",{...firstRun,status:"completed"});}};
+   expect(await awaitDelegation(api,link,{signal:new AbortController().signal,present})).toMatchObject({status:"completed"});
+   expect(api.respond).toHaveBeenCalledTimes(1);expect(present).toHaveBeenCalledTimes(1);
+  } finally {mode.value="off";}
+ });
+
 });

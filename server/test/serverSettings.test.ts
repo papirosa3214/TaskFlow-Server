@@ -104,13 +104,37 @@ describe("Реестр серверных параметров (MAK-95)", () => 
     expect(db.prepare("SELECT task_intake_mode FROM users WHERE id=?").get(ownerId)).toEqual({task_intake_mode:"manual"});
     resetSetting("reviewer_first_default", ownerId);
   });
-  it("старый экран обновляет значение нового реестра", async () => {
-    const result = await app.inject({method:"PATCH", url:"/api/task-intake/settings", headers:{authorization:`Bearer ${ownerToken}`}, payload:{mode:"automatic", reviewer_first_default:false}});
-    expect(result.statusCode).toBe(200);
-    expect(getSetting("task_intake_mode")).toBe("automatic");
-    expect(getSetting("reviewer_first_default")).toBe(false);
-    resetSetting("task_intake_mode", ownerId);
-    resetSetting("reviewer_first_default", ownerId);
+  it("закрытый старый экран не пишет настройки, действующий реестр применяет и сбрасывает значения", async () => {
+    const headers={authorization:`Bearer ${ownerToken}`};
+    const saved=()=>db.prepare("SELECT key,value,updated_at,updated_by FROM server_settings WHERE key IN ('task_intake_mode','reviewer_first_default') ORDER BY key").all();
+    const before=saved();
+    const logBefore=db.prepare("SELECT count(*) n FROM server_settings_log").get();
+    const legacy = await app.inject({method:"PATCH",url:"/api/task-intake/settings",headers,payload:{mode:"automatic",reviewer_first_default:false}});
+    expect(legacy.statusCode).toBe(410);
+    expect(getSetting("task_intake_mode")).toBe("manual");
+    expect(getSetting("reviewer_first_default")).toBe(true);
+    expect(saved()).toEqual(before);
+    expect(db.prepare("SELECT count(*) n FROM server_settings_log").get()).toEqual(logBefore);
+    for (const [key,value] of [["task_intake_mode","automatic"],["reviewer_first_default",false]] as const) {
+      const result=await app.inject({method:"PUT",url:`/api/admin/server-settings/${key}`,headers,payload:{value}});
+      expect(result.statusCode).toBe(200);expect(getSetting(key)).toBe(value);
+    }
+    const view=await app.inject({method:"GET",url:"/api/task-intake/settings",headers});
+    expect(view.json()).toEqual({mode:"automatic",reviewer_first_default:false});
+    resetSetting("task_intake_mode",ownerId);resetSetting("reviewer_first_default",ownerId);
+    expect(getSetting("task_intake_mode")).toBe("manual");expect(getSetting("reviewer_first_default")).toBe(true);
+  });
+  it("сохраняет live T3 auto-approve enum через реестр, проверяет значение и сбрасывает к off",async()=>{
+    const headers={authorization:`Bearer ${ownerToken}`};
+    const row=SERVER_SETTINGS.find(row=>row.key==="t3_auto_approve");
+    expect(row).toMatchObject({kind:"enum",default:"off",options:["off","accept"]});
+    expect(getSetting("t3_auto_approve")).toBe("off");
+    const accepted=await app.inject({method:"PUT",url:"/api/admin/server-settings/t3_auto_approve",headers,payload:{value:"accept"}});
+    expect(accepted.statusCode).toBe(200);expect(getSetting("t3_auto_approve")).toBe("accept");
+    const invalid=await app.inject({method:"PUT",url:"/api/admin/server-settings/t3_auto_approve",headers,payload:{value:"always"}});
+    expect(invalid.statusCode).toBe(400);expect(getSetting("t3_auto_approve")).toBe("accept");
+    const reset=await app.inject({method:"POST",url:"/api/admin/server-settings/t3_auto_approve/reset",headers,payload:{}});
+    expect(reset.statusCode).toBe(200);expect(getSetting("t3_auto_approve")).toBe("off");
   });
   it("getSetting возвращает дефолт, когда ключа нет в БД", () => {
     const min = getSetting("stall_after_min");

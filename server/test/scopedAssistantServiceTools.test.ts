@@ -86,6 +86,33 @@ it("explicit work with researcher uses existing deterministic authorization; neg
  expect(isDirectOwnerDelegationCommand("Не нужно в паре с исследователем","researcher")).toBe(false);
 });
 
+it("rejected delegation preparation never consumes real child launches; a verified current owner command needs no arbiter",async()=>{
+ const {createRoleCallTool,pendingRoleCallRuns,resetRoleCallCounters,ROLE_CALL_LIMIT}=await import("../src/runtime/roleCallTool.js");
+ const routes=await import("../src/routes/chats.js");
+ const delivery=vi.spyOn(routes,"recoverAgentDelivery").mockResolvedValue(undefined as any);
+ const runner=vi.fn(async()=>({text:"Результат фикстуры.",sessionId:"fixture-child-budget"}));
+ const insert=db.prepare("INSERT INTO chat_messages(id,from_user_id,channel,chat_id,text) VALUES(?,'u1','chat',?,?)");
+ insert.run("ambiguous-budget-fixture",chatId,"Проверь данные");
+ insert.run("direct-budget-fixture",chatId,"Тебе надо написать исследователю, чтобы он подготовил отчёт.");
+ resetRoleCallCounters("secretary",chatId);
+ try{
+  const denied=createRoleCallTool({...ctx(),messageId:"ambiguous-budget-fixture"},runner);
+  for(let i=0;i<ROLE_CALL_LIMIT+1;i++){
+   const result=await denied.execute(`denied-${i}`,{role:"researcher",question:"Проверь данные"});
+   expect(out(result)).toMatchObject({accepted:false,code:"delegation_preparation_required"});
+  }
+  expect(runner).not.toHaveBeenCalled();
+  const direct=createRoleCallTool({...ctx(),messageId:"direct-budget-fixture"},runner);
+  for(let i=0;i<ROLE_CALL_LIMIT;i++){
+   const started=await direct.execute(`allowed-${i}`,{role:"researcher",question:`Отчёт ${i}`,delegation:{owner_message_id:"invalid-ref",plan_revision:999}});
+   expect(started.details.started).toBe(true);
+   await pendingRoleCallRuns();
+  }
+  await expect(direct.execute("over-real-limit",{role:"researcher",question:"Сверх лимита"})).rejects.toThrow(/ЛИМИТ/);
+  expect(runner).toHaveBeenCalledTimes(ROLE_CALL_LIMIT);
+ }finally{await pendingRoleCallRuns();resetRoleCallCounters("secretary",chatId);delivery.mockRestore();}
+});
+
 it("direct role call reaches the actual child-room runner and its result is readable",async()=>{
  const {pendingRoleCallRuns}=await import("../src/runtime/roleCallTool.js");
  const routes=await import("../src/routes/chats.js");

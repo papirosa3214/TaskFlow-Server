@@ -128,7 +128,15 @@ export function resetAllRoleCallCounters(): void {
   callCounters.clear();
 }
 
-/** Счётчик хода: превышение лимита — отказ до запуска роли. */
+/** Проверка отдельно от списания: отказ или занятая роль не расходуют запуск. */
+function assertRoleCallBudget(role: string, chatId: string): void {
+  const used = callCounters.get(callKey(role, chatId)) ?? 0;
+  if (used >= ROLE_CALL_LIMIT) throw new Error(
+    `ЛИМИТ: не больше ${ROLE_CALL_LIMIT} вызовов роли за ход (уже ${used}). Собери ответ из того, что есть.`,
+  );
+}
+
+/** Считаем только созданный запуск. */
 function countCall(role: string, chatId: string): number {
   const key = callKey(role, chatId);
   const next = (callCounters.get(key) ?? 0) + 1;
@@ -718,16 +726,11 @@ export function createRoleCallTool(
           "НУЖЕН ЧАТ: вызов роли работает в чате. Позови коллегу в чате или оформи задачу.",
         );
       }
-      const count = countCall(context.role, chatId);
-      if (count > ROLE_CALL_LIMIT) {
-        throw new Error(
-          `ЛИМИТ: не больше ${ROLE_CALL_LIMIT} вызовов роли за ход (уже ${count - 1}). ` +
-            "Собери ответ из того, что есть.",
-        );
-      }
-
+      assertRoleCallBudget(context.role, chatId);
       const preparation = await delegationPreflight(context, args, question);
       if (preparation) return preparation;
+      // Другой параллельный вызов мог запуститься, пока арбитр отвечал.
+      assertRoleCallBudget(context.role, chatId);
 
       const requesterId = context.actor || roleUserId(context.role);
       const recipientId = roleUserId(role);
@@ -793,6 +796,7 @@ export function createRoleCallTool(
         discussionId: null,
         triggerMessageId: originMessageId(context.messageId),
       }).run;
+      countCall(context.role, chatId);
       // Ход — в фоне: ход вызывающей роли не занимаем (владелец 29.10.2026).
       const input: BackgroundInput = {
         room,

@@ -1,6 +1,4 @@
-import {readFile} from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
+import {readNotebookOwnerCredential} from "../lib/notebookOwnerCredential.js";
 import {connectHttpMcpTools,emptyMcpConnection,type McpConnection} from "./mcpAdapter.js";
 
 /** Only the owner's Assistant gets owner-wide knowledge and may delegate research.
@@ -11,9 +9,7 @@ const EXPECTED=new Set(["knowledge_search","knowledge_read","knowledge_research"
 
 export async function connectKnowledge(role:string):Promise<McpConnection>{
   if(!knowledgeRoleAllowed(role))return emptyMcpConnection();
-  const file=process.env.NOTEBOOK_MCP_OWNER_TOKEN_FILE??path.join(os.homedir(),".config","notebook-lm-mcp","owner-token");
-  const token=(await readFile(file,"utf8")).trim();
-  if(!/^[a-f0-9]{64}$/.test(token))throw new Error("Не настроен ключ владельца базы знаний.");
+  const token=await readNotebookOwnerCredential();
   // One existing localhost MCP server; neither a new process per turn nor a
   // duplicate data/search backend. Secret never goes into tools/arguments.
   const connection=await connectHttpMcpTools({

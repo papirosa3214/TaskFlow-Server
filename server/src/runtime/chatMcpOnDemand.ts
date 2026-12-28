@@ -6,6 +6,7 @@ import { connectChangedetection, changedetectionRoleAllowed } from "./changedete
 import { connectRea, reaRoleAllowed } from "./reaMcp.js";
 import { connectDev21st, dev21stRoleAllowed } from "./dev21stMcp.js";
 import { connectGortex } from "./gortexMcp.js";
+import { connectKnowledge, knowledgeRoleAllowed } from "./knowledgeMcp.js";
 import { connectRoleComposio } from "./composioRuntime.js";
 import { roleComposioPolicy } from "./composioPolicy.js";
 import type { Tool } from "./universalTaskflow.js";
@@ -270,6 +271,7 @@ export function chatMcpOnDemand(input:{role:string;mode:string;chatId:string;cwd
   const {role,mode,chatId,cwd,restricted}=input;
   const services:Service[]=input.remoteWorkspace?[]:[{id:"graft",purpose:"Поиск по графу исходного кода",connect:()=>connectGraft(cwd)}];
   if(!restricted){
+    if(knowledgeRoleAllowed(role))services.push({id:"knowledge",purpose:"База знаний: поиск и чтение заметок, документов и источников; запуск фонового исследования NotebookLM (получить результат по jobId).",connect:()=>connectKnowledge(role)});
     if(wealthfolioRoleAllowed(role))services.push({id:"wealthfolio",purpose:"Финансы и портфель",connect:()=>connectWealthfolio(role)});
     if(changedetectionRoleAllowed(role))services.push({id:"changedetection",purpose:"Наблюдение за страницами",connect:()=>connectChangedetection(role)});
     if(reaRoleAllowed(role))services.push({id:"rea",purpose:"Разбор бинарных файлов",connect:()=>connectRea(role)});

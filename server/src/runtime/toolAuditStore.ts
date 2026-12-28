@@ -210,7 +210,7 @@ const BUILTIN_TOOLS = new Set([
 
 /** Префиксы инструментов, подключаемых по требованию (как ON_DEMAND_PREFIXES в
  *  roleToolCatalog; здесь копия, чтобы не тянуть циклический импорт в аудит). */
-const ON_DEMAND_PREFIXES = ["todoist_", "mcp__composio__", "things_", "wealthfolio_", "changedetection_", "archify_", "rea_"] as const;
+const ON_DEMAND_PREFIXES = ["todoist_", "mcp__composio__", "things_", "wealthfolio_", "changedetection_", "archify_", "rea_", "knowledge_"] as const;
 
 export function toolKind(name: string | null | undefined): "builtin" | "taskflow" | "mcp" | "on_demand" | "other" {
   const tool = String(name ?? "");

@@ -119,7 +119,7 @@ export function modeAllowsTool(mode: ChatWorkMode, name: string): boolean {
 /** Имя инструмента в любом из принятых префиксов (read/taskflow_x/mcp__taskflow__x). */
 export function isReadToolName(name: string): boolean {
   const bare = name.replace(/^mcp__taskflow__|^mcp__taskflow_/, "");
-  return bare === "taskflow_script" || PLANNING_TOOLS.includes(bare) || READ_ONLY_EXTERNAL.test(name);
+  return bare === "taskflow_script" || bare==="knowledge_search" || bare==="knowledge_read" || PLANNING_TOOLS.includes(bare) || READ_ONLY_EXTERNAL.test(name);
 }
 
 /** Старые служебные строки: только для очистки текста ответа, не для запуска хода. */

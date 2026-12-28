@@ -59,3 +59,4 @@ test/agentMail.test.ts
 test/knowledgeHygiene.test.ts
 test/noteSearch.test.ts
 test/knowledgeNoteIndexState.test.ts
+test/knowledgeMcp.test.ts

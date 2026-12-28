@@ -17,27 +17,7 @@ import {
 import {registerInstructionBlock, composeLayer, LAYER_CATALOG, type RunMode} from '../lib/roleContextResolver.js';
 import {INSTRUCTION_DEFAULTS} from './instructionDefaults.js';
 import {ensureRoleHome, roleHome, roleHomeInstruction} from './roleHome.js';
-import { essencePromptBlock } from "../chat-core/context/essence.js";
-import { recentEssence } from "./essenceJournal.js";
-import { getSetting } from "../lib/serverSettings.js";
-
-/** Сколько записей журнала видит роль и какой у блока потолок (настройки «память»). */
-function essencePromptEntries(): number {
-  try {
-    const value = getSetting("essence_prompt_entries");
-    return typeof value === "number" ? value : 6;
-  } catch {
-    return 6;
-  }
-}
-function essencePromptMaxChars(): number {
-  try {
-    const value = getSetting("essence_prompt_max_chars");
-    return typeof value === "number" ? value : 2_500;
-  } catch {
-    return 2_500;
-  }
-}
+import { chatEssenceContext } from "./essenceContext.js";
 import { withObservationContext } from "../lib/contextObservability.js";
 import { selectSkillsByJev } from "../lib/memorySkillsJev.js";
 import { triggerSkillNames, skillsByDescription, learnSkillTriggers } from "../lib/skillTriggers.js";
@@ -296,7 +276,7 @@ export async function chatSystemPrompt(role:string, mode:ChatWorkMode, cwd:strin
 }
 
 export function chatTurnContextData(role:string, mode:ChatWorkMode, chatId?:string, fileOnly=false):string {
- const journal=chatId ? essencePromptBlock(recentEssence(chatId,role,essencePromptEntries()),{maxChars:essencePromptMaxChars()}) : "";
+ const journal=chatId ? chatEssenceContext(chatId,role) : "";
  return [fileOnly ? "Режим: "+mode : chatModePromptBlock(mode),journal].filter(Boolean).join("\n\n");
 }
 

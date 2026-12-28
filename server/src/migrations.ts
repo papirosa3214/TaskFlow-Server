@@ -8308,6 +8308,17 @@ const migrations: Migration[] = [
   { id: "288_model_retirements", description: "Подтверждённое отключение конкретной модели, без повторных вызовов", up: () => {
     db.exec(MODEL_RETIREMENT_SCHEMA);
   } },
+  { id: "289_chat_essence_attempts", description: "Последняя реальная попытка журнала смыслов по чату и роли, без дублирования тезисов", up: () => {
+    db.exec(`CREATE TABLE IF NOT EXISTS chat_essence_attempts(
+      chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+      role_id TEXT NOT NULL,
+      model TEXT NOT NULL,
+      attempted_at TEXT NOT NULL,
+      outcome TEXT NOT NULL CHECK(outcome IN ('running','success','error')),
+      error_code TEXT,
+      PRIMARY KEY(chat_id,role_id)
+    );`);
+  } },
 ];
 /**
  * Опции прогона миграций.

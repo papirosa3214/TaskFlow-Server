@@ -1,3 +1,4 @@
+import { chatEssencePanel } from "../runtime/essenceBatch.js";
 import {mergeReadEvidence} from "../runtime/sessionReadEvidence.js";
 import {readWorkspaceState} from "./chat-workspace.js";
 import {isRemoteThreadOwner,remoteThreadPilotEnabled,remoteThreadState,remoteThreadEnvironments,remoteWorkspaceListing} from "../runtime/remoteThreadAccess.js";
@@ -679,6 +680,14 @@ export async function registerChatsRoutes(app: FastifyInstance): Promise<void> {
   // память — тезисы и причины из журнала; сырой архив остаётся в сообщениях и
   // ищется инструментом, когда нужна точная формулировка. Повторный вызов
   // ничего не дублирует: у выгруженных записей стоит memory_synced_at.
+  app.get<{Params:{id:string}}>("/api/threads/:id/essence", { preHandler: authPre }, async (req: any, reply) => {
+    if (!isOwner(req.userId) || roleFromUserId(req.userId)) return reply.code(403).send({error:"Журнал видит владелец"});
+    if (!db.prepare("SELECT 1 FROM chats c JOIN chat_members m ON m.chat_id=c.id WHERE c.id=? AND m.member_id=?")
+      .get(req.params.id,req.userId)) return reply.code(404).send({error:"Чат не найден"});
+    reply.header("Cache-Control", "no-store");
+    return chatEssencePanel(req.params.id);
+  });
+
   app.post("/api/threads/:id/essence/export", { preHandler: authPre }, async (req: any, reply) => {
     const me = db.prepare("SELECT role FROM users WHERE id = ?").get(req.userId) as { role?: string } | undefined;
     if (me?.role !== "owner") {

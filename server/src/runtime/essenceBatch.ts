@@ -16,6 +16,8 @@
 import db from "../db.js";
 import { getSetting } from "../lib/serverSettings.js";
 import { appendEssence } from "./essenceJournal.js";
+import { essenceAttempt, essenceAttemptError, startEssenceAttempt, finishEssenceAttempt } from "./essenceAttemptState.js";
+import { chatEssenceContext } from "./essenceContext.js";
 import { askFreeEssenceModel } from "./essenceFreeModel.js";
 import {
   buildEssenceUserPrompt,
@@ -29,6 +31,8 @@ import {
 const OLLAMA_URL = (process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434").replace(/\/+$/, "");
 const ESSENCE_MODEL = process.env.OLLAMA_ESSENCE_MODEL || "qwen3.5:9b";
 const ESSENCE_MODEL_REF = (process.env.TASKFLOW_ESSENCE_MODEL_REF || "").trim();
+const MODEL_REF = ESSENCE_MODEL_REF || `ollama/${ESSENCE_MODEL}`;
+const NEW_MESSAGES_FILTER = "cm.chat_id = ? AND cm.rowid > ? AND cm.is_session_marker = 0 AND COALESCE(cm.message_type, '') <> 'system'";
 const TAKE_MESSAGES = 60; // ограничение чтения; модель получает только начала порций, до 8 000 символов
 
 /**
@@ -107,9 +111,7 @@ export async function maybeDistillEssence(input: { chatId: string; role: string 
         `SELECT cm.rowid AS rowid, cm.text AS text, u.role AS role
            FROM chat_messages cm
            LEFT JOIN users u ON u.id = cm.from_user_id
-          WHERE cm.chat_id = ? AND cm.rowid > ?
-            AND cm.is_session_marker = 0
-            AND COALESCE(cm.message_type, '') <> 'system'
+          WHERE ${NEW_MESSAGES_FILTER}
           ORDER BY cm.rowid ASC
           LIMIT ?`,
       )
@@ -133,11 +135,13 @@ export async function maybeDistillEssence(input: { chatId: string; role: string 
     if (!batch.coveredMessages) return 0;
     // Холод начинается ДО вызова: даже при 429/404 следующий ход не долбит провайдера.
     lastRunAt.set(key, Date.now());
+    startEssenceAttempt(input.chatId, input.role, MODEL_REF);
     const answer = ESSENCE_MODEL_REF
       ? await askFreeEssenceModel(ESSENCE_MODEL_REF, ESSENCE_SYSTEM_PROMPT, batch.prompt)
       : await askLocalModel(ESSENCE_SYSTEM_PROMPT, batch.prompt);
     const summary = parseEssenceAnswer(answer);
     if (!summary) {
+      finishEssenceAttempt(input.chatId, input.role, "empty_answer");
       console.warn("[essence] модель не дала ни одной строки журнала; водяной знак не изменён");
       return 0;
     }
@@ -151,11 +155,45 @@ export async function maybeDistillEssence(input: { chatId: string; role: string 
       messagesCovered: batch.coveredMessages,
       coveredThroughRowid: covered,
     });
+    finishEssenceAttempt(input.chatId, input.role, result ? null : "journal_write");
     return result ? batch.coveredMessages : 0;
   } catch (error) {
-    console.warn("[essence] сборка журнала не прошла:", error);
+    finishEssenceAttempt(input.chatId, input.role, essenceAttemptError(error));
+    console.warn("[essence] сборка журнала не прошла:", essenceAttemptError(error));
     return 0;
   } finally {
     inFlight.delete(key);
   }
+}
+
+/** Снимок для владельца: не запускает сборку, не обращается к модели. */
+export function chatEssencePanel(chatId: string) {
+  const roles = db.prepare(`SELECT r.role,COALESCE((SELECT name FROM users WHERE role_key=r.role ORDER BY id LIMIT 1),r.role) AS name FROM (
+    SELECT u.role_key AS role FROM chat_members m JOIN users u ON u.id=m.member_id
+      WHERE m.chat_id=? AND u.type='ai' AND u.role_key IS NOT NULL AND u.role_key <> ''
+    UNION SELECT role_id FROM chat_essence WHERE chat_id=?
+    UNION SELECT role_id FROM chat_essence_attempts WHERE chat_id=?
+  ) r ORDER BY r.role`).all(chatId, chatId, chatId) as {role:string;name:string}[];
+  const enabled = batchEnabled();
+  const minimum = minMessages();
+  const cooldown = cooldownMs();
+  return { roles: roles.map(({role,name})=>{
+    const attempt = essenceAttempt(chatId,role);
+    const pending = db.prepare(`SELECT COUNT(*) AS n FROM chat_messages cm WHERE ${NEW_MESSAGES_FILTER}`)
+      .get(chatId,essenceWatermark(chatId,role)) as {n:number};
+    const totals = db.prepare(`SELECT COUNT(*) AS entries,COUNT(CASE WHEN memory_synced_at IS NOT NULL AND memory_record_id IS NOT NULL THEN 1 END) AS synced,
+      MAX(CASE WHEN source='turn' THEN created_at END) AS last_success_at
+      FROM chat_essence WHERE chat_id=? AND role_id=?`).get(chatId,role) as {entries:number;synced:number;last_success_at:string|null};
+    const status = attempt?.outcome === "running" ? "working" : !enabled ? "disabled"
+      : !attempt || attempt.model !== MODEL_REF ? "unknown" : attempt.outcome === "error" ? "error" : "waiting";
+    const lastRun = lastRunAt.get(`${chatId}|${role}`);
+    const reason = pending.n < minimum ? "messages" : lastRun !== undefined && Date.now()-lastRun < cooldown ? "cooldown" : "next_turn";
+    return {
+      role,name,status,model:MODEL_REF,last_attempt_at:attempt?.attempted_at??null,
+      last_attempt_model:attempt?.model??null,error:attempt?.error_code??null,
+      last_success_at:totals.last_success_at===null?null:totals.last_success_at.replace(" ","T")+"Z",
+      pending_messages:pending.n,min_messages:minimum,cooldown_minutes:cooldown/60_000,waiting_reason:reason,
+      entries:totals.entries,synced:totals.synced,prompt:chatEssenceContext(chatId,role),
+    };
+  }) };
 }

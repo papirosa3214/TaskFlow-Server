@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 const mocks=vi.hoisted(()=>({remote:vi.fn<()=>Promise<string>>(),append:vi.fn(()=> "record"), settings:vi.fn((key:string)=>key==="essence_batch_enabled"?true: key==="essence_min_messages"?6:10)}));
-vi.mock("../src/db.js",()=>({default:{prepare:(sql:string)=>sql.includes("MAX(covered_through_rowid)")?{get:()=>({mark:0})}:{all:()=>Array.from({length:6},(_,i)=>({rowid:i+1,text:"synthetic "+i,role:i%2?"owner":"role"}))}}}));
+vi.mock("../src/db.js",()=>({default:{prepare:(sql:string)=>sql.includes("INSERT INTO chat_essence_attempts")?{run:()=>({changes:1})}:sql.includes("MAX(covered_through_rowid)")?{get:()=>({mark:0})}:{all:()=>Array.from({length:6},(_,i)=>({rowid:i+1,text:"synthetic "+i,role:i%2?"owner":"role"}))}}}));
 vi.mock("../src/lib/serverSettings.js",()=>({getSetting:mocks.settings}));
 vi.mock("../src/runtime/essenceJournal.js",()=>({appendEssence:mocks.append}));
 vi.mock("../src/runtime/essenceFreeModel.js",()=>({askFreeEssenceModel:mocks.remote}));

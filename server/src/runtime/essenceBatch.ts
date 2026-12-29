@@ -54,6 +54,8 @@ const cooldownMs = (): number => {
 
 const inFlight = new Set<string>();
 const lastRunAt = new Map<string, number>();
+const MAX_BACKGROUND_RETRIES=3;
+let retryPassRunning=false;
 
 interface MessageRow {
   rowid: number;
@@ -99,7 +101,7 @@ async function askLocalModel(system: string, user: string): Promise<string> {
  * Один вызов: собрать тезисы из новых сообщений чата, если накопилось.
  * Возвращает число записанных сообщений или 0, если вызов не состоялся.
  */
-export async function maybeDistillEssence(input: { chatId: string; role: string }): Promise<number> {
+export async function maybeDistillEssence(input: { chatId: string; role: string; retryCount?:number }): Promise<number> {
   const key = `${input.chatId}|${input.role}`;
   if (!batchEnabled()) return 0;
   if (inFlight.has(key)) return 0;
@@ -135,7 +137,7 @@ export async function maybeDistillEssence(input: { chatId: string; role: string 
     if (!batch.coveredMessages) return 0;
     // Холод начинается ДО вызова: даже при 429/404 следующий ход не долбит провайдера.
     lastRunAt.set(key, Date.now());
-    startEssenceAttempt(input.chatId, input.role, MODEL_REF);
+    startEssenceAttempt(input.chatId, input.role, MODEL_REF,input.retryCount??0);
     const answer = ESSENCE_MODEL_REF
       ? await askFreeEssenceModel(ESSENCE_MODEL_REF, ESSENCE_SYSTEM_PROMPT, batch.prompt)
       : await askLocalModel(ESSENCE_SYSTEM_PROMPT, batch.prompt);
@@ -164,6 +166,40 @@ export async function maybeDistillEssence(input: { chatId: string; role: string 
   } finally {
     inFlight.delete(key);
   }
+}
+
+/**
+ * A failed local request never advances the watermark. Recover it independently
+ * of new user turns, with one journal retry in flight and a persisted budget.
+ * A new user turn may legitimately start a fresh batch after the usual pause.
+ * Do not turn the optional external/free route into background model traffic.
+ */
+export async function retryFailedEssencePass():Promise<number> {
+  if(ESSENCE_MODEL_REF || !batchEnabled() || retryPassRunning || inFlight.size) return 0;
+  retryPassRunning=true;
+  try {
+    const cutoff=new Date(Date.now()-Math.max(60_000,cooldownMs())).toISOString();
+    const row=db.prepare(`SELECT a.chat_id,a.role_id,a.retry_count FROM chat_essence_attempts a
+      JOIN chats c ON c.id=a.chat_id
+      WHERE a.model=? AND a.outcome='error' AND a.retry_eligible=1 AND a.retry_count<?
+        AND a.attempted_at<=? AND c.closed_at IS NULL AND c.archived_at IS NULL
+        AND EXISTS(SELECT 1 FROM chat_members m JOIN users u ON u.id=m.member_id
+          WHERE m.chat_id=a.chat_id AND u.role_key=a.role_id)
+        AND NOT EXISTS(SELECT 1 FROM chat_message_queue q WHERE q.chat_id=a.chat_id
+          AND q.status IN ('pending','picked') AND julianday(q.updated_at)>julianday('now','-5 minutes'))
+        AND (SELECT COUNT(*) FROM chat_messages cm WHERE cm.chat_id=a.chat_id
+          AND cm.rowid>COALESCE((SELECT MAX(e.covered_through_rowid) FROM chat_essence e WHERE e.chat_id=a.chat_id AND e.role_id=a.role_id),0)
+          AND cm.is_session_marker=0 AND COALESCE(cm.message_type,'')<>'system')>=?
+      ORDER BY a.attempted_at DESC LIMIT 1`).get(MODEL_REF,MAX_BACKGROUND_RETRIES,cutoff,minMessages()) as {chat_id:string;role_id:string;retry_count:number}|undefined;
+    if(!row)return 0;
+    return await maybeDistillEssence({chatId:row.chat_id,role:row.role_id,retryCount:row.retry_count+1});
+  }finally{retryPassRunning=false;}
+}
+
+export function startEssenceRetry(intervalMs=60_000):()=>void {
+  const timer=setInterval(()=>{void retryFailedEssencePass().catch(()=>console.warn("[essence] повтор локального журнала не прошёл"));},intervalMs);
+  timer.unref?.();
+  return ()=>clearInterval(timer);
 }
 
 /** Снимок для владельца: не запускает сборку, не обращается к модели. */

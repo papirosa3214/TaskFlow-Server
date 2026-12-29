@@ -16,6 +16,7 @@
 import db from "../db.js";
 import { getSetting } from "../lib/serverSettings.js";
 import { keepAliveFor } from "../lib/localModels.js";
+import {localPriorityHeaders} from "../lib/ollamaProfile.js";
 import { appendEssence } from "./essenceJournal.js";
 import { essenceAttempt, essenceAttemptError, startEssenceAttempt, finishEssenceAttempt } from "./essenceAttemptState.js";
 import { chatEssenceContext } from "./essenceContext.js";
@@ -96,7 +97,7 @@ async function askLocalModel(system: string, user: string): Promise<string> {
   const context=await residentEssenceContext();
   const response = await fetch(`${OLLAMA_URL}/api/chat`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...localPriorityHeaders("background") },
     body: JSON.stringify({
       model: ESSENCE_MODEL,
       ...keepAliveFor(ESSENCE_MODEL),

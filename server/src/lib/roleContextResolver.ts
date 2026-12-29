@@ -309,15 +309,7 @@ function readOriginal(layer: LayerSpec, role: string, ownerId?: string): string 
       try { return roleAgentsText(role); } catch { return ""; }
     }
     case "rules": {
-      // AGENT_RULES — массив строк; для слоя контекста склеиваем в один
-      // текст с буллет-точкой, как это делал сам AGENT_RULES.map раньше
-      // (см. inProcessRun.ts:438, 461 в дизайне). Один элемент массива
-      // (ROLE_REPORT_INSTRUCTION) сам хранит \n-переносы внутри — иначе
-      // после префикса "- " правило развалится на голые абзацы: тест
-      // «composeLayer для rules возвращает текст с буллет-точкой для
-      // AGENT_RULES» проверяет, что каждая непустая строка начинается с
-      // "- ". Поэтому сначала разворачиваем вложенные \n до построчного
-      // списка, затем каждой строке добавляем префикс.
+      // Разворачиваем многострочные правила для отображения слоя контекста.
       const flat: string[] = [];
       for (const item of AGENT_RULES) {
         const lines = String(item).split("\n");

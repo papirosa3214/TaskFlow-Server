@@ -33,7 +33,7 @@ import {coordinationActivity,markLiveSubagentCard,traceCoordination} from "./cha
 import crypto from "node:crypto";
 import { sourcedChatBlocks, type ChatBlock } from "../lib/chatBlocks.js";
 import { liveDeltaOps, type LiveView } from "./chatLiveDelta.js";
-import {t3ActionLink,type T3ActionLink} from "../lib/chatV1/t3ActionLink.js";
+import {isT3ActionTool,t3ActionLink,type T3ActionLink} from "../lib/chatV1/t3ActionLink.js";
 import { broadcastToUsers } from "../ws.js";
 import { ChatV1LivePublisher } from "./chatV1Live.js";
 import {
@@ -833,7 +833,7 @@ export class LiveTurn {
     } else if (e.type === "tool_execution_update") {
       this.captureBatchCalls(e.partialResult);
       const step=this.items.find(it=>it.kind==="step"&&it.id===e.toolCallId);
-      if(step?.kind==="step"&&step.status==="running"&&["taskflow_t3_delegate","taskflow_t3_delegation_status"].includes(step.tool)){
+      if(step?.kind==="step"&&step.status==="running"&&isT3ActionTool(step.tool)){
         const link=t3ActionLink((e.partialResult as {details?:unknown}|undefined)?.details);
         if(link&&JSON.stringify(step.t3_link)!==JSON.stringify(link)){
           step.t3_link=link;
@@ -865,7 +865,7 @@ export class LiveTurn {
             ? JSON.stringify({status:"error",message:clip(redactSecrets(output || "Скрипт не выполнен"))})
             : output ? redactSecrets(output) : undefined;
         } else step.output=ioOutput(e.result);
-        if(["taskflow_t3_delegate","taskflow_t3_delegation_status"].includes(step.tool)){
+        if(isT3ActionTool(step.tool)){
           const link=t3ActionLink((e.result as {details?:unknown}|undefined)?.details);
           if(link)step.t3_link=link;
         }

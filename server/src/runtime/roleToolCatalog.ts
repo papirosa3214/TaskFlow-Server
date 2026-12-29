@@ -1,3 +1,4 @@
+import {isT3ActionTool,t3ActionLink} from "../lib/chatV1/t3ActionLink.js";
 import {canonicalToolName} from "./toolNameAliases.js";
 import type { ChatWorkCycle } from "./chatWorkCycle.js";
 import db from "../db.js";
@@ -365,7 +366,8 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
    audit("ok");
    turnTrace?.tool(tool.name,"ok",startedAt);
    sdkMistakes.delete(tool.name);
-   const out={content:result?.content??[],details:{operation:tool.name}};
+   const t3Link=isT3ActionTool(tool.name)?t3ActionLink(result?.details):undefined;
+   const out={content:result?.content??[],details:{operation:tool.name,...(t3Link??{})}};
    if(write)toolRequestStore.finish(context.actor,requestId!,"succeeded",out);
    return out;
   }catch(error){

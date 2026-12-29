@@ -316,3 +316,11 @@ it("advertises canonical delegation names without legacy duplicate tools",()=>{
  expect(names).toContain("taskflow_delegate");expect(names).toContain("taskflow_delegate_steer");
  expect(names).not.toContain("taskflow_call_role");expect(names).not.toContain("taskflow_call_role_steer");
 });
+
+it("native T3 metadata is forwarded only through the typed allowlist",async()=>{
+ const link={hostId:"vm",threadId:"taskflow:thread:"+"a".repeat(64),delegationId:"t3:"+"b".repeat(64),providerInstanceId:"pi",model:"fixture",status:"completed",parentChatId:"parent-fixture",childThreadId:"taskflow:thread:"+"a".repeat(64)};
+ const adapter={name:"taskflow_t3_delegation_status",description:"T3 status",parameters:Type.Object({}),execute:async()=>({content:[],details:{...link,secret:"synthetic-not-forwarded"}})};
+ const catalog=buildRoleToolCatalog({role:"secretary",mode:"work",runId:"typed-link",chatId:"parent-fixture",messageId:"message"},[adapter]);
+ const result:any=await catalog.customTools.find(tool=>tool.name===adapter.name)!.execute("typed",{});
+ expect(result.details).toEqual({operation:adapter.name,...link});expect(result.details).not.toHaveProperty("secret");
+});

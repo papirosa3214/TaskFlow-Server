@@ -371,9 +371,9 @@ it("owner delegate-only voice mode launches the same text Assistant branch, not 
     expect(branch.parameters.properties.delegation).toBeUndefined();
     expect(branch.parameters.properties.model).toBeUndefined();
     expect(branch.description).not.toContain("Сначала согласуй");
-    const loader=await runVoiceTool(OWNER_ID,"taskflow_tools",{names:["taskflow_call_role","taskflow_tasks"]},context);
+    const loader=await runVoiceTool(OWNER_ID,"taskflow_tools",{names:["taskflow_delegate","taskflow_tasks"]},context);
     expect((loader as any).tools.map((t:any)=>t.name).sort()).toEqual(manifest.map(t=>t.name).sort());
-    await expect(runVoiceTool(OWNER_ID,"taskflow_call_role",{role:"researcher",question:"Не запускать"},context)).rejects.toThrow(/текстовому Помощнику/);
+    await expect(runVoiceTool(OWNER_ID,"taskflow_delegate",{role:"researcher",question:"Не запускать"},context)).rejects.toThrow(/текстовому Помощнику/);
     await expect(runVoiceTool("not-owner","taskflow_chat_open_branch",{brief:BRIEF},context)).rejects.toThrow(/владелец/);
     const receipt=await runVoiceTool(OWNER_ID,"taskflow_chat_open_branch",{brief:"Проверь, как работают напоминания"},context);
     expect(receipt.ok).toBe(true);

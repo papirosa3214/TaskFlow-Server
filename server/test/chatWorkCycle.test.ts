@@ -88,7 +88,7 @@ describe("рабочий цикл чата", () => {
     state.item = "a";
     let release!: () => void;
     const pending = call(
-      "taskflow_call_role",
+      "taskflow_delegate",
       {},
       () =>
         new Promise<void>((resolve) => {
@@ -117,14 +117,14 @@ it("проверяет выбор делегирования и не прини�
   const schedule = vi.fn(),
     started = vi.fn();
   const runner = new ChatWorkCycle(() => state, { schedule, started });
-  runner.operations([{ name: "taskflow_call_role", description: "", parameters: {}, execute: vi.fn() }]);
+  runner.operations([{ name: "taskflow_delegate", description: "", parameters: {}, execute: vi.fn() }]);
   const items = [{ id: "a" }, { id: "b" }];
   await expect(runner.run("taskflow_work_plan", { items }, async () => {})).rejects.toThrow("delegate_items");
   await runner.run("taskflow_work_plan", { items, delegate_items: ["a"] }, async () => {
     state.item = "a";
   });
   expect(schedule).toHaveBeenCalledWith(["a"]);
-  await runner.run("taskflow_call_role", {}, async () => ({ details: { room_chat_id: "child" } }));
+  await runner.run("taskflow_delegate", {}, async () => ({ details: { room_chat_id: "child" } }));
   expect(started).toHaveBeenCalledWith("a", "child");
   state.pending = true;
   await call("read");

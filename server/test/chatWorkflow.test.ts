@@ -166,7 +166,7 @@ it("отказывает в замене до вызова занятого др
   ];
   const cycle = new ChatWorkCycle(() => snap, undefined, undefined, fresh());
   const execute = vi.fn(async () => ({ details: { room_chat_id: "wrong-room" } }));
-  await expect(cycle.run("taskflow_call_role", { role: "qa", replaces: "analyst" }, execute)).rejects.toThrow(
+  await expect(cycle.run("taskflow_delegate", { role: "qa", replaces: "analyst" }, execute)).rejects.toThrow(
     "друг",
   );
   expect(execute).not.toHaveBeenCalled();

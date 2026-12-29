@@ -25,14 +25,14 @@ beforeAll(async()=>{
 afterAll(async()=>{await app?.close();vi.unstubAllGlobals();});
 it("direct names only; writes and delegation absent in plan, no host escape",()=>{
  const names=scopedAssistantServiceTools(ctx()).map(t=>t.name);
- for(const name of ["taskflow_library","taskflow_kb_search","taskflow_doc_read","taskflow_doc_write","taskflow_recall","taskflow_remember","taskflow_skills","taskflow_use_skill","taskflow_call_role","taskflow_call_role_steer","taskflow_chat_read","taskflow_tool_result","taskflow_chat_share_material","taskflow_ask_user_question","taskflow_logs","taskflow_diagnose"])expect(names).toContain(name);
+ for(const name of ["taskflow_library","taskflow_kb_search","taskflow_doc_read","taskflow_doc_write","taskflow_recall","taskflow_remember","taskflow_skills","taskflow_use_skill","taskflow_delegate","taskflow_delegate_steer","taskflow_chat_read","taskflow_tool_result","taskflow_chat_share_material","taskflow_ask_user_question","taskflow_logs","taskflow_diagnose"])expect(names).toContain(name);
  expect(new Set(names).size).toBe(names.length);
  expect(names.some(n=>n==="taskflow"||n==="taskflow_tools"||n==="taskflow_batch"||n.startsWith("taskflow_host"))).toBe(false);
  const plan=scopedAssistantServiceTools({...ctx(),mode:"plan"}).map(t=>t.name);
  expect(plan).toContain("taskflow_doc_read");expect(plan).toContain("taskflow_tool_result");
- expect(plan).not.toContain("taskflow_doc_write");expect(plan).not.toContain("taskflow_remember");expect(plan).not.toContain("taskflow_call_role");
+ expect(plan).not.toContain("taskflow_doc_write");expect(plan).not.toContain("taskflow_remember");expect(plan).not.toContain("taskflow_delegate");
  const continuation=scopedAssistantServiceTools({...ctx(),continuation:true}).map(t=>t.name);
- expect(continuation).toContain("taskflow_doc_write");expect(continuation).not.toContain("taskflow_call_role");
+ expect(continuation).toContain("taskflow_doc_write");expect(continuation).not.toContain("taskflow_delegate");
 });
 it("agents advertises exact enabled role keys and unknown role hints use the real tool",async()=>{
  const runner=vi.fn(async()=>({text:"fixture",sessionId:"fake-child"}));
@@ -41,7 +41,7 @@ it("agents advertises exact enabled role keys and unknown role hints use the rea
  expect(agents.доступные_вызовы).toEqual(expect.arrayContaining([expect.objectContaining({role_key:"researcher"})]));
  expect(agents.доступные_вызовы.map((r:any)=>r.role_key)).not.toContain("secretary");
  expect(agents.участники).toEqual(expect.arrayContaining([expect.objectContaining({role_key:"researcher"})]));
- const call=tools.find(t=>t.name==="taskflow_call_role")!;
+ const call=tools.find(t=>t.name==="taskflow_delegate")!;
  const error=await call.execute("invalid-call",{role:"infra_engineer",question:"Проверь сеть"}).then(()=>"",e=>String(e.message));
  expect(error).toContain("taskflow_agents");
  expect(error).not.toContain("taskflow_team_read");
@@ -120,7 +120,7 @@ it("direct role call reaches the actual child-room runner and its result is read
  const runner=vi.fn(async()=>({text:"Вывод исследователя: проверенный результат.",sessionId:"fake-child-session"}));
  try{
   const tools=scopedAssistantServiceTools(ctx(),runner);
-  const started=await tools.find(t=>t.name==="taskflow_call_role")!.execute("child-call",{role:"researcher",question:"Проверь репозиторий и сделай вывод"});
+  const started=await tools.find(t=>t.name==="taskflow_delegate")!.execute("child-call",{role:"researcher",question:"Проверь репозиторий и сделай вывод"});
   expect(started.details.started).toBe(true);
   await pendingRoleCallRuns();
   expect(runner).toHaveBeenCalledTimes(1);
@@ -169,10 +169,10 @@ it("T3 delegation is scoped to the owner's Assistant thread, idempotent and uses
   }
   expect(launch).not.toHaveBeenCalled();
   providers.mockResolvedValueOnce([{...availableProvider,status:"warning"}]);
-  const orchestrate=tools.find(t=>t.name==="taskflow_call_role")!;
+  const orchestrate=tools.find(t=>t.name==="taskflow_delegate")!;
   const {text,...external}=args;
   const unified=await orchestrate.execute("call-a",{external,question:text});
-  expect(unified.details.operation).toBe("taskflow_call_role");
+  expect(unified.details.operation).toBe("taskflow_delegate");
   const result=out(unified);
   expect(result).toMatchObject({hostId:"vm",parentChatId:chatId,childThreadId:launched?.threadId,threadId:launched?.threadId,status:"completed",result:"Exact T3 answer"});
   const persisted=db.prepare("SELECT result FROM role_tool_requests WHERE actor='u-secretary' AND id=?").get(result.delegationId) as {result:string};

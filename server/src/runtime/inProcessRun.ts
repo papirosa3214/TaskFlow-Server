@@ -666,7 +666,7 @@ export function taskflowTools(role: string, model: string | null, taskId?: strin
         return plan;
       }),
     T("taskflow_work_item_submit", role === "secretary" && chatContext && !subtaskId ? "Сдать любой пункт по item_id: outcome done (по факту выполнения, result желательно до 400 символов, длинный сохраняется), blocked (block_type и причина), cancelled (отменён владельцем, reason; не выдавай за выполненный). Прямой порядок не обязателен, проверяющий сообщает о пропусках после ответа. Для отмены нескольких пунктов одним вызовом используй taskflow_work_plan." : "Сдать текущий пункт чатового чек-листа: result — 1–2 предложения, что сделано, не длиннее 400 символов (длиннее сервер отклонит; подробности — комментарием в чат или документом). Сервер отметит пункт и только после этого выдаст следующий. Пункт — законченный результат, а не вызов инструмента; пункт вне очереди не принимается. Пункт заблокирован — outcome blocked и block_type (dependency | needs_input | capability | transient).",
-      Type.Object({item_id:Type.String(),result:Type.Optional(Type.String({description:role === "secretary" && chatContext && !subtaskId ? "Что сделано: желательно 1–2 предложения до 400 символов; длинный текст сохраняется" : "Что сделано: 1–2 предложения, до 400 символов — длиннее сервер отклонит"})),outcome:Type.Optional(Type.Union([Type.Literal("done"),Type.Literal("blocked"),...(!subtaskId && role==="secretary" && chatContext?[Type.Literal("cancelled")]:[])])),block_type:Type.Optional(Type.String({description:"При blocked: dependency, needs_input, capability или transient"})),reason:Type.Optional(Type.String()),role:Type.Optional(Type.String({description:"Ключ вызванной тобой роли (taskflow_call_role): сдать или заблокировать пункт её плана по её результату"}))}),
+      Type.Object({item_id:Type.String(),result:Type.Optional(Type.String({description:role === "secretary" && chatContext && !subtaskId ? "Что сделано: желательно 1–2 предложения до 400 символов; длинный текст сохраняется" : "Что сделано: 1–2 предложения, до 400 символов — длиннее сервер отклонит"})),outcome:Type.Optional(Type.Union([Type.Literal("done"),Type.Literal("blocked"),...(!subtaskId && role==="secretary" && chatContext?[Type.Literal("cancelled")]:[])])),block_type:Type.Optional(Type.String({description:"При blocked: dependency, needs_input, capability или transient"})),reason:Type.Optional(Type.String()),role:Type.Optional(Type.String({description:"Ключ вызванной тобой роли (taskflow_delegate): сдать или заблокировать пункт её плана по её результату"}))}),
       async (p) => {
         if (!chatContext?.chatId) throw new ToolError("Сдача пункта относится к чатовому ходу: в карточке шаг сдают через taskflow_subtask_done");
         const body: Json = { item_id: p.item_id, outcome: p.outcome ?? "done" };
@@ -1788,7 +1788,7 @@ try {
     taskflow_team_read: { kind: "read", target: "состав команды" },
     taskflow_projects: { kind: "read", target: "проекты" },
     taskflow_consult: { kind: "run", target: "консультацию" },
-    taskflow_call_role: { kind: "run", target: "обращение к роли" },
+    taskflow_delegate: { kind: "run", target: "обращение к роли" },
     taskflow_calendar_events: { kind: "read", target: "календарь" },
     taskflow_thread_send: { kind: "edit", target: "сообщение в чат" },
     taskflow_chat_share_material: { kind: "attach", target: "материал в чат" },

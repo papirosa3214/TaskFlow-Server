@@ -76,7 +76,7 @@ Assistant or iOS integration.
 ## Delegation from the ordinary Assistant thread (MAK-444)
 
 The configured host opt-in enables external orchestration through
-`taskflow_call_role` with `external` selection from `taskflow_t3_discover`
+`taskflow_delegate` with `external` selection from `taskflow_t3_discover`
 (hosts/projects/providers/models). `question` is the bounded assignment.
 `taskflow_t3_delegate` remains a compatible entrypoint into the same launch
 implementation and durable operation ledger. `taskflow_t3_delegation_status`

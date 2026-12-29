@@ -934,7 +934,7 @@ export async function registerChatsRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // Комнаты вызова роли сессии (владелец 28.10.2026): роли, вызванные
-  // инструментом taskflow_call_role, работают в своих комнатах-ветках.
+  // инструментом taskflow_delegate, работают в своих комнатах-ветках.
   // В списке сессий их нет (см. GET /api/threads) — они живут в боковой
   // панели сессии: по ролям, со статусом (открыта / завершена / сбой).
   app.get<{ Params: { id: string } }>(

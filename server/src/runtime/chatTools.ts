@@ -160,7 +160,7 @@ export function chatTools(role: string, ownerContext?: {chatId:string;messageId:
           "упёрлись, нужен владелец": tasks.filter((t) => t.agent_state === "blocked").map(short),
         };
       }),
-    T("taskflow_agents", "Кто есть в команде и кто сейчас на связи. Для taskflow_call_role бери точный role_key только из доступные_вызовы; это включённые роли, кроме тебя. Наличие ключа не означает, что роль сейчас свободна или вызов согласован. Не придумывай ключи и не заменяй отсутствующего специалиста самовольно.", None, async () => ({
+    T("taskflow_agents", "Кто есть в команде и кто сейчас на связи. Для taskflow_delegate бери точный role_key только из доступные_вызовы; это включённые роли, кроме тебя. Наличие ключа не означает, что роль сейчас свободна или вызов согласован. Не придумывай ключи и не заменяй отсутствующего специалиста самовольно.", None, async () => ({
       // Put the authoritative call keys before the broader team list so ordinary result caps preserve them.
       доступные_вызовы: roleCallTargets(role),
       участники: ((await asRole(role, "GET", "/api/agents")) as any[]).map((a) => ({

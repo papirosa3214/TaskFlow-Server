@@ -52,12 +52,12 @@ export function scopedAssistantServiceTools(input:Context&{chatId:string;message
  const authorize=catalogAuthorize({role:input.role,executionMode:"chat"});
  const context:Context={...input,executionMode:"chat",authorize};
  const skillReads=new Set<string>(),skillBudget=createSkillCallBudget();
- const childRead:Tool={name:"taskflow_chat_read",description:"Прочитать итог и последние сообщения вызванной роли из её дочернего треда. Передай chat_id из taskflow_call_role. Не читает посторонние чаты.",
+ const childRead:Tool={name:"taskflow_chat_read",description:"Прочитать итог и последние сообщения вызванной роли из её дочернего треда. Передай chat_id из taskflow_delegate. Не читает посторонние чаты.",
   parameters:Type.Object({chat_id:Type.String(),limit:Type.Optional(Type.Integer({minimum:1,maximum:8}))}),
   async execute(_id,args){
    const room=db.prepare(`SELECT call_state FROM chats c WHERE c.id=? AND c.call_role_id IS NOT NULL AND COALESCE(c.branch_of_chat_id,c.parent_chat_id)=?
      AND EXISTS(SELECT 1 FROM chat_members m WHERE m.chat_id=c.id AND m.member_id=?)`).get(args.chat_id,input.chatId,input.actor) as {call_state:string}|undefined;
-   if(!room)throw Error("Укажи ID дочерней сессии из ответа taskflow_call_role; чужие чаты недоступны.");
+   if(!room)throw Error("Укажи ID дочерней сессии из ответа taskflow_delegate; чужие чаты недоступны.");
    const rows=db.prepare(`SELECT id,from_user_id,text,created_at FROM chat_messages WHERE chat_id=? AND COALESCE(is_session_marker,0)=0 ORDER BY created_at DESC,rowid DESC LIMIT ?`)
      .all(args.chat_id,args.limit??4).reverse();
    return {content:[{type:"text",text:JSON.stringify({chat_id:args.chat_id,state:room.call_state,messages:rows})}]};

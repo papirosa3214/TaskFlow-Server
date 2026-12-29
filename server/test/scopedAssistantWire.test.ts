@@ -95,7 +95,7 @@ it.skipIf(process.platform!=="linux")("real ordinary chat sends scoped Pi tools 
    expect(seen).toHaveLength(8);
    expect(fakeMcp).toHaveBeenCalledTimes(1);
    const filesystem=["bash","edit","grep","read","taskflow_change_scope","write"];
-   const services=["taskflow_integration_call","taskflow_integrations","taskflow_tool_result","taskflow_library","taskflow_doc_write","taskflow_doc_read","taskflow_recall","taskflow_remember","taskflow_call_role","taskflow_skills","taskflow_use_skill"];
+   const services=["taskflow_integration_call","taskflow_integrations","taskflow_tool_result","taskflow_library","taskflow_doc_write","taskflow_doc_read","taskflow_recall","taskflow_remember","taskflow_delegate","taskflow_skills","taskflow_use_skill"];
    for(const [index,request] of seen.entries()){
     if(index<3){
      const read=request.tools.find((t:any)=>t.function.name==="read").function;

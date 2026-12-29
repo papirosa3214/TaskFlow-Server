@@ -1,3 +1,4 @@
+import {canonicalToolName} from "./toolNameAliases.js";
 import { modeAllowsTool, type ChatWorkMode } from "./chatWorkMode.js";
 import { requestText } from "./requestTexts.js";
 import { contextToolAllowed, type ChatExecutionMode } from "./chatExecutionMode.js";
@@ -130,6 +131,7 @@ export function operationRestriction(
   name: string,
   c: Context,
 ): { code: string; message: string } | undefined {
+  name=canonicalToolName(name);
   if (c.authorize && !c.authorize(name))
     return {
       code: "FORBIDDEN",
@@ -843,6 +845,7 @@ request_id и version писать не нужно. Свой request_id пере
  *  на самом деле сделала. */
 function normalizeParams(raw: any, context: Context, id: string): any {
   const p = raw && typeof raw === "object" ? { ...raw } : raw;
+  if(p&&typeof p.operation==="string")p.operation=canonicalToolName(p.operation);
   if (p && p.action === undefined)
     p.action = p.operation !== undefined ? "invoke" : "discover";
   if (p && p.action === "invoke") {
@@ -1200,7 +1203,9 @@ export function createUniversalTaskflow(
       if (write) {
         const current = store.get(context.actor, requestId!);
         if (current) {
-          if (current.scope !== scope || current.hash !== hash)
+          const legacyHash=canonicalToolName(current.operation)===tool.name
+            ? crypto.createHash("sha256").update(stable({operation:current.operation,version:p.version,arguments:args})).digest("hex") : undefined;
+          if (current.scope !== scope || (current.hash !== hash && current.hash !== legacyHash))
             return fail(
               "CONFLICT",
               "Этот request_id уже использован с другим контекстом или аргументами. Для нового действия нужен новый request_id — повтори вызов с другим ключом; старый ключ годится только для повтора ровно того же действия.",

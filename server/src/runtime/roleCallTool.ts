@@ -2,7 +2,7 @@ import { DELEGATION_GUIDANCE, delegationArbiterEnabled, delegationParameter, del
 /**
  * Оркестрация роли или настроенного внешнего агента в дочернем треде.
  *
- * `taskflow_call_role`: role запускает известную роль в дочернем треде;
+ * `taskflow_delegate`: role запускает известную роль в дочернем треде;
  * external переиспользует настроенный T3 и его сохранённую связь с родителем.
  *
  * Правила (все — в коде, а не в промпте):
@@ -23,7 +23,7 @@ import { DELEGATION_GUIDANCE, delegationArbiterEnabled, delegationParameter, del
  *
  * КОРРЕКТИРОВКА НА ХОДУ (владелец 29.10.2026): вызывающая роль может
  * докинуть уточнение работающей роли инструментом
- * `taskflow_call_role_steer`. Уточнение прерывает текущий ход роли (граница
+ * `taskflow_delegate_steer`. Уточнение прерывает текущий ход роли (граница
  * прерывания), наработка уходит в чекпоинт, и ход перезапускается с новым
  * заданием — роль продолжает ту же работу с учётом правки.
  *
@@ -55,9 +55,9 @@ import { isChatRoleLocked } from "./chatSession.js";
 import { finishRun, startRun } from "../lib/runRegistry.js";
 import type { Context, Tool } from "./universalTaskflow.js";
 
-export const ROLE_CALL_TOOL = "taskflow_call_role";
+export const ROLE_CALL_TOOL = "taskflow_delegate";
 /** Уточнение работающей роли. */
-export const ROLE_CALL_STEER_TOOL = "taskflow_call_role_steer";
+export const ROLE_CALL_STEER_TOOL = "taskflow_delegate_steer";
 /** Не больше трёх вызовов роли за один ход вызывающей роли. */
 export const ROLE_CALL_LIMIT = 3;
 /** Сколько раз можно перебить вызванную роль за один вызов. */
@@ -885,7 +885,7 @@ export function createRoleCallSteerTool(context: Context): Tool {
       "деталей вызова роли.",
     parameters: Type.Object({
       question_id: Type.String({
-        description: "question_id вызова роли — из details ответа taskflow_call_role.",
+        description: "question_id вызова роли — из details ответа taskflow_delegate.",
       }),
       text: Type.String({
         description: "Уточнение или корректировка работы вызванной роли.",
@@ -901,7 +901,7 @@ export function createRoleCallSteerTool(context: Context): Tool {
       const text = String(args?.text ?? "").trim();
       if (!questionId) {
         throw new Error(
-          "НУЖЕН question_id: возьми его из details ответа taskflow_call_role (текущий вызов роли).",
+          "НУЖЕН question_id: возьми его из details ответа taskflow_delegate (текущий вызов роли).",
         );
       }
       if (!text) {

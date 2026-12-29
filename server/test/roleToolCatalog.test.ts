@@ -195,7 +195,7 @@ it("session catalogs separate chat and card tools before grouping and loading",(
  expect(chat.activeNames).not.toContain("taskflow_tasks");
  expect(chat.activeNames).not.toContain("taskflow_step");
  expect(chat.activeNames).not.toContain("taskflow_plans");
- for(const name of ["taskflow_thread_send","taskflow_chat_read","taskflow_work_item_submit","taskflow_call_role","taskflow_ask_user_question"]){
+ for(const name of ["taskflow_thread_send","taskflow_chat_read","taskflow_work_item_submit","taskflow_delegate","taskflow_ask_user_question"]){
   expect(card.registeredNames,name).not.toContain(name);
  }
  expect(card.activeNames).not.toContain("taskflow_chats");
@@ -309,3 +309,10 @@ it.each(["openai-completions","anthropic-messages"] as const)("serializes the As
 function availableNames(tools: {name:string}[],...names:string[]):string[]{
  return names.filter(name=>tools.some(tool=>tool.name===name));
 }
+
+it("advertises canonical delegation names without legacy duplicate tools",()=>{
+ const catalog=buildRoleToolCatalog({role:"secretary",mode:"work",runId:"rename",chatId:"parent",messageId:"message"});
+ const names=catalog.operations.map(tool=>tool.name);
+ expect(names).toContain("taskflow_delegate");expect(names).toContain("taskflow_delegate_steer");
+ expect(names).not.toContain("taskflow_call_role");expect(names).not.toContain("taskflow_call_role_steer");
+});

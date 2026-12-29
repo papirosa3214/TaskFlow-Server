@@ -16,7 +16,7 @@ const families = {
   taskflow_notify:taskflow({comment:"comment",ask_owner:"ask_owner",ask_user:"ask_user_question",owner:"notify_owner",owner_urgent:"notify_owner_urgent"}),
   taskflow_routine:{...prefixed("taskflow_routine_","create update pause resume run_now runs preview"),list:"taskflow_routines",get:"taskflow_routine_read"},
   taskflow_rule:taskflow({list:"rules",publish:"rule_publish",ack:"rule_acknowledge"}),
-  taskflow_call:taskflow({consult:"consult",role:"call_role",role_steer:"call_role_steer"}),
+  taskflow_call:taskflow({consult:"consult",role:"delegate",role_steer:"delegate_steer"}),
   taskflow_mail:{...prefixed("taskflow_mail_","accounts trusted list read attachment draft archive spam"),send_owner:"taskflow_mail_send_to_owner"},
   things:prefixed("things_","today inbox upcoming anytime someday list search get show add update complete cancel reopen delete projects areas project_add project_update ui"),
   apple_reminders:prefixed("apple_reminders_","list create complete reschedule"),

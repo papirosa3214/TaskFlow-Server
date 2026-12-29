@@ -107,7 +107,7 @@ async function watch(ctx:Context,api:T3Adapter,link:DelegationLink,signal:AbortS
 export function t3AssistantTools(ctx:Context):Tool[]{
  if(ctx.actor!=="u-secretary"||ctx.role!=="secretary"||!ordinaryRoleThread(ctx.chatId,ctx.actor)||!configured().length)return [];
  const discover:Tool={name:"taskflow_t3_discover",
-  description:"Настроенные внешние агенты T3 Code. section=hosts; projects/providers требуют hostId; models требует также providerInstanceId. offset — следующая страница. Точные значения для taskflow_call_role(external=…), без доступа к паролям.",
+  description:"Настроенные внешние агенты T3 Code. section=hosts; projects/providers требуют hostId; models требует также providerInstanceId. offset — следующая страница. Точные значения для taskflow_delegate(external=…), без доступа к паролям.",
   parameters:Type.Object({section:Type.Union([Type.Literal("hosts"),Type.Literal("projects"),Type.Literal("providers"),Type.Literal("models")]),hostId:Type.Optional(TOKEN),providerInstanceId:Type.Optional(TOKEN),offset:OFFSET}),
   async execute(_id,args,signal){
    assertAssistant(ctx);signal?.throwIfAborted();
@@ -124,7 +124,7 @@ export function t3AssistantTools(ctx:Context):Tool[]{
    return response(page(provider.models.map(m=>({model:m.slug,name:m.name,isDefault:m.isDefault})),args.offset));
   }};
  const status:Tool={name:"taskflow_t3_delegation_status",
-  description:"Статус и результат точного поручения T3 этого треда по delegationId из taskflow_call_role или совместимого taskflow_t3_delegate; offset для продолжения результата. wait=true ждёт его журнал событий в текущем рабочем ходе. Не запускает агента повторно.",
+  description:"Статус и результат точного поручения T3 этого треда по delegationId из taskflow_delegate или совместимого taskflow_t3_delegate; offset для продолжения результата. wait=true ждёт его журнал событий в текущем рабочем ходе. Не запускает агента повторно.",
   parameters:Type.Object({delegationId:TOKEN,offset:OFFSET,wait:Type.Optional(Type.Boolean())}),
   async execute(_id,args,signal= new AbortController().signal,onUpdate){
    assertAssistant(ctx);signal.throwIfAborted();
@@ -136,7 +136,7 @@ export function t3AssistantTools(ctx:Context):Tool[]{
    return response(delegationView(link,record(snapshot.projection),args.offset));
   }};
  const delegate:Tool={name:operation,
-  description:"Совместимый прежний вход внешнего делегирования; для оркестрации используй taskflow_call_role с external. Передай одно ограниченное поручение отдельному реальному агенту T3 Code. Сначала taskflow_t3_discover: hostId, projectId, providerInstanceId, model. Отправляется только text; не передавай секреты/лишний контекст. Не выбирай возможно платную модель без согласия владельца. Точное согласование TaskFlow действует при включённых разрешениях; T3 сохраняет собственную approval-required политику. Дождись итога, затем используй его в ответе владельцу. Повтор того же задания не создаёт новый запуск; для статуса используй delegationId.",
+  description:"Совместимый прежний вход внешнего делегирования; для оркестрации используй taskflow_delegate с external. Передай одно ограниченное поручение отдельному реальному агенту T3 Code. Сначала taskflow_t3_discover: hostId, projectId, providerInstanceId, model. Отправляется только text; не передавай секреты/лишний контекст. Не выбирай возможно платную модель без согласия владельца. Точное согласование TaskFlow действует при включённых разрешениях; T3 сохраняет собственную approval-required политику. Дождись итога, затем используй его в ответе владельцу. Повтор того же задания не создаёт новый запуск; для статуса используй delegationId.",
   parameters:Type.Object({...T3_DELEGATE_SELECTION.properties,text:Type.String({minLength:1,maxLength:4000})}),
   async execute(_id,args,signal=new AbortController().signal,onUpdate){
    assertLaunch(ctx);signal.throwIfAborted();

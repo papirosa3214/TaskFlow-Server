@@ -1,3 +1,4 @@
+import {canonicalToolName} from "./toolNameAliases.js";
 import type { ChatWorkCycle } from "./chatWorkCycle.js";
 import db from "../db.js";
 import {resolveRoleHost} from "./roleHost.js";
@@ -63,7 +64,7 @@ export {UNIVERSAL_INSTRUCTION};
  *  карточки (subtask_id не пуст) — 15 операций, 459 из 479 вызовов (95,8%);
  *  чаты — 14 операций taskflow_*, к ним web_*, things_*, composio_*, graft_* (идут своими путями),
  *  946 из 993 (95,3%). Плюс обязательные по решению владельца: taskflow_work_item_submit,
- *  taskflow_call_role; загрузчик taskflow_tools добавляется отдельно.
+ *  taskflow_delegate; загрузчик taskflow_tools добавляется отдельно.
  *  Остальное подключается через taskflow_tools. В чате карточные операции по-прежнему скрывает
  *  CARD_WORK_OPERATIONS, в чате задачи — ограничение task_chat.
  *  07.11.2026: загрузчик taskflow_tools снова в активном наборе — без него подключить
@@ -78,7 +79,7 @@ export const STARTER_TOOLS = [
   "taskflow_chat_share_material", "taskflow_agents", "taskflow_task_summary", "taskflow_status",
   "taskflow_plan_ops",
   // обязательные
-  "taskflow_work_item_submit", "taskflow_call_role",
+  "taskflow_work_item_submit", "taskflow_delegate",
   // подключение операций по требованию
   "taskflow_tools",
 ] as const;
@@ -127,7 +128,7 @@ export const CHAT_STARTER_TOOLS = [
   "taskflow_chats", "taskflow_tasks", "taskflow_ask_owner", "taskflow_work_item_submit",
   // Вызов роли — обязательная операция чата (канон 02.12.2026):
   // без неё роль ищет инструмент загрузчиком, а тест каталога был красным.
-  "taskflow_call_role", "taskflow_chat_open_branch",
+  "taskflow_delegate", "taskflow_chat_open_branch",
   // Чек-лист хода (R129): без схемы в старте роль его не вела (19.11.2026).
   "taskflow_work_plan",
   // Навыки по требованию (владелец 19.11.2026): списка навыков в промпте нет,
@@ -351,7 +352,8 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
   if(write){
    const prior=toolRequestStore.get(context.actor,requestId);
    if(prior){
-    if(prior.scope!==requestScope||prior.hash!==hash)throw new Error("Этот request_id уже использован для другого действия — для нового действия нужен новый request_id.");
+    const legacyHash=canonicalToolName(prior.operation)===tool.name?createHash("sha256").update(JSON.stringify([prior.operation,own])).digest("hex"):undefined;
+    if(prior.scope!==requestScope||(prior.hash!==hash&&prior.hash!==legacyHash))throw new Error("Этот request_id уже использован для другого действия — для нового действия нужен новый request_id.");
     if(prior.result)return prior.result;
     throw new Error("Запрос с этим request_id уже выполняется или его исход неизвестен — не повторяй, проверь результат.");
    }
@@ -413,8 +415,9 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
   if(!event.isError||args===undefined)return;
   // Только операции, разрешённые роли и режиму (aliases отфильтрованы operationRestriction);
   // остальное — прежний отказ. Неверные аргументы тоже идут прежним путём: роль увидит схему.
-  const tool=nativeByName.get(event.toolName);
-  if(!tool||!isToolNotInCatalogText(toolResultText(event.result)))return;
+  const tool=nativeByName.get(canonicalToolName(event.toolName));
+  const legacyMissing=canonicalToolName(event.toolName)!==event.toolName&&/unknown tool|tool.*not found/i.test(toolResultText(event.result));
+  if(!tool||(!isToolNotInCatalogText(toolResultText(event.result))&&!legacyMissing))return;
   if(!Check(tool.parameters,args))return;
   autoHandled.add(event.toolCallId);autoConnected.add(event.toolCallId);
   rememberOnDemandTool(scope,tool.name);loader.activate([tool.name]);
@@ -435,16 +438,16 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
   if(!event.isError)return false;
   // Pi не кладёт args в событие — причина отказа живёт в тексте результата.
   const text=toolResultText(event.result);
-  const tool=nativeByName.get(event.toolName);
+  const tool=nativeByName.get(canonicalToolName(event.toolName));
   // Операция не подключена к сессии: это не неверные аргументы. Подключаем её
   // сами (только из реестра роли — права не расширяются) и НЕ считаем это
   // неверным вызовом: три таких отказа роняли ход роли.
   // Только сообщение «инструмент не в каталоге»: иначе настоящая ошибка
   // аргументов с текстом «task not found» попадала сюда, вычиталась из
   // счётчика ошибок и ход не останавливался (D1 карточки e73e7314).
-  if(isToolNotInCatalogText(text)){
+  if(isToolNotInCatalogText(text)||(canonicalToolName(event.toolName)!==event.toolName&&/unknown tool|tool.*not found/i.test(text))){
    recordToolAudit({...context,...refusalEvent,action:"invoke",tool:event.toolName,operation:event.toolName,outcome:"error",errorCode:TOOL_NOT_CONNECTED,errorMessage:"Операция не подключена к сессии — подключается автоматически"});
-   if(tool){rememberOnDemandTool(scope,event.toolName);loader.activate([event.toolName]);}
+   if(tool){rememberOnDemandTool(scope,tool.name);loader.activate([tool.name]);}
    return false;
   }
   if(!tool)return false;
@@ -709,7 +712,7 @@ export function buildToolGroups(aliases:Tool[]):{tools:Tool[];members:Set<string
    parameters:Type.Object({action:Type.Union(actions.map(a=>Type.Literal(a)),{description:"действие"}),args:ArgsSchema},{additionalProperties:true}),
    execute:async(id:string,raw:any,signal?:AbortSignal,onUpdate?:any)=>{
     const {action,args,...rest}=(raw??{}) as Record<string,any>;
-    const name="taskflow_"+shortName(String(action??""));
+    const name=canonicalToolName("taskflow_"+shortName(String(action??"")));
     const tool=own.has(name)?byName.get(name):undefined;
     if(!tool)throw new Error(`Неизвестное действие «${action}» в ${group}. Доступны: ${actions.join(", ")}.`);
     return tool.execute(id,{...rest,...(args&&typeof args==="object"?args:{})},signal,onUpdate);
@@ -763,7 +766,7 @@ export function createBatchTool(aliases:Tool[]):Tool{
    const operationCalls:any[]=[];
    for(const [index,op] of ops.entries()){
     const action=String(op?.action??"");
-    const name=byName.has(action)?action:"taskflow_"+shortName(action);
+    const name=canonicalToolName(byName.has(action)?action:"taskflow_"+shortName(action));
     const tool=RETIRED_OPERATIONS.has(name)?undefined:byName.get(name);
     const identity = ["taskflow_skills","taskflow_use_skill"].includes(name) && typeof op.args?.name === "string"
       && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/.test(op.args.name) ? {skillName:op.args.name} : {};

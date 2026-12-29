@@ -7,7 +7,7 @@ export function parseChatExecutionMode(value: unknown): ChatExecutionMode {
 }
 /**
  * Правило владельца (06.11.2026): переключателя «В чате / По карточке» нет. У чата есть
- * задача (chats.task_id) — card; задачи нет — chat. Ветка (в т.ч. вызванной роли taskflow_call_role)
+ * задача (chats.task_id) — card; задачи нет — chat. Ветка (в т.ч. вызванной роли taskflow_delegate)
  * наследует задачу корневого чата. Сохранённые execution_mode в сообщениях и чатах — следы
  * переключателя: колонки остаются, но больше не читаются. messageId оставлен для совместимости.
  */
@@ -50,7 +50,7 @@ const CARD_CATALOG_OPERATIONS = new Set([
 ]);
 const CHAT_ONLY_OPERATIONS = new Set([
  "taskflow_work_item_submit","taskflow_checklist_state","taskflow_ask_user_question",
- "taskflow_call_role","taskflow_call_role_steer","taskflow_task_proposal",
+ "taskflow_delegate","taskflow_delegate_steer","taskflow_task_proposal",
  "taskflow_work_start","taskflow_review_result","taskflow_review_code","taskflow_restart_own_slot",
 ]);
 /**
@@ -61,13 +61,13 @@ const CHAT_ONLY_OPERATIONS = new Set([
  * карточку только потому, что имя не подошло под шаблон.
  *
  * Общение роли внутри карточки — taskflow_comment (адресат addressee),
- * вопрос владельцу — taskflow_ask_owner. Вызов роли (taskflow_call_role) в
+ * вопрос владельцу — taskflow_ask_owner. Вызов роли (taskflow_delegate) в
  * карточке заменён адресным комментарием: там нет чата-поверхности, куда
  * вернулся бы ответ вызванной роли.
  */
 export const CARD_FORBIDDEN_OPERATIONS = new Set([
  "taskflow_thread_send","taskflow_chat_read",
- "taskflow_call_role","taskflow_call_role_steer",
+ "taskflow_delegate","taskflow_delegate_steer",
  "taskflow_ask_user_question",
 ]);
 export function contextToolAllowed(name:string,context:{role:string;taskId?:string;subtaskId?:string;executionMode?:ChatExecutionMode}):boolean {

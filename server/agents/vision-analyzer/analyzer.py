@@ -48,6 +48,7 @@ def private_control_url(url):
         if p.username or p.password or p.query or p.fragment or p.path not in ("", "/"): return False
         if p.scheme=="https" and p.hostname and p.hostname.endswith(".ts.net"): return True
         if p.scheme!="http" or not p.hostname: return False
+        if p.hostname=="127.0.0.1":return p.port==17884
         addr=ipaddress.ip_address(p.hostname)
         return addr.version==4 and any(addr in ipaddress.ip_network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","100.64.0.0/10"))
     except ValueError: return False

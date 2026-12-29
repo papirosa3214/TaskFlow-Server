@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyRequest, FastifyReply, preHandlerHookHandler } from "fastify";
 import type { VisionSessions } from "../lib/visionSessions.js";
 
-type Options={sessions:VisionSessions;authorize:preHandlerHookHandler;assertChat:(owner:string,chat:unknown)=>void;analyzerSecret:string;analyzerIP:string};
+type Options={sessions:VisionSessions;authorize:preHandlerHookHandler;assertChat:(owner:string,chat:unknown)=>void;analyzerSecret:string;analyzerIP:string;ready?:()=>boolean};
 function secretMatches(value:unknown,expected:string) {
   if(typeof value!=="string"||!value.startsWith("Bearer "))return false;
   const a=Buffer.from(value.slice(7)),b=Buffer.from(expected);
@@ -10,7 +10,7 @@ function secretMatches(value:unknown,expected:string) {
 }
 function requester(req:FastifyRequest) {return (req as FastifyRequest&{userId?:string}).userId||"";}
 function body(req:FastifyRequest) {return (req.body??{}) as {chat_id?:unknown;room?:unknown};}
-export function registerVisionRoutes(app:FastifyInstance, opts:Options) {
+export function registerVisionRoutes(app:FastifyInstance, opts:Options, workerApp:FastifyInstance=app) {
   const {sessions,authorize,assertChat,analyzerSecret,analyzerIP}=opts;
   const analyzerAllowed=(req:FastifyRequest)=>req.socket.remoteAddress?.replace(/^::ffff:/,"")===analyzerIP&&secretMatches(req.headers.authorization,analyzerSecret);
   function identity(req:FastifyRequest,reply:FastifyReply) {
@@ -20,6 +20,7 @@ export function registerVisionRoutes(app:FastifyInstance, opts:Options) {
   }
   app.post("/api/secretary/vision/start",{preHandler:authorize},async(req,reply)=>{
     const who=identity(req,reply);if(!who)return;
+    if(opts.ready&&!opts.ready())return reply.code(503).send({error:"локальный анализатор недоступен"});
     try{return await sessions.start(who.owner,who.chat);}catch{return reply.code(409).send({error:"сессия зрения уже открыта или завершается"});}
   });
   for(const action of ["heartbeat","stop"] as const) app.post(`/api/secretary/vision/${action}`,{preHandler:authorize},async(req,reply)=>{
@@ -28,13 +29,13 @@ export function registerVisionRoutes(app:FastifyInstance, opts:Options) {
     try{const ok=await sessions[action](who.owner,who.chat,room);return ok?{ok:true}:reply.code(404).send({error:"сессия недоступна"});}
     catch{return reply.code(503).send({error:"закрытие медиасессии ожидает повтора"});}
   });
-  app.post("/api/secretary/vision/claim",async(req,reply)=>{
+  workerApp.post("/api/secretary/vision/claim",async(req,reply)=>{
     // Never trust forwarded headers; the analyzer must connect directly from its configured address.
     if(!analyzerAllowed(req))return reply.code(403).send({error:"forbidden"});
     try{const job=await sessions.claim();return job??reply.code(204).send();}
     catch{return reply.code(503).send({error:"сессия завершается"});}
   });
-  app.post("/api/secretary/vision/event",{bodyLimit:16384},async(req,reply)=>{
+  workerApp.post("/api/secretary/vision/event",{bodyLimit:16384},async(req,reply)=>{
     if(!analyzerAllowed(req))return reply.code(403).send({error:"forbidden"});
     const body=req.body as {room?:unknown;frame?:unknown}|undefined;
     if(typeof body?.room!=="string"||!sessions.record(body.room,body.frame))return reply.code(400).send({error:"event rejected"});

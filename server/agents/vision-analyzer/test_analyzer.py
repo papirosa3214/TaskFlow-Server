@@ -21,7 +21,9 @@ class VisionAnalyzerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(normalize_objects([dict(a, x=.9), dict(a, confidence=float("nan"))]), [])
 
     def test_private_endpoint(self):
+        self.assertTrue(private_control_url("http://127.0.0.1:17884"))
         self.assertTrue(private_control_url("http://172.20.0.41:3001"))
+        self.assertFalse(private_control_url("http://127.0.0.1:3001"))
         self.assertTrue(private_control_url("https://host.tailnet.ts.net:8463"))
         self.assertFalse(private_control_url("https://api.external.example"))
         self.assertFalse(private_control_url("http://host.tailnet.ts.net"))

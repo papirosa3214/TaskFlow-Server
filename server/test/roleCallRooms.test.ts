@@ -90,6 +90,7 @@ describe("комнаты вызова роли в боковой панели с
       question: "Спроектируй схему хранения карточек",
     });
     expect(room).toBeTruthy();
+    expect(db.prepare("SELECT parent_chat_id,branch_of_chat_id FROM chats WHERE id=?").get(room!.chatId)).toEqual({parent_chat_id:SESSION_ID,branch_of_chat_id:SESSION_ID});
 
     // В общем списке сессий её нет.
     expect(await chatIdsInList()).toContain(room!.chatId);

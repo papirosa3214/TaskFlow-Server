@@ -1,13 +1,13 @@
 import { DELEGATION_GUIDANCE, delegationParameter, delegationPreflight } from "./delegationGuard.js";
 /**
- * Вызов роли как вызванной роли (28.10.2026).
+ * Оркестрация роли или настроенного внешнего агента в дочернем треде.
  *
- * Инструмент `taskflow_call_role`: вызывающая роль зовёт другую роль
- * и получает её ответ с серверными данными исполнения.
+ * `taskflow_call_role`: role запускает известную роль в дочернем треде;
+ * external переиспользует настроенный T3 и его сохранённую связь с родителем.
  *
  * Правила (все — в коде, а не в промпте):
- *  - звать можно только существующую роль (ROLE_NAMES) и только имея право
- *    (roleToolScope);
+ *  - role выбирается из ROLE_NAMES, external — из настроенного T3 discovery;
+ *    сохраняются roleToolScope и существующая граница доступа Помощника;
  *  - нельзя звать саму себя и нельзя звать роль из роли (вложенный вызов);
  *  - не больше 3 вызовов за ход вызывающей роли;
  *  - ответ длиннее 16 000 символов обрезается;
@@ -33,6 +33,8 @@ import { DELEGATION_GUIDANCE, delegationParameter, delegationPreflight } from ".
 import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import { Type } from "typebox";
+import { Check } from "typebox/value";
+import { T3_DELEGATE_SELECTION } from "./t3AssistantTools.js";
 import db from "../db.js";
 import { roleToolAllowed } from "../lib/roleToolScope.js";
 import { resolveCatalogModel, type CatalogModel } from "./modelCatalog.js";
@@ -662,19 +664,19 @@ export function createRoleCallTool(
   return {
     name: ROLE_CALL_TOOL,
     description:
-      "Вызвать другую роль и получить её ответ текстом (это не отдельная сессия-близнец, а поручение роли). " +
-      "Роль работает в одноразовой сессии: сама собирает нужные данные " +
-      "и возвращает выжимку — первичные источники перебирать тебе не нужно. " +
-      "Вызов не блокирует твой ход: роль работает в фоне, ответ придёт " +
-      "в карточку в этом чате и поднимет тебе ход. Не больше 3 вызовов за ход. " +
-      "Свою роль звать нельзя. " + DELEGATION_GUIDANCE,
+      "Оркестрация роли или настроенного внешнего агента в отдельном дочернем треде с явной связью с родителем. " +
+      "Укажи ровно одно: role — существующий role_key, либо external — точные hostId/projectId/providerInstanceId/model/title из taskflow_t3_discover. " +
+      "question — поручение. Ролевой вызов работает в фоне, ответ возвращается в карточку родителя; не больше 3 ролевых вызовов за ход. " +
+      "Внешний вызов использует существующие права и подтверждения T3, возвращает parentChatId и childThreadId; доступ T3 другим ролям не расширяется. " +
+      "История дочернего треда сохраняется после завершения. Свою роль звать нельзя. " + DELEGATION_GUIDANCE,
     parameters: Type.Object({
       delegation: delegationParameter,
-      role: Type.String({
+      role: Type.Optional(Type.String({
         description: "Точный role_key из доступные_вызовы инструмента taskflow_agents. Допустимые ключи сейчас: " + roleCallTargets(context.role).map(r=>r.role_key).join(", ") + ". Не придумывай ключи.",
-      }),
+      })),
+      external: Type.Optional(T3_DELEGATE_SELECTION),
       question: Type.String({
-        description: "Текст вопроса — что именно нужно от роли.",
+        description: "Поручение роли или внешнему агенту.",
       }),
       model: Type.Optional(Type.String({
         description: "Модель на этот вызов: id из каталога роли. Не указана — берётся модель роли из профиля маршрутизации (scripts/role-routing.yaml), а не модель вызывающего.",
@@ -683,9 +685,24 @@ export function createRoleCallTool(
         description: "Уровень рассуждений на этот вызов; должен поддерживаться выбранной моделью.",
       })),
     }),
-    execute: async (_id: string, args: any) => {
+    execute: async (_id: string, args: any, signal?: AbortSignal, onUpdate?: any) => {
       const role = String(args?.role ?? "").trim();
       const question = String(args?.question ?? "").trim();
+      if(args?.external!==undefined){
+        if(role || args?.model || args?.thinkingLevel) throw new Error("Укажи ровно role либо external; модель внешнего агента задаётся внутри external.");
+        if(!roleToolAllowed(context.role,ROLE_CALL_TOOL)) throw new Error("Оркестрация недоступна этой роли.");
+        if(isRoleCallRun()) throw new Error("Вложенная оркестрация из дочернего треда запрещена.");
+        const {t3AssistantTools}=await import("./t3AssistantTools.js");
+        const delegate=t3AssistantTools({actor:context.actor,role:context.role,mode:context.mode,
+          chatId:context.chatId??"",messageId:context.messageId??"",
+          continuation:(context as Context&{continuation?:boolean}).continuation}).find(tool=>tool.name==="taskflow_t3_delegate");
+        if(!delegate) throw new Error("Внешняя оркестрация недоступна: нужны настроенный T3 и исходное поручение владельца в обычном треде Помощника.");
+        const input={...args.external,text:question};
+        if(!Check(delegate.parameters,input)) throw new Error("Нужны точные параметры external из taskflow_t3_discover и непустое question до 4000 символов.");
+        const result=await delegate.execute(_id,input,signal,onUpdate);
+        return {...result,details:{...result.details,operation:ROLE_CALL_TOOL}};
+      }
+
       // Модель и уровень — этого вызова, а не роли (владелец 02.12.2026).
       const model = String(args?.model ?? "").trim();
       const thinkingLevel = String(args?.thinkingLevel ?? "").trim();
@@ -785,8 +802,8 @@ export function createRoleCallTool(
         console.warn("[role-call] карточка обращения не создана:", errorText(error));
       }
 
-      // Реестр (§8): вызов роли — своё исполнение вида subagent. Пока
-      // фоновый ход идёт, строка есть; исход её закрывает.
+      // Legacy enum сохраняется для совместимости истории реестра.
+      // Исполнение идёт в отдельном дочернем треде оркестрации.
       const roleCallRun = startRun({
         kind: "subagent",
         chatId: room?.chatId ?? null,
@@ -841,6 +858,8 @@ export function createRoleCallTool(
           role,
           question_id: questionId,
           room_chat_id: room?.chatId,
+          parent_chat_id: chatId,
+          child_thread_id: runChatId,
           started: true,
         },
       };

@@ -169,8 +169,15 @@ it("T3 delegation is scoped to the owner's Assistant thread, idempotent and uses
   }
   expect(launch).not.toHaveBeenCalled();
   providers.mockResolvedValueOnce([{...availableProvider,status:"warning"}]);
-  const result=out(await delegate.execute("call-a",args));
-  expect(result).toMatchObject({hostId:"vm",threadId:launched?.threadId,status:"completed",result:"Exact T3 answer"});
+  const orchestrate=tools.find(t=>t.name==="taskflow_call_role")!;
+  const {text,...external}=args;
+  const unified=await orchestrate.execute("call-a",{external,question:text});
+  expect(unified.details.operation).toBe("taskflow_call_role");
+  const result=out(unified);
+  expect(result).toMatchObject({hostId:"vm",parentChatId:chatId,childThreadId:launched?.threadId,threadId:launched?.threadId,status:"completed",result:"Exact T3 answer"});
+  const persisted=db.prepare("SELECT result FROM role_tool_requests WHERE actor='u-secretary' AND id=?").get(result.delegationId) as {result:string};
+  expect(JSON.parse(persisted.result)).toMatchObject({parentChatId:chatId,childThreadId:result.threadId});
+  await expect(orchestrate.execute("ambiguous",{role:"researcher",external,question:text})).rejects.toThrow("ровно");
   expect(launch).toHaveBeenCalledTimes(1);expect(launch.mock.calls[0][2]).toBe("server");
   expect(out(await delegate.execute("another-sdk-id",args)).threadId).toBe(result.threadId);
   expect(launch).toHaveBeenCalledTimes(1);

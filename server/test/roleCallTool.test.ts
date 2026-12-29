@@ -120,6 +120,13 @@ const toolOf = (context: any, runner: RoleCallRunner) =>
   createRoleCallTool(context, runner);
 
 describe("вызов роли как вызванной роли: права", () => {
+  it("describes orchestration in a separate child thread and rejects ambiguous destinations",async()=>{
+    const tool=toolOf(callerContext(),stubRunner().runner);
+    expect(tool.description).toContain("дочернем треде");
+    expect(tool.parameters.properties).toHaveProperty("external");
+    await expect(tool.execute("ambiguous",{role:"researcher",external:{hostId:"fixture"},question:"One destination"})).rejects.toThrow("ровно");
+  });
+
   it("инструмент есть в каталоге у всех ролей — набор один (владелец 07.11.2026)", () => {
     const has = (role: string) =>
       buildRoleToolCatalog({ role, mode: "work", runId: `matrix-${role}`, chatId: CHAT_ID }).operations.some(

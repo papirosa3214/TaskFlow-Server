@@ -84,8 +84,8 @@ export function createDelegatedSession(input: DelegatedSessionInput): {chatId:st
     // branch_of_chat_id держит связь с родительским чатом; тип сессии от этого
     // не зависит — child определяется по call_role_id (chatSessionModel.ts:85),
     // а parent_session_id выводится из той же связи (:136).
-    db.prepare("INSERT INTO chats(id,title,kind,created_by,branch_of_chat_id,branch_of_message_id,call_role_id,call_state) VALUES(?,?,?,?,?,?,?,'open')")
-      .run(chatId,title,origin.kind,origin.created_by,input.originChatId,input.originMessageId??null,input.recipientId);
+    db.prepare("INSERT INTO chats(id,title,kind,created_by,parent_chat_id,branch_of_chat_id,branch_of_message_id,call_role_id,call_state) VALUES(?,?,?,?,?,?,?,?,'open')")
+      .run(chatId,title,origin.kind,origin.created_by,input.originChatId,input.originChatId,input.originMessageId??null,input.recipientId);
     // Участники — только роли (владелец 29.11.2026): владелец смотрит через
     // всеобъемлющий доступ, в составе сессии его нет.
     for(const member of new Set([input.requesterId,input.recipientId]))
@@ -120,13 +120,13 @@ export function openRoleCallRoom(input: DelegatedSessionInput): RoleCallRoom | u
     close: (state) => {
       // Статус комнаты для боковой панели сессии: «завершена» — выжимка ушла
       // в главную сессию, «сбой» — ход роли не состоялся. Владелец 20.11.2026:
-      // одноразовая сессия исчезает после отчёта родителю — комната уходит в архив.
+      // Дочерний тред завершает работу после отчёта родителю и уходит в архив; история остаётся.
       try {
         db.transaction(() => {
           db.prepare("UPDATE chats SET call_state=?, closed_at=COALESCE(closed_at, datetime('now')), archived_at=COALESCE(archived_at, datetime('now')) WHERE id=?")
             .run(state, chatId);
-          // Канон 02.12.2026 §3: дочерняя сессия одноразовая — уходит в архив
-          // вместе со своей комнатой. Иначе child висят active после закрытия
+          // Канон 02.12.2026 §3: завершённый дочерний тред уходит в архив;
+          // история остаётся. Иначе child висят active после закрытия
           // родителя (аудит 02.12.2026, п. 4).
           db.prepare("UPDATE sessions SET status='archived', updated_at=datetime('now') WHERE id=? AND status<>'archived'")
             .run(sessionIdOfChat(chatId));

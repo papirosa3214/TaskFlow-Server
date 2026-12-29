@@ -29,6 +29,7 @@ import { writeSessionContext } from "../runtime/roleHome.js";
 export type SessionType = "root" | "fork" | "background" | "child";
 
 /** Кто инициировал сессию (§8, `origin`). */
+/** Persisted `subagent` is the legacy origin value for orchestration child threads. */
 export type SessionOrigin = "user" | "role" | "cron" | "subagent";
 
 /** Как сессия получает контекст (§2). */

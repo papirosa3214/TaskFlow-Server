@@ -18,6 +18,7 @@ import type {Tool} from "./universalTaskflow.js";
 type Context={actor:string;role:string;mode:string;chatId:string;messageId:string;continuation?:boolean};
 const TOKEN=Type.String({minLength:1,maxLength:512,pattern:"\\S"});
 const OFFSET=Type.Optional(Type.Integer({minimum:0,maximum:1_000_000}));
+export const T3_DELEGATE_SELECTION=Type.Object({hostId:TOKEN,projectId:TOKEN,providerInstanceId:TOKEN,model:TOKEN,title:Type.String({minLength:1,maxLength:180}),worktreePath:Type.Optional(Type.String({minLength:1,maxLength:4096}))});
 const operation="taskflow_t3_delegate";
 const storeScope=(ctx:Context)=>JSON.stringify(["t3-delegation",ctx.chatId]);
 const response=(value:unknown)=>({content:[{type:"text",text:JSON.stringify(value)}],details:value,
@@ -45,7 +46,10 @@ function linkFor(ctx:Context,id:string):DelegationLink|undefined{
  if(!prior||prior.scope!==storeScope(ctx)||prior.operation!==operation)return undefined;
  const data=record(prior.result);
  if(typeof data.threadId!=="string"||typeof data.hostId!=="string"||data.delegationId!==id||typeof data.userMessageId!=="string")return undefined;
- return prior.result as DelegationLink;
+ if(data.parentChatId!==undefined&&data.parentChatId!==ctx.chatId)return undefined;
+ if(data.childThreadId!==undefined&&data.childThreadId!==data.threadId)return undefined;
+ // Old records already bind the exact parent through their immutable scope.
+ return {...prior.result,parentChatId:ctx.chatId,childThreadId:data.threadId} as DelegationLink;
 }
 // T3 does not publish trustworthy pricing. Turning off TaskFlow operation
 // questions is not an unlimited spending authorization. Reuse an explicit
@@ -97,13 +101,13 @@ async function watch(ctx:Context,api:T3Adapter,link:DelegationLink,signal:AbortS
  }finally{watching.delete(link.delegationId);}
 }
 
-/** The only tool entrypoint, used by the local and remote scoped Assistant.
+/** Shared T3 tools and launch implementation used by the scoped Assistant and orchestration.
  * A model can never construct T3 credentials, arbitrary native RPC calls or
  * answer permissions. Opt-in hosts are configured by the operator. */
 export function t3AssistantTools(ctx:Context):Tool[]{
  if(ctx.actor!=="u-secretary"||ctx.role!=="secretary"||!ordinaryRoleThread(ctx.chatId,ctx.actor)||!configured().length)return [];
  const discover:Tool={name:"taskflow_t3_discover",
-  description:"Настроенные внешние агенты T3 Code. section=hosts; projects/providers требуют hostId; models требует также providerInstanceId. offset — следующая страница. Точные значения для taskflow_t3_delegate, без доступа к паролям.",
+  description:"Настроенные внешние агенты T3 Code. section=hosts; projects/providers требуют hostId; models требует также providerInstanceId. offset — следующая страница. Точные значения для taskflow_call_role(external=…), без доступа к паролям.",
   parameters:Type.Object({section:Type.Union([Type.Literal("hosts"),Type.Literal("projects"),Type.Literal("providers"),Type.Literal("models")]),hostId:Type.Optional(TOKEN),providerInstanceId:Type.Optional(TOKEN),offset:OFFSET}),
   async execute(_id,args,signal){
    assertAssistant(ctx);signal?.throwIfAborted();
@@ -120,7 +124,7 @@ export function t3AssistantTools(ctx:Context):Tool[]{
    return response(page(provider.models.map(m=>({model:m.slug,name:m.name,isDefault:m.isDefault})),args.offset));
   }};
  const status:Tool={name:"taskflow_t3_delegation_status",
-  description:"Статус и результат точного поручения T3 этого треда по delegationId из taskflow_t3_delegate; offset для продолжения результата. wait=true ждёт его журнал событий в текущем рабочем ходе. Не запускает агента повторно.",
+  description:"Статус и результат точного поручения T3 этого треда по delegationId из taskflow_call_role или совместимого taskflow_t3_delegate; offset для продолжения результата. wait=true ждёт его журнал событий в текущем рабочем ходе. Не запускает агента повторно.",
   parameters:Type.Object({delegationId:TOKEN,offset:OFFSET,wait:Type.Optional(Type.Boolean())}),
   async execute(_id,args,signal= new AbortController().signal,onUpdate){
    assertAssistant(ctx);signal.throwIfAborted();
@@ -132,8 +136,8 @@ export function t3AssistantTools(ctx:Context):Tool[]{
    return response(delegationView(link,record(snapshot.projection),args.offset));
   }};
  const delegate:Tool={name:operation,
-  description:"Передай одно ограниченное поручение отдельному реальному агенту T3 Code. Сначала taskflow_t3_discover: hostId, projectId, providerInstanceId, model. Отправляется только text; не передавай секреты/лишний контекст. Не выбирай возможно платную модель без согласия владельца. Точное согласование TaskFlow действует при включённых разрешениях; T3 сохраняет собственную approval-required политику. Дождись итога, затем используй его в ответе владельцу. Повтор того же задания не создаёт новый запуск; для статуса используй delegationId.",
-  parameters:Type.Object({hostId:TOKEN,projectId:TOKEN,providerInstanceId:TOKEN,model:TOKEN,title:Type.String({minLength:1,maxLength:180}),text:Type.String({minLength:1,maxLength:4000}),worktreePath:Type.Optional(Type.String({minLength:1,maxLength:4096}))}),
+  description:"Совместимый прежний вход внешнего делегирования; для оркестрации используй taskflow_call_role с external. Передай одно ограниченное поручение отдельному реальному агенту T3 Code. Сначала taskflow_t3_discover: hostId, projectId, providerInstanceId, model. Отправляется только text; не передавай секреты/лишний контекст. Не выбирай возможно платную модель без согласия владельца. Точное согласование TaskFlow действует при включённых разрешениях; T3 сохраняет собственную approval-required политику. Дождись итога, затем используй его в ответе владельцу. Повтор того же задания не создаёт новый запуск; для статуса используй delegationId.",
+  parameters:Type.Object({...T3_DELEGATE_SELECTION.properties,text:Type.String({minLength:1,maxLength:4000})}),
   async execute(_id,args,signal=new AbortController().signal,onUpdate){
    assertLaunch(ctx);signal.throwIfAborted();
    const api=apiFor(args.hostId);
@@ -153,7 +157,8 @@ export function t3AssistantTools(ctx:Context):Tool[]{
     if(input.worktreePath&&!records(record(shell).threads).some(t=>t.projectId===input.projectId&&t.worktreePath===input.worktreePath))throw Error("Рабочая папка не зарегистрирована T3 в выбранном проекте.");
     const provider=providers.find(p=>p.instanceId===input.providerInstanceId&&p.enabled===true&&p.installed===true);
     if(!provider||provider.status==="error"||provider.status==="disabled"||provider.availability==="unavailable"||!provider.models.some(m=>m.slug===input.model))throw Error("Провайдер или модель T3 недоступны. Уточни через taskflow_t3_discover.");
-    const link:DelegationLink={...api.launchIdentity(id),delegationId:id,hostId:api.host.id,hostLabel:api.host.label,providerInstanceId:input.providerInstanceId,model:input.model,title:input.title};
+    const identity=api.launchIdentity(id);
+    const link:DelegationLink={...identity,parentChatId:ctx.chatId,childThreadId:identity.threadId,delegationId:id,hostId:api.host.id,hostLabel:api.host.label,providerInstanceId:input.providerInstanceId,model:input.model,title:input.title};
     if(!await approveLaunch(ctx,link,input,input.worktreePath??String(project.workspaceRoot),signal))return response({status:"not_approved"});
     assertLaunch(ctx);signal.throwIfAborted();
     // Existing durable operation ledger stores only the bounded parent link,

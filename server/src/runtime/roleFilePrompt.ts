@@ -3,7 +3,6 @@ import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { commitRoleInstructions, ensureRoleHome, roleHome } from "./roleHome.js";
 import { openUIInstruction } from "../lib/openUI.js";
-import { ROLE_FILE_OPERATING_RULES } from "./roleFileDefaults.js";
 
 export type RoleFilePrompt = {
   sections: {preamble:string;role_file:string;agents_file:string};

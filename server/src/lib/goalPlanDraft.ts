@@ -1,3 +1,4 @@
+import {localContextFor,localPriorityHeaders} from "./ollamaProfile.js";
 import { keepAliveFor } from "./localModels.js";
 
 export const GOAL_FIELDS = ["outcome","scope","verification"] as const;
@@ -53,9 +54,9 @@ export async function draftGoalIntake(goal:string,clarification:string,research:
   const model=(process.env.TASKFLOW_DELEGATION_ARBITER_MODEL ?? "qwen3.5:9b").trim();
   try{
     const response=await request("http://127.0.0.1:11434/api/chat",{
-      method:"POST",redirect:"error",signal:AbortSignal.timeout(22000),headers:{"Content-Type":"application/json"},
+      method:"POST",redirect:"error",signal:AbortSignal.timeout(22000),headers:{"Content-Type":"application/json",...localPriorityHeaders("interactive")},
       body:JSON.stringify({model,...keepAliveFor(model),stream:false,think:false,format:schema,
-        options:{temperature:0,num_ctx:8192,num_predict:800},
+        options:{temperature:0,num_ctx:localContextFor(model,8192),num_predict:800},
         messages:[{role:"system",content:system},{role:"user",content:JSON.stringify({goal:goal.slice(0,6000),clarification:clarification.slice(-6000),research:research?.slice(0,6000),explicit})}]}),
     });
     if(!response.ok)return fallback;

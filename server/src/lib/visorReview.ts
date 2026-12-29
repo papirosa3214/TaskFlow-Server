@@ -1,3 +1,4 @@
+import {localContextFor,localPriorityHeaders} from "./ollamaProfile.js";
 import {createHash} from "node:crypto";
 
 export type VisorContext={runId:string;chatId:string;roleId:string;taskId:string|null;subtaskId:string|null};
@@ -98,7 +99,7 @@ export async function reviewSnapshot(snapshot:Snapshot,call:ModelCall):Promise<R
 export async function callVisorModel(system:string,payload:unknown,schema:unknown):Promise<unknown>{
  const content=JSON.stringify(payload);
  if(content.length>40000)throw Error("VISOR: snapshot exceeds model budget");
- const response=await fetch("http://127.0.0.1:11434/api/chat",{method:"POST",redirect:"error",signal:AbortSignal.timeout(180000),headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"qwen3.5:9b",stream:false,think:false,format:schema,messages:[{role:"system",content:system},{role:"user",content}],options:{temperature:0,num_ctx:8192,num_predict:1400}})});
+ const response=await fetch("http://127.0.0.1:11434/api/chat",{method:"POST",redirect:"error",signal:AbortSignal.timeout(180000),headers:{"Content-Type":"application/json",...localPriorityHeaders("background")},body:JSON.stringify({model:"qwen3.5:9b",stream:false,think:false,format:schema,messages:[{role:"system",content:system},{role:"user",content}],options:{temperature:0,num_ctx:localContextFor('qwen3.5:9b',8192),num_predict:1400}})});
  if(!response.ok)throw Error(`VISOR: model HTTP ${response.status}`);
  const value=await response.json() as any;
  if(value.done!==true||typeof value.message?.content!=="string")throw Error("VISOR: incomplete model response");

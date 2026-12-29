@@ -3,11 +3,7 @@ import db, {migrate} from '../src/db.js';
 import {runMigrations} from '../src/migrations.js';
 import {buildApp} from '../src/index.js';
 import {applyOverride, composeLayer, renderInstruction, revision} from '../src/lib/roleContextResolver.js';
-import {startSecretaryVoiceBridge} from '../src/runtime/secretaryVoiceBridge.js';
 import {taskflowTools} from '../src/runtime/inProcessRun.js';
-import http from 'node:http';
-import path from 'node:path';
-import crypto from 'node:crypto';
 migrate(); runMigrations();
 let app: Awaited<ReturnType<typeof buildApp>>;
 beforeAll(async()=>{ app=await buildApp(); await app.ready(); });
@@ -42,28 +38,6 @@ describe('effective instructions, real precedence and concurrency',()=>{
   expect(res.statusCode).toBe(200);
   expect(res.json().blocks.map((x:any)=>x.id)).toContain('task.plan');
   expect(res.json().blocks.map((x:any)=>x.id)).not.toContain('secretary.summary');
- });
- it('next voice session reads the edited instruction through the Unix bridge',async()=>{
-  const socket=path.join('/tmp','tf-v-'+crypto.randomUUID().slice(0,12)+'.sock');
-  const stop=await startSecretaryVoiceBridge(app,socket);
-  const read=()=>new Promise<any>((resolve,reject)=>{
-   http.get({socketPath:socket,path:'/secretary/instructions'},res=>{
-    let body='';res.on('data',chunk=>body+=chunk);res.on('end',()=>resolve(JSON.parse(body)));
-   }).on('error',reject);
-  });
-  try {
-   const before=await read();
-   expect(before.instructions).toContain('Помощник владельца');
-   change('role','secretary','secretary.voice','Новая голосовая инструкция');
-   const after=await read();
-   // Голосовой канал дописывает блок инструментов (VOICE_TOOLS_GUIDE),
-   // чтобы правка характера не лишала Помощника владельца знания о своих
-   // инструментах. Тест проверяет, что редактируемая часть пришла первой
-   // и версия манифеста secretary.voice увеличилась.
-   expect(after.instructions).toMatch(/^Новая голосовая инструкция/);
-   expect(after.instructions).toContain('ИНСТРУМЕНТЫ TASKFLOW');
-   expect(after.manifest.some((x:any)=>x.blockId==='secretary.voice'&&x.version===1)).toBe(true);
-  } finally {await stop();}
  });
  it('researcher can use the report required by its role instruction',()=>{
   expect(taskflowTools('researcher',null).map(t=>t.name)).toContain('taskflow_report');

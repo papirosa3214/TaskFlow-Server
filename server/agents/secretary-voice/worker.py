@@ -493,11 +493,8 @@ async def shared_tools_via_api(socket_path: str, owner_id: str, runner: Backgrou
     return [build(spec) for spec in specs]
 
 
-DEFAULT_WORKER_SUFFIX = "Голос и переписка — один разговор. Обычная речь сохраняется в приватной стенограмме звонка, а не в ленте. Ссылки, команды, текст для копирования, согласованные решения и готовые результаты сразу отправляй в исходный чат штатным инструментом; уже отправленное не дублируй. Для файлов используй общий инструмент прикрепления к текущему чату; не говори, что файл отправлен без успешного результата инструмента."
-
-
 def worker_suffix_from_snapshot(snapshot: dict) -> str:
-    suffix = snapshot.get("worker_suffix", DEFAULT_WORKER_SUFFIX)
+    suffix = snapshot.get("worker_suffix")
     if not isinstance(suffix, str) or not suffix.strip():
         raise RuntimeError("Неверный формат правил голосового воркера")
     return suffix

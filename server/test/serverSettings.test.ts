@@ -230,6 +230,18 @@ describe("Реестр серверных параметров (MAK-95)", () => 
     expect(res.statusCode).toBe(403);
   });
 
+  it("only the human owner can change or reset delegation settings, not the Assistant account",async()=>{
+    const secretaryToken=app.jwt.sign({id:"u-secretary"});
+    for(const [key,value] of [["delegation_arbiter_enabled",false],["voice_delegate_only",true]] as const){
+      const path="/api/admin/server-settings/"+key;
+      expect((await app.inject({method:"PUT",url:path,headers:await authHeader(secretaryToken),payload:{value}})).statusCode).toBe(403);
+      expect((await app.inject({method:"PUT",url:path,headers:await authHeader(ownerToken),payload:{value,reason:"fixture"}})).statusCode).toBe(200);
+      expect(getSetting(key)).toBe(value);
+      expect((await app.inject({method:"POST",url:path+"/reset",headers:await authHeader(secretaryToken),payload:{}})).statusCode).toBe(403);
+      expect((await app.inject({method:"POST",url:path+"/reset",headers:await authHeader(ownerToken),payload:{}})).statusCode).toBe(200);
+    }
+  });
+
   it("PUT записывает значение и попадает в GET", async () => {
     const put = await app.inject({
       method: "PUT",

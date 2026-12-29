@@ -8,6 +8,7 @@ import { runMigrations } from "../src/migrations.js";
 import { roleUserId } from "../src/roleRouting.js";
 import { readChatWorkPlan, saveChatWorkPlan } from "../src/lib/subtaskWorkPlan.js";
 import { delegationPreflight } from "../src/runtime/delegationGuard.js";
+import { setSetting,resetSetting } from "../src/lib/serverSettings.js";
 import { seedRoleAccounts } from "./helpers/seedOwner.js";
 
 const CHAT = "delegation-guard-chat";
@@ -120,4 +121,17 @@ describe("delegation server preflight", () => {
     message("owner-summary", OWNER, "Сделай сводку по письмам");
     expect(warning(await delegationPreflight({ ...base, messageId: "owner-summary" }, { delegation: {} }, "Сводка"))).toBe(true);
   });
+});
+
+it("owner can disable the entire delegation preparation gate without consulting a model, and re-enable it",async()=>{
+  arbiter.judgeDelegation.mockResolvedValue(null);
+  arbiter.judgeDelegation.mockClear();
+  setSetting("delegation_arbiter_enabled",false,OWNER,"fixture");
+  try{
+    expect(await delegationPreflight(base,{}, "Проверка без активного плана")).toBeNull();
+    expect(arbiter.judgeDelegation).not.toHaveBeenCalled();
+    setSetting("delegation_arbiter_enabled",true,OWNER,"fixture restore");
+    expect(warning(await delegationPreflight(base,{},"Проверка снова включена"))).toBe(true);
+    expect(arbiter.judgeDelegation).toHaveBeenCalledTimes(1);
+  }finally{resetSetting("delegation_arbiter_enabled",OWNER);}
 });

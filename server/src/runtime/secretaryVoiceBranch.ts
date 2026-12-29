@@ -1,4 +1,4 @@
-import { DELEGATION_GUIDANCE, delegationParameter, delegationPreflight } from "./delegationGuard.js";
+import { DELEGATION_GUIDANCE, delegationArbiterEnabled, delegationParameter, delegationPreflight } from "./delegationGuard.js";
 import crypto from "node:crypto";
 import { Type } from "typebox";
 import db, { withOwnerChatCreation } from "../db.js";
@@ -211,9 +211,9 @@ export function createSecretaryOpenBranchTool(context: Context): Tool {
     name: "taskflow_chat_open_branch",
     description:
       "Открыть ветку текущего разговора и запустить в ней этого же помощника по брифу. " +
-      "Возвращает сразу accepted — не ждать конца хода. " + DELEGATION_GUIDANCE,
+      "Возвращает сразу accepted — не ждать конца хода. " + (delegationArbiterEnabled() ? DELEGATION_GUIDANCE : ""),
     parameters: Type.Object({
-      delegation: delegationParameter,
+      ...(delegationArbiterEnabled() ? {delegation:delegationParameter} : {}),
       brief: Type.String({ description: "Формулировка поручения, собранная из разговора." }),
       model: Type.Optional(Type.String({ description: "Модель только для этого хода ветки." })),
     }),

@@ -17,6 +17,8 @@ import db, { migrate, withOwnerChatCreation } from "../src/db.js";
 import { runMigrations } from "../src/migrations.js";
 import { seedRoleAccounts } from "./helpers/seedOwner.js";
 import { roleUserId } from "../src/roleRouting.js";
+import {setSetting,resetSetting} from "../src/lib/serverSettings.js";
+import {voiceToolManifest,runVoiceTool} from "../src/lib/secretaryVoiceTools.js";
 import {
   completeSecretaryBranch,
   openSecretaryVoiceBranch,
@@ -351,4 +353,46 @@ describe("выжимка call_role во время звонка", () => {
     }, 15000);
     expect(settled).toBe(true);
   });
+});
+
+it("owner delegate-only voice mode launches the same text Assistant branch, not another role",async()=>{
+  const voiceChatId="mak506-owner-voice-chat";
+  withOwnerChatCreation(OWNER_ID,()=>db.prepare("INSERT INTO chats(id,title,kind,created_by) VALUES(?,?,'direct',?)").run(voiceChatId,"Voice fixture",OWNER_ID));
+  for(const id of [OWNER_ID,SECRETARY_ID])db.prepare("INSERT INTO chat_members(chat_id,member_id) VALUES(?,?)").run(voiceChatId,id);
+  db.prepare("INSERT INTO chat_messages(id,from_user_id,channel,chat_id,text) VALUES(?,?,'chat',?,?)").run("mak506-origin",OWNER_ID,voiceChatId,"Проверь напоминания");
+  const context={chatId:voiceChatId,messageId:"mak506-origin",sessionId:"mak506-voice-fixture"};
+  setSetting("delegation_arbiter_enabled",false,OWNER_ID,"fixture");
+  setSetting("voice_delegate_only",true,OWNER_ID,"fixture");
+  delegationMock.judgeDelegation.mockClear();
+  try{
+    const manifest=await voiceToolManifest(OWNER_ID,context);
+    expect(manifest.map(t=>t.name).sort()).toEqual(["taskflow_chat_open_branch","taskflow_tools","taskflow_vision_snapshot"].sort());
+    const branch=manifest.find(t=>t.name==="taskflow_chat_open_branch")!;
+    expect(branch.parameters.properties.delegation).toBeUndefined();
+    expect(branch.parameters.properties.model).toBeUndefined();
+    expect(branch.description).not.toContain("Сначала согласуй");
+    const loader=await runVoiceTool(OWNER_ID,"taskflow_tools",{names:["taskflow_call_role","taskflow_tasks"]},context);
+    expect((loader as any).tools.map((t:any)=>t.name).sort()).toEqual(manifest.map(t=>t.name).sort());
+    await expect(runVoiceTool(OWNER_ID,"taskflow_call_role",{role:"researcher",question:"Не запускать"},context)).rejects.toThrow(/текстовому Помощнику/);
+    await expect(runVoiceTool("not-owner","taskflow_chat_open_branch",{brief:BRIEF},context)).rejects.toThrow(/владелец/);
+    const receipt=await runVoiceTool(OWNER_ID,"taskflow_chat_open_branch",{brief:"Проверь, как работают напоминания"},context);
+    expect(receipt.ok).toBe(true);
+    const opened=JSON.parse(receipt.result);
+    expect(opened).toMatchObject({accepted:true,branchId:expect.any(String),question_id:expect.any(String)});
+    const branchRow=db.prepare("SELECT call_role_id,branch_of_chat_id,branch_of_message_id FROM chats WHERE id=?").get(opened.branchId) as any;
+    expect(branchRow).toMatchObject({call_role_id:SECRETARY_ID,branch_of_chat_id:voiceChatId});
+    expect(branchRow.branch_of_message_id).not.toBe("mak506-origin");
+    expect(db.prepare("SELECT text FROM chat_messages WHERE id=? AND chat_id=?").get(branchRow.branch_of_message_id,voiceChatId)).toEqual({text:"Проверь, как работают напоминания"});
+    expect(db.prepare("SELECT role_id,status FROM chat_message_queue WHERE chat_id=?").get(opened.branchId)).toMatchObject({role_id:SECRETARY_ID,status:"pending"});
+    expect(delegationMock.judgeDelegation).not.toHaveBeenCalled();
+    expect(readVoiceJob(opened.question_id).status).toBe("queued");
+    expect(completeSecretaryBranch(opened.branchId,"Ответ текстового помощника")).toBe(true);
+    expect(readVoiceJob(opened.question_id)).toMatchObject({terminal:true,spoken_text:"Ответ текстового помощника"});
+    // The global setting does not remove other role-call permissions and limits.
+    const roleTool=secretaryTool(stubRunner());
+    expect(roleTool.parameters.properties.delegation).toBeUndefined();
+    await expect(roleTool.execute("self",{role:"secretary",question:"Себя"})).rejects.toThrow(/САМОЙ СЕБЯ/);
+    setSetting("delegation_arbiter_enabled",true,OWNER_ID,"fixture restore");
+    expect(secretaryTool(stubRunner()).parameters.properties.delegation).toBeDefined();
+  }finally{resetSetting("voice_delegate_only",OWNER_ID);resetSetting("delegation_arbiter_enabled",OWNER_ID);}
 });

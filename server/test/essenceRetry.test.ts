@@ -14,6 +14,10 @@ describe("MAK-504 local journal recovery",()=>{
  const attempt=()=>db.prepare("SELECT * FROM chat_essence_attempts WHERE chat_id=? AND role_id=?").get(id,"secretary") as any;
  const entries=()=>db.prepare("SELECT COUNT(*) AS n FROM chat_essence WHERE chat_id=? AND role_id=?").get(id,"secretary") as {n:number};
  const pass=()=> (batch as any).retryFailedEssencePass() as Promise<number>;
+ const mockLocal=()=>vi.stubGlobal("fetch",(url:any,init:any)=>{
+  if(String(url).endsWith("/api/ps"))return Promise.resolve(new Response(JSON.stringify({models:[{name:"qwen3.5:9b",context_length:81920}]}),{status:200}));
+  return mocked(url,init);
+ });
  const aged=(minutes:number)=>db.prepare("UPDATE chat_essence_attempts SET attempted_at=? WHERE chat_id=? AND role_id=?").run(new Date(Date.now()-minutes*60_000).toISOString(),id,"secretary");
  beforeAll(async()=>{
   app=await buildApp();
@@ -30,9 +34,10 @@ describe("MAK-504 local journal recovery",()=>{
  it("retries 503 without a new turn only after saved cooldown and advances exact watermark once",async()=>{
   mocked=vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({error:"server busy, please try again. maximum pending requests exceeded"}),{status:503}))
     .mockResolvedValueOnce(new Response(JSON.stringify({message:{content:"ТЕЗИС: синтетическая проверка"}}),{status:200}));
-  vi.stubGlobal("fetch",mocked);
+  mockLocal();
   expect(await maybeDistillEssence(request)).toBe(0);
   expect(attempt().error_code).toBe("overloaded");
+  expect(JSON.parse(mocked.mock.calls[0][1].body).options.num_ctx).toBe(81920);
   expect(entries().n).toBe(0);
   expect(await pass()).toBe(0);
   expect(mocked).toHaveBeenCalledTimes(1);
@@ -55,9 +60,9 @@ describe("MAK-504 local journal recovery",()=>{
   db.prepare("INSERT INTO chat_essence_attempts(chat_id,role_id,model,attempted_at,outcome,error_code,retry_count,retry_eligible) VALUES(?, 'secretary','ollama/qwen3.5:9b',?,'error','model_error',2,1)").run(retryId,old);
   let finish!:(r:Response)=>void;
   mocked=vi.fn().mockImplementationOnce(()=>new Promise<Response>(resolve=>{finish=resolve}));
-  vi.stubGlobal("fetch",mocked);
+  mockLocal();
   const inFlight=pass();
-  expect(mocked).toHaveBeenCalledTimes(1);
+  await vi.waitFor(()=>expect(mocked).toHaveBeenCalledTimes(1));
   expect(await pass()).toBe(0);
   expect(mocked).toHaveBeenCalledTimes(1);
   finish(new Response("{}",{status:503}));
@@ -74,6 +79,15 @@ describe("MAK-504 local journal recovery",()=>{
   db.prepare("UPDATE chat_essence_attempts SET retry_eligible=1,model='opencode-go/subq-savant-1.4-free' WHERE chat_id=?").run(retryId);
   expect(await pass()).toBe(0);
   expect(mocked).toHaveBeenCalledTimes(1);
+ });
+
+ it("uses resident context if observed and respects configured model default when cold or unavailable",async()=>{
+  const mock=vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({models:[{name:"qwen3.5:9b",context_length:65536}]})))
+    .mockResolvedValueOnce(new Response(JSON.stringify({models:[{name:"other",context_length:81920}]})))
+    .mockResolvedValueOnce(new Response("{}",{status:503}));
+  expect(await batch.residentEssenceContext(mock)).toBe(65536);
+  expect(await batch.residentEssenceContext(mock)).toBeUndefined();
+  expect(await batch.residentEssenceContext(mock)).toBeUndefined();
  });
 
 });

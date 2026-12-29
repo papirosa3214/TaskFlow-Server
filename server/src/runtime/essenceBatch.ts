@@ -15,6 +15,7 @@
  */
 import db from "../db.js";
 import { getSetting } from "../lib/serverSettings.js";
+import { keepAliveFor } from "../lib/localModels.js";
 import { appendEssence } from "./essenceJournal.js";
 import { essenceAttempt, essenceAttemptError, startEssenceAttempt, finishEssenceAttempt } from "./essenceAttemptState.js";
 import { chatEssenceContext } from "./essenceContext.js";
@@ -74,19 +75,38 @@ export function essenceWatermark(chatId: string, role: string): number {
   return Number(row?.mark ?? 0);
 }
 
+/**
+ * A short journal prompt does not need its own runner. Ollama can reject
+ * requests needing a different context even while the resident runner serves
+ * requests normally. Query metadata only; if cold/unobservable, respect the
+ * configured model default rather than requesting a new 16K context.
+ */
+export async function residentEssenceContext(request:typeof fetch=globalThis.fetch):Promise<number|undefined>{
+  try{
+    const response=await request(`${OLLAMA_URL}/api/ps`,{signal:AbortSignal.timeout(3000)});
+    if(!response.ok)return undefined;
+    const data=await response.json() as {models?:Array<{name?:string;model?:string;context_length?:number}>};
+    const row=data.models?.find(x=>x.name===ESSENCE_MODEL||x.model===ESSENCE_MODEL);
+    const n=row?.context_length;
+    return typeof n==="number"&&Number.isSafeInteger(n)&&n>0 ? n : undefined;
+  }catch{return undefined;}
+}
+
 async function askLocalModel(system: string, user: string): Promise<string> {
+  const context=await residentEssenceContext();
   const response = await fetch(`${OLLAMA_URL}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       model: ESSENCE_MODEL,
+      ...keepAliveFor(ESSENCE_MODEL),
       messages: [
         { role: "system", content: system },
         { role: "user", content: user },
       ],
       stream: false,
       think: false,
-      options: { temperature: 0.2, num_ctx: 16_384, num_predict: 600 },
+      options: { temperature: 0.2, ...(context===undefined?{}:{num_ctx:context}), num_predict: 600 },
     }),
     signal: AbortSignal.timeout(120_000),
   });

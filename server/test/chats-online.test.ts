@@ -109,16 +109,9 @@ function releasePromptWaiter(index: number): void {
 }
 
 const fakeClients: FakeRpcClient[] = [];
-const goalResearch = vi.hoisted(()=>({needed:false, seen:""}));
-vi.mock("../src/lib/goalPlanDraft.js",async original=>{
-  const real=await original<typeof import("../src/lib/goalPlanDraft.js")>();
-  return {...real,draftGoalIntake:async(text:string,answer:string,research:string|null)=>{
-    const fields=real.explicitGoalFields(text,answer);
-    if(goalResearch.needed && !research && Object.values(fields).every(Boolean))return {fields,steps:[],research:"Уточнить состав тестового набора"};
-    if(research)goalResearch.seen=research;
-    return {fields,steps:Object.values(fields).every(Boolean)?["Проверить исходные материалы","Сверить итог"]:[],research:null};
-  }};
-});
+const goalIntakeMock=vi.hoisted(()=>vi.fn(async()=>{throw Error("Retired goal intake must not be called");}));
+vi.mock("../src/lib/goalPlanDraft.js",async original=>({...await original<typeof import("../src/lib/goalPlanDraft.js")>(),draftGoalIntake:goalIntakeMock}));
+let goalReportFixture:((turn:number)=>Record<string,string>)|undefined;
 let captureChatBoundary = false;
 let chatBoundary: any[] | undefined;
 let restoredHistoryFixture: any[] = [];
@@ -251,8 +244,8 @@ vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => { const act
             const report = opts.customTools?.find((tool: any) => tool.name === "taskflow_goal_report");
             const turn = {messages: chatBoundary, reportAccepted: false};
             goalBoundaries.push(turn);
-            if (report && activeToolNames.includes(report.name) && goalBoundaries.length > 1) {
-              const result = await report.execute("goal-boundary-fixture", {status: "blocked", detail: "Тестовый блокер"});
+            if (report && activeToolNames.includes(report.name) && (goalReportFixture||goalBoundaries.length > 1)) {
+              const result = await report.execute("goal-boundary-fixture", goalReportFixture?.(goalBoundaries.length)??{status: "blocked", detail: "Тестовый блокер"});
               turn.reportAccepted = result.isError !== true;
             }
           }
@@ -428,7 +421,7 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
   beforeEach(() => {
     fakeClients.length = 0;
     captureChatBoundary = false;
-    goalResearch.needed=false; goalResearch.seen="";
+    goalIntakeMock.mockClear(); goalReportFixture=undefined;
     chatBoundary = undefined;
     restoredHistoryFixture = [];
     restoreViaDisk=false; diagnosticManager=undefined;
@@ -628,124 +621,43 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
     expect(chatBoundary).toBeUndefined();
   });
 
-  const approveGoalFromComposer=async (root:string)=>{
-    let question:any;
-    await waitFor(async()=>{
-      question=(await app.inject({url:root+"/composer-status",headers:ownerAuth})).json().question_state.pending?.question;
-      expect(question?.questions[0]?.header).toBe("План цели");
-    });
-    const answer=await app.inject({method:"POST",url:root+"/questions/"+question.id+"/answer",headers:ownerAuth,
-      payload:{answers:[{questionIndex:0,selected:["Утвердить план"]}]}});
-    expect(answer.statusCode).toBe(200);
-    return answer;
-  };
+  it.each(["architect","secretary"])("runs a clear goal immediately, forms criteria once and completes from verification without a plan (%s)",async role=>{
+    seedPiChatInstructionFixture(role,false);
+    captureChatBoundary=true;
+    inspectGoalBoundary=true;
+    const criterion="Сверить два контрольных примера";
+    goalReportFixture=turn=>turn===1?{status:"progress",criterion,detail:"Первый пример проверен.",verification:"Первый пример совпал."}:
+      {status:"completed",detail:"Оба контрольных примера совпали.",verification:"Два независимых теста прошли."};
+    const roleId=(db.prepare("SELECT id FROM users WHERE role_key=? AND role='agent' AND type='ai'").get(role) as {id:string}).id;
+    const chatId=(await createChat({kind:"direct",member_ids:[roleId]})).json().chat.id;
+    const root="/api/threads/"+chatId;
+    const text="Проверь два контрольных примера.";
+    const started=await app.inject({method:"POST",url:root+"/messages",headers:ownerAuth,payload:{text,work_mode:"goal"}});
+    expect(started.statusCode).toBe(200);
+    const id=started.json().goal.id;
+    await waitFor(async()=>expect((await app.inject({url:root+"/goal",headers:ownerAuth})).json().goal).toMatchObject({id,text,status:"completed",criterion,phase:"work",detail:expect.stringContaining("Два независимых теста")}));
+    expect(goalIntakeMock).not.toHaveBeenCalled();
+    expect((await app.inject({url:root+"/composer-status",headers:ownerAuth})).json().question_state.pending).toBeNull();
+    expect(db.prepare("SELECT COUNT(*) n FROM chat_work_plans WHERE chat_id=?").get(chatId)).toEqual({n:0});
+    expect(goalBoundaries).toHaveLength(2);
+    expect(goalBoundaries.every(t=>t.reportAccepted)).toBe(true);
+    expect(goalBoundaries[1].messages.findLast(m=>m.role==="user"&&typeof m.content==="string"&&m.content.includes("Активная цель владельца"))?.content).toContain(criterion);
+  });
 
-  it("gates an underspecified goal on the server before running Pi", async () => {
-    seedPiChatInstructionFixture("architect",true);
-    captureChatBoundary = true;
+  it("lets a role handle an underspecified goal without an extra server planning model or forced checklist",async()=>{
+    seedPiChatInstructionFixture("architect",false);
+    captureChatBoundary=true;
+    inspectGoalBoundary=true;
+    goalReportFixture=()=>({status:"blocked",detail:"Не указан объект проверки. Нужна информация владельца."});
     const chatId=(await createChat({kind:"direct",member_ids:["role_architect"]})).json().chat.id;
     const root="/api/threads/"+chatId;
     const text="Сделай, чтобы всё работало лучше.";
     const started=await app.inject({method:"POST",url:root+"/messages",headers:ownerAuth,payload:{text,work_mode:"goal"}});
     expect(started.statusCode).toBe(200);
-    const id=started.json().goal.id;
-    const status=async ()=>(await app.inject({url:root+"/composer-status",headers:ownerAuth})).json().question_state.pending;
-    let question:any;
-    await waitFor(async()=>{
-      question=(await status())?.question;
-      expect(question?.questions.map((v:any)=>v.header)).toEqual(["Результат","Объект","Проверка"]);
-    });
-    expect(fakeClients).toHaveLength(0);
-    expect((await app.inject({url:root+"/goal",headers:ownerAuth})).json().goal).toMatchObject({id,text,status:"waiting",phase:"plan"});
-    const answer=await app.inject({method:"POST",url:"/api/questions/"+question.id+"/answer",headers:ownerAuth,
-      payload:{answers:[
-        {questionIndex:0,selected:[],custom:"Отчёт по синтетической задаче"},
-        {questionIndex:1,selected:[],custom:"Два тестовых примера"},
-        {questionIndex:2,selected:[],custom:"Сравнить итог с двумя контрольными примерами"},
-      ]}});
-    expect(answer.statusCode).toBe(200);
-    expect(fakeClients).toHaveLength(0);
-    await approveGoalFromComposer(root);
-    await waitFor(()=>expect(fakeClients).toHaveLength(1));
-    expect((await status())).toBeNull();
-    expect((await app.inject({url:root+"/goal",headers:ownerAuth})).json().goal).toMatchObject({id,text});
-    await waitFor(()=>expect(chatBoundary?.findLast(m=>m.role==="user" && typeof m.content==="string" && m.content.includes("Активная цель владельца"))?.content).toContain("двумя контрольными примерами"));
-  });
-
-  it("does not start or replace a goal when its intake answer defers it", async () => {
-    seedPiChatInstructionFixture("architect",true);
-    const chatId=(await createChat({kind:"direct",member_ids:["role_architect"]})).json().chat.id;
-    const root="/api/threads/"+chatId;
-    const text="Приведи всё в порядок.";
-    const started=await app.inject({method:"POST",url:root+"/messages",headers:ownerAuth,payload:{text,work_mode:"goal"}});
-    expect(started.statusCode).toBe(200);
-    const id=started.json().goal.id;
-    let q:any;
-    await waitFor(async()=>{
-      q=(await app.inject({url:root+"/composer-status",headers:ownerAuth})).json().question_state.pending?.question;
-      expect(q?.id).toBeTruthy();
-    });
-    const answer=await app.inject({method:"POST",url:root+"/questions/"+q.id+"/answer",headers:ownerAuth,
-      payload:{answers:[{questionIndex:0,selected:["Уточню позже"]}]}});
-    expect(answer.statusCode).toBe(200);
-    expect((await app.inject({url:root+"/goal",headers:ownerAuth})).json().goal).toMatchObject({id,text,status:"paused"});
-    expect((await app.inject({url:root+"/composer-status",headers:ownerAuth})).json().question_state.pending).toBeNull();
-    expect(fakeClients).toHaveLength(0);
-  });
-
-  it("asks only for the missing goal object even when result and verification are supplied",async()=>{
-    seedPiChatInstructionFixture("architect",true);
-    captureChatBoundary=true;
-    const chatId=(await createChat({kind:"direct",member_ids:["role_architect"]})).json().chat.id;
-    const root="/api/threads/"+chatId;
-    const original="Результат: отчёт по двум примерам. Проверка: сравнить оба итога с образцом.";
-    const started=await app.inject({method:"POST",url:root+"/messages",headers:ownerAuth,payload:{text:original,work_mode:"goal"}});
-    expect(started.statusCode).toBe(200);
-    let q:any;
-    await waitFor(async()=>{
-      q=(await app.inject({url:root+"/composer-status",headers:ownerAuth})).json().question_state.pending?.question;
-      expect(q?.questions.map((v:any)=>v.header)).toEqual(["Объект"]);
-    });
-    expect(fakeClients).toHaveLength(0);
-    const answer=await app.inject({method:"POST",url:root+"/questions/"+q.id+"/answer",headers:ownerAuth,
-      payload:{answers:[{questionIndex:0,selected:[],custom:"Примеры А и Б из тестового набора"}]}});
-    expect(answer.statusCode).toBe(200);
-    let approval:any;
-    await waitFor(async()=>{
-      approval=(await app.inject({url:root+"/composer-status",headers:ownerAuth})).json().question_state.pending?.question;
-      expect(approval?.questions[0]?.header).toBe("План цели");
-    });
-    expect(approval.questions[0].question).toContain("Примеры А и Б из тестового набора");
-    expect(fakeClients).toHaveLength(0);
-    expect((await app.inject({method:"POST",url:root+"/questions/"+approval.id+"/answer",headers:ownerAuth,
-      payload:{answers:[{questionIndex:0,selected:["Утвердить план"]}]}})).statusCode).toBe(200);
-    await waitFor(()=>expect(chatBoundary?.findLast(m=>m.role==="user" && typeof m.content==="string" && m.content.includes("Активная цель владельца"))?.content).toContain("Объект: Примеры А и Б из тестового набора"));
+    await waitFor(async()=>expect((await app.inject({url:root+"/goal",headers:ownerAuth})).json().goal).toMatchObject({id:started.json().goal.id,text,status:"blocked",phase:"work"}));
     expect(fakeClients).toHaveLength(1);
-    expect((await app.inject({url:root+"/goal",headers:ownerAuth})).json().goal).toMatchObject({id:started.json().goal.id,text:original});
-  });
-
-  it("uses a read-only research turn and returns to a goal plan before work",async()=>{
-    seedPiChatInstructionFixture("architect",true);
-    goalResearch.needed=true;
-    captureChatBoundary=true;
-    replyTextFor=()=> "Найден контрольный набор в материалах.";
-    const chatId=(await createChat({kind:"direct",member_ids:["role_architect"]})).json().chat.id;
-    const root="/api/threads/"+chatId;
-    const text="Результат: отчёт. Объект: тестовый набор. Проверка: сверить два примера.";
-    const r=await app.inject({method:"POST",url:root+"/messages",headers:ownerAuth,payload:{text,work_mode:"goal"}});
-    expect(r.statusCode).toBe(200);
-    let approval:any;
-    await waitFor(async()=>{
-      approval=(await app.inject({url:root+"/composer-status",headers:ownerAuth})).json().question_state.pending?.question;
-      expect(approval?.questions[0]?.header).toBe("План цели");
-    });
-    expect(goalResearch.seen).toContain("Найден контрольный набор");
-    expect(fakeClients).toHaveLength(1);
-    expect(fakeClients[0].promptAndWait.mock.calls[0][0]).toContain("Исследование внутри цели");
-    expect((await app.inject({url:root+"/goal",headers:ownerAuth})).json().goal).toMatchObject({id:r.json().goal.id,text,phase:"plan",status:"waiting"});
-    expect((await app.inject({method:"POST",url:root+"/questions/"+approval.id+"/answer",headers:ownerAuth,
-      payload:{answers:[{questionIndex:0,selected:["Уточню позже"]}]}})).statusCode).toBe(200);
-    expect(fakeClients).toHaveLength(1);
+    expect(goalIntakeMock).not.toHaveBeenCalled();
+    expect(db.prepare("SELECT COUNT(*) n FROM chat_work_plans WHERE chat_id=?").get(chatId)).toEqual({n:0});
   });
 
   const goalPolicyFixture = [
@@ -753,9 +665,9 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
       "Эти правила применяются только при наличии инструмента taskflow_goal_report.",
 
       "Сначала сверяй ожидаемый результат, границы и способ проверки с целью владельца. Если новые сведения создают существенную неоднозначность, спроси через taskflow_ask_user_question и жди ответа; не подменяй цель и не начинай зависящую от ответа работу.",
-      "Когда цель понятна, составь или актуализируй чек-лист через taskflow_work_plan и работай без отдельного подтверждения чек-листа. Разрешения на отдельные действия остаются обязательными. Перед концом хода сообщи taskflow_goal_report.",
+      "Чек-лист необязателен. Разрешения на отдельные действия остаются обязательными.",
       "В режиме цели не повторяй уже выполненные действия. План не заменяет проверку результата.",
-      "Продолжай активную цель с текущего пункта. Если есть итог, приложи результат проверки.",
+      "Продолжай активную цель до проверенного результата.",
     ].join("\n");
 
   it("does not put scoped goal rules into the ordinary Pi prompt", async () => {
@@ -778,7 +690,7 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
     seedPiChatInstructionFixture("architect");
     const policy = goalPolicyFixture;
     const roleDir=join(process.env.TASKFLOW_ROLES_DIR!, "architect");
-    const systemText = "Fixture system instructions" + (variant === "full" ? "\n\n" + policy + "\n" : variant === "partial" ? "\n\n" + policy.replace("Перед концом хода сообщи taskflow_goal_report.", "") + "\n" : "");
+    const systemText = "Fixture system instructions" + (variant === "full" ? "\n\n" + policy + "\n" : variant === "partial" ? "\n\n" + policy.replace("Чек-лист необязателен.", "") + "\n" : "");
     const scoped = variant === "scoped" || variant === "scoped-partial";
     const sourceSystem = scoped ? systemText + "\n\n<!-- taskflow:goal-only -->\n" +
       (variant === "scoped" ? policy : policy.split("\n")[0]) + "\n<!-- /taskflow:goal-only -->" : systemText;
@@ -798,15 +710,7 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
     const started = await send({text: goal, work_mode: "goal"});
     expect(started.statusCode).toBe(200);
     const id = started.json().goal.id;
-    await approveGoalFromComposer(url);
     await waitFor(async () => expect(await readGoal()).toMatchObject({id, status: "blocked"}));
-    if (!scoped) {
-      expect(goalBoundaries).toHaveLength(0);
-      expect(fakeClients).toHaveLength(0);
-      expect(await readGoal()).toMatchObject({id,status:"blocked"});
-      expect(db.prepare("SELECT turns FROM chat_goals WHERE id=?").get(id)).toMatchObject({turns:0});
-      return;
-    }
     expect(goalBoundaries).toHaveLength(2);
     expect(goalBoundaries[1].reportAccepted).toBe(true);
     const stale = await send({text: "Продолжи", work_mode: "work", resume_goal_id: "stale"});
@@ -829,7 +733,7 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
         typeof message.content==="string" && message.content.includes("Активная цель владельца (формулировка неизменна):\n" + goal));
       expect(user).toBeDefined();
       expect(user!.content).toContain("Активная цель владельца (формулировка неизменна):\n" + goal);
-      expect(user.content).not.toContain("taskflow_goal_report");
+      expect(user!.content).toContain("taskflow_goal_report");
       expect(user.content).not.toContain("taskflow_work_plan");
       expect(user.content).not.toContain("taskflow_ask_user_question");
       expect(user.content).not.toContain("прогресс, проверенный итог или блокер");
@@ -964,7 +868,6 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
     const started = await app.inject({method:"POST", url:url+"/messages", headers:ownerAuth,
       payload:{text:"Результат: проверенная синтетическая задача. Объект: контрольные примеры. Проверка: сравнить с контрольными примерами.",work_mode:"goal"}});
     expect(started.statusCode).toBe(200);
-    await approveGoalFromComposer(url);
     await waitFor(async () => {
       const messages = (await app.inject({method:"GET", url:url+"/messages", headers:ownerAuth})).json().messages;
       expect(messages.some((message:any)=>message.from_user_id==="role_architect" && JSON.stringify(message).includes("Исправленный синтетический ответ."))).toBe(true);

@@ -76,7 +76,7 @@ it("shares one goal-only section through root AGENTS.md, including newly opened 
   }finally{vi.unstubAllEnvs();rmSync(d,{recursive:true,force:true});}
 });
 
-it("requires explicit visible goal instructions instead of hidden fallback, only for goal mode",()=>{
+it("goal mode does not require customizable goal instructions in the shared files",()=>{
   const d=mkdtempSync(join(tmpdir(),"tf-goal-no-fallback-"));
   vi.stubEnv("TASKFLOW_ROLES_DIR",d);
   try{
@@ -85,6 +85,6 @@ it("requires explicit visible goal instructions instead of hidden fallback, only
     writeFileSync(join(role,"ROLE.md"),"Роль");
     writeFileSync(join(d,"AGENTS.md"),"Общие правила");
     expect(requireRoleFilePrompt("architect").text).toBe("Система\n\nРоль\n\nОбщие правила");
-    expect(()=>requireRoleFilePrompt("architect",true)).toThrow(/секци.*цели/i);
+    expect(requireRoleFilePrompt("architect",true).text).toBe(requireRoleFilePrompt("architect").text);
   }finally{vi.unstubAllEnvs();rmSync(d,{recursive:true,force:true});}
 });

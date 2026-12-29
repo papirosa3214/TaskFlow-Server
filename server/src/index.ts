@@ -117,6 +117,7 @@ import { registerLiveActivityRoutes } from "./routes/live-activity.js";
 import { registerSearchRoutes } from "./routes/search.js";
 import { registerAttachmentRoutes } from "./routes/attachments.js";
 import { registerAvatarRoutes } from "./routes/avatars.js";
+import { registerSourceIconRoutes } from "./routes/source-icons.js";
 import { registerAgentDetailsRoutes } from "./routes/agent-details.js";
 import { registerClawhubRoutes } from "./routes/clawhub.js";
 import { registerAiRoutes } from "./routes/ai.js";
@@ -720,6 +721,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerSearchRoutes(app);
   registerAttachmentRoutes(app);
   registerAvatarRoutes(app);
+  registerSourceIconRoutes(app);
   registerAgentDetailsRoutes(app);
   registerClawhubRoutes(app);
   registerAiRoutes(app);

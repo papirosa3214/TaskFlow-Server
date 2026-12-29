@@ -149,7 +149,9 @@ export function readRoleFilePrompt(role:string,goal=false):RoleFilePrompt {
 }
 
 export function requireRoleFilePrompt(role:string,goal=false):RoleFilePrompt {
-  return readRoleFilePrompt(role,goal);
+  const files=readRoleFilePrompt(role,goal);
+  if(goal && files.goalOnly===undefined) throw new RoleInstructionInvalid("Нет явной секции правил цели в SYSTEM.md или AGENTS.md. Добавьте секцию taskflow:goal-only в редакторе инструкций.");
+  return files;
 }
 
 /** New Pi roles start with files as the source, not a second DB prompt. */

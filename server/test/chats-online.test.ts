@@ -452,13 +452,13 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
     if (app) await app.close();
   });
 
-  function seedPiChatInstructionFixture(role:string) {
+  function seedPiChatInstructionFixture(role:string, goal=false) {
     // Use the strict Pi path without reading live role files.
     const roleDir=join(process.env.TASKFLOW_ROLES_DIR!,role);
     mkdirSync(roleDir,{recursive:true});
     writeFileSync(join(roleDir,"SYSTEM.md"),"Fixture system instructions");
     writeFileSync(join(roleDir,"ROLE.md"),"Fixture role "+role);
-    writeFileSync(join(roleDir,"AGENTS.md"),"Fixture agent instructions");
+    writeFileSync(join(roleDir,"AGENTS.md"),"Fixture agent instructions"+(goal ? "\n\n<!-- taskflow:goal-only -->\n"+goalPolicyFixture+"\n<!-- /taskflow:goal-only -->" : ""));
   }
 
   it("sends a plain chat prompt before connecting any optional provider",async()=>{
@@ -631,7 +631,7 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
   };
 
   it("gates an underspecified goal on the server before running Pi", async () => {
-    seedPiChatInstructionFixture("architect");
+    seedPiChatInstructionFixture("architect",true);
     captureChatBoundary = true;
     const chatId=(await createChat({kind:"direct",member_ids:["role_architect"]})).json().chat.id;
     const root="/api/threads/"+chatId;
@@ -659,11 +659,11 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
     await waitFor(()=>expect(fakeClients).toHaveLength(1));
     expect((await status())).toBeNull();
     expect((await app.inject({url:root+"/goal",headers:ownerAuth})).json().goal).toMatchObject({id,text});
-    await waitFor(()=>expect(chatBoundary?.at(-1)?.content).toContain("двумя контрольными примерами"));
+    await waitFor(()=>expect(chatBoundary?.findLast(m=>m.role==="user" && typeof m.content==="string" && m.content.includes("Активная цель владельца"))?.content).toContain("двумя контрольными примерами"));
   });
 
   it("does not start or replace a goal when its intake answer defers it", async () => {
-    seedPiChatInstructionFixture("architect");
+    seedPiChatInstructionFixture("architect",true);
     const chatId=(await createChat({kind:"direct",member_ids:["role_architect"]})).json().chat.id;
     const root="/api/threads/"+chatId;
     const text="Приведи всё в порядок.";
@@ -684,7 +684,7 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
   });
 
   it("asks only for the missing goal object even when result and verification are supplied",async()=>{
-    seedPiChatInstructionFixture("architect");
+    seedPiChatInstructionFixture("architect",true);
     captureChatBoundary=true;
     const chatId=(await createChat({kind:"direct",member_ids:["role_architect"]})).json().chat.id;
     const root="/api/threads/"+chatId;
@@ -709,13 +709,13 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
     expect(fakeClients).toHaveLength(0);
     expect((await app.inject({method:"POST",url:root+"/questions/"+approval.id+"/answer",headers:ownerAuth,
       payload:{answers:[{questionIndex:0,selected:["Утвердить план"]}]}})).statusCode).toBe(200);
-    await waitFor(()=>expect(chatBoundary?.at(-1)?.content).toContain("Объект: Примеры А и Б из тестового набора"));
+    await waitFor(()=>expect(chatBoundary?.findLast(m=>m.role==="user" && typeof m.content==="string" && m.content.includes("Активная цель владельца"))?.content).toContain("Объект: Примеры А и Б из тестового набора"));
     expect(fakeClients).toHaveLength(1);
     expect((await app.inject({url:root+"/goal",headers:ownerAuth})).json().goal).toMatchObject({id:started.json().goal.id,text:original});
   });
 
   it("uses a read-only research turn and returns to a goal plan before work",async()=>{
-    seedPiChatInstructionFixture("architect");
+    seedPiChatInstructionFixture("architect",true);
     goalResearch.needed=true;
     captureChatBoundary=true;
     replyTextFor=()=> "Найден контрольный набор в материалах.";
@@ -773,7 +773,6 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
     const sourceSystem = scoped ? systemText + "\n\n<!-- taskflow:goal-only -->\n" +
       (variant === "scoped" ? policy : policy.split("\n")[0]) + "\n<!-- /taskflow:goal-only -->" : systemText;
     const goalSystem = scoped ? systemText + "\n\n" + (variant === "scoped" ? policy : policy.split("\n")[0]) : systemText;
-    const rulesInFile = variant === "full" || scoped;
     const roleText = "Fixture role architect" + (variant === "role-only" ? "\n\n" + policy : "");
     writeFileSync(join(roleDir,"SYSTEM.md"),sourceSystem);
     writeFileSync(join(roleDir,"ROLE.md"),roleText);
@@ -791,6 +790,13 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
     const id = started.json().goal.id;
     await approveGoalFromComposer(url);
     await waitFor(async () => expect(await readGoal()).toMatchObject({id, status: "blocked"}));
+    if (!scoped) {
+      expect(goalBoundaries).toHaveLength(0);
+      expect(fakeClients).toHaveLength(0);
+      expect(await readGoal()).toMatchObject({id,status:"blocked"});
+      expect(db.prepare("SELECT turns FROM chat_goals WHERE id=?").get(id)).toMatchObject({turns:0});
+      return;
+    }
     expect(goalBoundaries).toHaveLength(2);
     expect(goalBoundaries[1].reportAccepted).toBe(true);
     const stale = await send({text: "Продолжи", work_mode: "work", resume_goal_id: "stale"});
@@ -813,18 +819,13 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
         typeof message.content==="string" && message.content.includes("Активная цель владельца (формулировка неизменна):\n" + goal));
       expect(user).toBeDefined();
       expect(user!.content).toContain("Активная цель владельца (формулировка неизменна):\n" + goal);
-      if (rulesInFile) {
-        expect(user.content).not.toContain("taskflow_goal_report");
-        expect(user.content).not.toContain("taskflow_work_plan");
-      } else {
-        for (const name of ["taskflow_work_plan", "taskflow_ask_user_question", "taskflow_goal_report"])
-          expect(user.content).toContain(name);
-        expect(user.content).toContain("Перед концом хода сообщи taskflow_goal_report.");
-      }
+      expect(user.content).not.toContain("taskflow_goal_report");
+      expect(user.content).not.toContain("taskflow_work_plan");
+      expect(user.content).not.toContain("taskflow_ask_user_question");
       expect(user.content).not.toContain("прогресс, проверенный итог или блокер");
       return user.content;
     });
-    expect(prompts[1]).toContain(rulesInFile ? "Состояние: продолжение активной цели." : "Продолжай активную цель с текущего пункта");
+    expect(prompts[1]).toContain("Состояние: продолжение активной цели.");
     expect(prompts[2]).toContain("Продолжи с текущего пункта");
     if(variant==="scoped"){
       const {normalizeContext}=await import("@earendil-works/pi-ai");
@@ -940,7 +941,7 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
   });
 
   it("retries the format of a blocked Pi goal without taking another goal step", async () => {
-    seedPiChatInstructionFixture("architect");
+    seedPiChatInstructionFixture("architect",true);
     captureChatBoundary = true;
     inspectGoalBoundary = true;
     replyTextFor = (index) => {

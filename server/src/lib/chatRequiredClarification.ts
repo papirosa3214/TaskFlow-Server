@@ -1,3 +1,4 @@
+import {localContextFor,localPriorityHeaders} from "./ollamaProfile.js";
 import { keepAliveFor } from "./localModels.js";
 import { CHAT_CLARIFICATIONS, type ChatClarification } from "./jevAssist.js";
 import { isScopedRankRecommendation } from "./chatGeoClarification.js";
@@ -18,9 +19,9 @@ export async function assessRequiredClarification(
   try{
     const response=await request("http://127.0.0.1:11434/api/chat",{
       method:"POST",redirect:"error",signal:AbortSignal.timeout(10500),
-      headers:{"Content-Type":"application/json"},
+      headers:{"Content-Type":"application/json",...localPriorityHeaders("critical")},
       body:JSON.stringify({model,...keepAliveFor(model),stream:false,think:false,format:schema,
-        options:{temperature:0,num_ctx:4096,num_predict:70},
+        options:{temperature:0,num_ctx:localContextFor(model,4096),num_predict:70},
         messages:[{role:"system",content:instruction},
           {role:"user",content:JSON.stringify(input)}]}),
     });

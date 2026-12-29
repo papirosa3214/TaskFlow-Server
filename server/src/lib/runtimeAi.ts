@@ -1,3 +1,4 @@
+import {localPriorityHeaders,type OllamaPriority} from "./ollamaProfile.js";
 import {assertModelNotRetired} from "../runtime/modelRetirement.js";
 // Разовый запрос к обычной модели ролей (MiniMax-M3 и её цепочка) через тот же ModelRuntime, что
 // и у ролей, — без локальной Ollama. Нужен фоновым помощникам вроде подготовки плана (владелец
@@ -9,7 +10,7 @@ import { parseModelRef } from "./attemptModel.js";
 
 const TIMEOUT_MS = 90_000;
 
-export async function callRuntimeModel(opts: { systemPrompt: string; userPrompt: string; maxTokens?: number; modelRef?: string; sessionId?: string }): Promise<string> {
+export async function callRuntimeModel(opts: { systemPrompt: string; userPrompt: string; maxTokens?: number; modelRef?: string; sessionId?: string; localPriority?:OllamaPriority }): Promise<string> {
   const { getModelRuntime } = await import("../runtime/PiRuntimeAdapter.js");
   const { pickStartModel } = await import("../runtime/providerFailover.js");
   // Явная модель — запасной путь, когда локальная Ollama отвечает 503
@@ -29,7 +30,7 @@ export async function callRuntimeModel(opts: { systemPrompt: string; userPrompt:
       // `sessionId` уходит провайдеру заголовком `x-opencode-session`. Без него
       // шлюз opencode отвечает 400 MissingSessionID, и запросы без сессии —
       // наблюдатель памяти, фоновые помощники — молча не работали (30.11.2026).
-      { maxTokens: opts.maxTokens ?? 4096, signal: ac.signal, sessionId: opts.sessionId ?? crypto.randomUUID() },
+      { maxTokens: opts.maxTokens ?? 4096, signal: ac.signal, sessionId: opts.sessionId ?? crypto.randomUUID(), ...(provider==="ollama"?{headers:localPriorityHeaders(opts.localPriority??"interactive")}: {}) },
     );
     if (answer?.stopReason === "error") throw new Error(String(answer.errorMessage ?? "Модель ответила ошибкой."));
     const text = (answer?.content ?? []).filter((c: any) => c?.type === "text").map((c: any) => c.text).join("").trim();

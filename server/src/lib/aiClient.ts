@@ -1,3 +1,4 @@
+import {localContextFor,localPriorityHeaders} from "./ollamaProfile.js";
 import {secretBrokerService,fetchWithSecretBroker} from "../runtime/secretBrokerRuntime.js";
 import { LOCAL_DEFAULT_MODEL, keepAliveFor } from "./localModels.js";
 // Общий AI-транспорт; маршруты и подготовка задач используют один клиент.
@@ -125,7 +126,7 @@ export async function callUnifiedAi(opts: {
   try {
     res = await fetch(`${OLLAMA_BASE_URL}/api/chat`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json" ,...localPriorityHeaders("interactive")},
       body: JSON.stringify({
         model: targetModel,
         messages: [
@@ -139,7 +140,7 @@ export async function callUnifiedAi(opts: {
         ...keepAliveFor(targetModel),
         think: opts.think ?? false,
         options: {
-          num_ctx: opts.numCtx ?? (targetModel === LOCAL_DEFAULT_MODEL ? 81920 : 8192),
+          num_ctx: localContextFor(targetModel,opts.numCtx??8192),
           // С выключенным think реальный ответ укладывается в ~200 токенов
           // (замер), 2048 — щедрый запас. С включённым (Дневник) бюджет
           // должен вместить и <think>, и сам текст — поэтому больше.

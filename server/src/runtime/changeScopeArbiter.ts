@@ -1,3 +1,4 @@
+import {localContextFor,localPriorityHeaders} from "../lib/ollamaProfile.js";
 // Local-only semantic reviewer for extra changes inside the owner's previously
 // approved related-change allowance. It cannot grant access or apply code.
 import {randomUUID} from "node:crypto";
@@ -26,10 +27,10 @@ export async function judgeChangeScope(evidence:ExtensionEvidence,request:typeof
   admitModelRequest(currentModelRequestScope(),randomUUID(),{provider:"ollama",model:MODEL},"http");
   const res=await request("http://127.0.0.1:11434/api/chat",{
    method:"POST",redirect:"error",signal:signal?AbortSignal.any([signal,timeout]):timeout,
-   headers:{"Content-Type":"application/json"},
+   headers:{"Content-Type":"application/json",...localPriorityHeaders("critical")},
    body:JSON.stringify({model:MODEL,...keepAliveFor(MODEL),stream:false,think:false,truncate:false,format:schema,
     messages:[{role:"system",content:system},{role:"user",content:input}],
-    options:{temperature:0,num_ctx:12288,num_predict:1200}}),
+    options:{temperature:0,num_ctx:localContextFor(MODEL,12288),num_predict:1200}}),
   });
   if(!res.ok){await res.body?.cancel().catch(()=>{});return null;}
   const env=await res.json() as any;

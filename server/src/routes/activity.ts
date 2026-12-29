@@ -1,3 +1,4 @@
+import {localContextFor,localPriorityHeaders} from "../lib/ollamaProfile.js";
 import { activityAccepted } from "../lib/activityGate.js";
 import { LOCAL_DEFAULT_MODEL, keepAliveFor } from "../lib/localModels.js";
 import { taskLiveTurns } from "../runtime/taskLiveTurn.js";
@@ -606,7 +607,7 @@ async function interpretOnce(): Promise<void> {
 
     const res = await fetch(`${OBSERVER_BASE_URL}/api/chat`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json" ,...localPriorityHeaders("background")},
       body: JSON.stringify({
         model: OBSERVER_MODEL,
         messages: [
@@ -616,7 +617,7 @@ async function interpretOnce(): Promise<void> {
         stream: false,
         ...keepAliveFor(OBSERVER_MODEL),
         think: false,
-        options: { num_ctx: 4096, num_predict: 64, temperature: 0.2 },
+        options: { num_ctx: localContextFor(OBSERVER_MODEL,4096), num_predict: 64, temperature: 0.2 },
       }),
       signal: AbortSignal.timeout(OBSERVER_TIMEOUT_MS),
     });

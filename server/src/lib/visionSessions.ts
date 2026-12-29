@@ -1,7 +1,7 @@
-import { parseVisionFrame, type VisionFrame } from "./visionEvents.js";
+import { parseVisionFrame, parseVisionPose, type VisionFrame, type VisionPose } from "./visionEvents.js";
 import { createVisionTokens, type VisionConfig } from "./visionTokens.js";
 
-type Session = { ownerId:string; chatId:string; room:string; analyzerToken:string|null; leaseUntil:number; claimUntil:number; stopping:boolean; closing?:Promise<void>; frame?:VisionFrame; frameAt?:number };
+type Session = { ownerId:string; chatId:string; room:string; analyzerToken:string|null; leaseUntil:number; claimUntil:number; stopping:boolean; closing?:Promise<void>; frame?:VisionFrame; frameAt?:number; pose?:VisionPose; poseAt?:number };
 const LEASE_MS = 30_000;
 
 /** A single owner-controlled camera session. No frames, audio or recording live here. */
@@ -55,9 +55,22 @@ export class VisionSessions {
     if(!s||s.ownerId!==ownerId||s.chatId!==chatId||s.stopping||s.leaseUntil<=this.now()||!s.frame||s.frameAt===undefined||this.now()-s.frameAt>3000)return null;
     return s.frame;
   }
+  recordPose(ownerId:string,chatId:string,room:string,value:unknown) {
+    const s=this.match(ownerId,chatId,room),pose=parseVisionPose(value);
+    if(!s||s.stopping||s.leaseUntil<=this.now()||!pose||(s.pose&&pose.sequence<=s.pose.sequence))return false;
+    s.pose=pose;s.poseAt=this.now();return true;
+  }
+  latestPose(ownerId:string,chatId:string) {
+    const s=this.session;
+    if(!s||s.ownerId!==ownerId||s.chatId!==chatId||s.stopping||s.leaseUntil<=this.now()||!s.pose||s.poseAt===undefined||this.now()-s.poseAt>3000)return null;
+    return s.pose;
+  }
+  active(ownerId:string,chatId:string) {
+    const s=this.session;return !!s&&s.ownerId===ownerId&&s.chatId===chatId&&!s.stopping&&s.leaseUntil>this.now();
+  }
   async shutdown() { if(this.session) await this.close(this.session); }
   private async close(s:Session) {
-    s.stopping=true;s.analyzerToken=null;s.frame=undefined;s.frameAt=undefined;
+    s.stopping=true;s.analyzerToken=null;s.frame=undefined;s.frameAt=undefined;s.pose=undefined;s.poseAt=undefined;
     if(!s.closing) {
       s.closing=Promise.resolve().then(()=>this.deleteRoom(s.room)).then(()=>{if(this.session===s)this.session=null;}).finally(()=>{s.closing=undefined;});
     }

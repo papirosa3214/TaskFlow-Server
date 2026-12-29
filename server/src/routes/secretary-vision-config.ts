@@ -4,6 +4,7 @@ import { authOrApiToken } from "../auth.js";
 import { assertVoiceChat } from "../lib/secretaryVoiceConversation.js";
 import { readVisionConfig } from "../lib/visionTokens.js";
 import { VisionSessions } from "../lib/visionSessions.js";
+import { bindVisionRuntime } from "../runtime/visionSnapshotTool.js";
 import { registerVisionRoutes } from "./secretary-vision.js";
 
 function isPrivateIPv4(value:string) {
@@ -13,12 +14,13 @@ function isPrivateIPv4(value:string) {
 export function registerConfiguredVisionRoutes(app:FastifyInstance) {
   const config=readVisionConfig();
   const analyzerIP=process.env.VISION_ANALYZER_IP||"", analyzerSecret=process.env.VISION_ANALYZER_SECRET||"";
-  if(!config||!isPrivateIPv4(analyzerIP)||analyzerSecret.length<32||analyzerSecret===config.apiSecret||analyzerSecret===process.env.LIVEKIT_API_SECRET)return;
-  const endpoint=new URL(config.url);endpoint.protocol="https:";
-  const media=new RoomServiceClient(endpoint.origin,config.apiKey,config.apiSecret);
+  if(!config?.adminUrl||!isPrivateIPv4(analyzerIP)||analyzerSecret.length<32||analyzerSecret===config.apiSecret||analyzerSecret===process.env.LIVEKIT_API_SECRET)return;
+  // VM loopback is forwarded to the local GPU machine over private SSH; no public admin API.
+  const media=new RoomServiceClient(config.adminUrl,config.apiKey,config.apiSecret,{requestTimeout:5});
   const sessions=new VisionSessions(config,async(room)=>{
     try { await media.deleteRoom(room); }
     catch (error) { if(!(error instanceof ServerError && error.status===404 && error.code==="not_found")) throw error; }
   });
+  const release=bindVisionRuntime(sessions);app.addHook("onClose",async()=>release());
   registerVisionRoutes(app,{sessions,authorize:authOrApiToken,assertChat:assertVoiceChat,analyzerIP,analyzerSecret});
 }

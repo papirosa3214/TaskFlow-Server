@@ -112,6 +112,7 @@ const TASK_CONTEXT = new Set([
 export function isReadOperation(name: string) {
   return (
     [
+      "taskflow_vision_snapshot",
       "taskflow_use_skill",
       "taskflow_hosts",
       "taskflow_host_read",

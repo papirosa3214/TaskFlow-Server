@@ -1,10 +1,12 @@
 import { describe, it, expect } from "vitest";
 import { readVisionConfig, createVisionTokens } from "../src/lib/visionTokens.js";
-const env = { VISION_LIVEKIT_URL: "wss://vision.example-tailnet.ts.net:8443", VISION_LIVEKIT_API_KEY:"vision-key", VISION_LIVEKIT_API_SECRET:"vision-only-secret-at-least-32-bytes", LIVEKIT_URL:"wss://voice.livekit.cloud", LIVEKIT_API_KEY:"voice-key", LIVEKIT_API_SECRET:"voice-only-secret-at-least-32-bytes" };
+const env = { VISION_LIVEKIT_URL: "wss://vision.example-tailnet.ts.net:8443", VISION_LIVEKIT_ADMIN_URL: "http://127.0.0.1:17883", VISION_LIVEKIT_API_KEY:"vision-key", VISION_LIVEKIT_API_SECRET:"vision-only-secret-at-least-32-bytes", LIVEKIT_URL:"wss://voice.livekit.cloud", LIVEKIT_API_KEY:"voice-key", LIVEKIT_API_SECRET:"voice-only-secret-at-least-32-bytes" };
 const decode = (token:string) => JSON.parse(Buffer.from(token.split(".")[1],"base64url").toString());
 describe("private vision tokens",()=>{
  it("fails closed without explicit private configuration",()=>{
    expect(readVisionConfig({})).toBeNull();
+   expect(readVisionConfig({...env,VISION_LIVEKIT_ADMIN_URL:"https://voice.livekit.cloud"})).toBeNull();
+   expect(readVisionConfig({...env,VISION_LIVEKIT_ADMIN_URL:undefined})).toBeNull();
    for(const url of ["wss://vision.livekit.cloud","ws://vision.example-tailnet.ts.net","wss://evil.example/","wss://vision.example-tailnet.ts.net@evil.example/","wss://vision.example-tailnet.ts.net/path","wss://vision.example-tailnet.ts.net?token=x"]) expect(readVisionConfig({...env,VISION_LIVEKIT_URL:url})).toBeNull();
  });
  it("does not reuse the voice credentials or endpoint",()=>{

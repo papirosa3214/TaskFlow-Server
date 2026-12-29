@@ -40,9 +40,15 @@ export function registerVisionRoutes(app:FastifyInstance, opts:Options) {
     if(typeof body?.room!=="string"||!sessions.record(body.room,body.frame))return reply.code(400).send({error:"event rejected"});
     return {ok:true};
   });
+  app.post("/api/secretary/vision/pose",{preHandler:authorize,bodyLimit:32768},async(req,reply)=>{
+    const who=identity(req,reply);if(!who)return;
+    const body=req.body as {room?:unknown;pose?:unknown}|undefined;
+    if(typeof body?.room!=="string"||!sessions.recordPose(who.owner,who.chat,body.room,body.pose))return reply.code(400).send({error:"pose rejected"});
+    return {ok:true};
+  });
   app.post("/api/secretary/vision/snapshot",{preHandler:authorize},async(req,reply)=>{
     const who=identity(req,reply);if(!who)return;
-    return {frame:sessions.latest(who.owner,who.chat)};
+    return {frame:sessions.latest(who.owner,who.chat),pose:sessions.latestPose(who.owner,who.chat)};
   });
   const timer=setInterval(()=>{void sessions.sweep().catch(()=>app.log.warn("Vision room cleanup pending"));},5000);timer.unref();
   app.addHook("onClose",async()=>{clearInterval(timer);await sessions.shutdown().catch(()=>app.log.warn("Vision room shutdown pending"));});

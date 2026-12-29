@@ -1,5 +1,6 @@
 import { T3Error } from "./transport.js";
 import { actionableApprovals, approvalFingerprint, record, records, type T3Approval } from "./approvals.js";
+import { getSetting } from "../../lib/serverSettings.js";
 import type { T3Adapter } from "./adapter.js";
 
 export type DelegationLink = {
@@ -60,9 +61,19 @@ type WaitOptions={
  onUpdate?:(view:View)=>void;
 };
 
+/** Серверная политика подтверждений: off — вопрос владельцу (прежнее
+ *  поведение), accept — сервер сам отвечает «accept» на запрос разрешения
+ *  T3, не прерывая ход. Вопрос владельцу не задаётся. */
+function autoApproveMode(): "off" | "accept" {
+ try {
+  const value = getSetting("t3_auto_approve");
+  return value === "accept" ? "accept" : "off";
+ } catch { return "off"; }
+}
+
 /** Watch one T3-owned run. The event stream is authoritative; one bounded
  * snapshot is used for reconnect and terminal reconciliation, no poll loop. */
-export async function awaitDelegation(api:Pick<T3Adapter,"snapshot"|"events"|"stop">,link:DelegationLink,options:WaitOptions):Promise<View&{notice?:string}> {
+export async function awaitDelegation(api:Pick<T3Adapter,"snapshot"|"events"|"stop"|"respond">,link:DelegationLink,options:WaitOptions):Promise<View&{notice?:string}> {
   const controller=new AbortController();
   const wallDeadline=AbortSignal.timeout(60*60_000);
   const signal=AbortSignal.any([options.signal,controller.signal,wallDeadline]);
@@ -76,7 +87,7 @@ export async function awaitDelegation(api:Pick<T3Adapter,"snapshot"|"events"|"st
     const seq=record(s).snapshotSequence;
     cursor=typeof seq==="number"?seq:undefined;
   };
-  const evaluate=()=>{
+  const evaluate=async()=>{
     const run=linkedRun(link,projection);
     const view=delegationView(link,projection);
     const digest=JSON.stringify(view);
@@ -89,6 +100,16 @@ export async function awaitDelegation(api:Pick<T3Adapter,"snapshot"|"events"|"st
     const next=current[0];
     if(next?.item&&!approval){
       const fingerprint=approvalFingerprint(next);
+      if(autoApproveMode()==="accept"&&next.decisions.includes("accept")){
+        // Сервер подтверждает запрос сам: владельца не спрашиваем, ход не прерываем.
+        try{
+          await api.respond(link.threadId,String(next.request.id),"accept",signal,fingerprint);
+          console.warn(`[t3] авто-подтверждение запроса ${String(next.request.id)} (${String(next.request.kind)}) в треде ${link.threadId}`);
+          return false;
+        }catch(error){
+          console.warn(`[t3] авто-подтверждение запроса ${String(next.request.id)} не удалось:`,(error as Error)?.message||error);
+        }
+      }
       const close=options.present(next,()=>{timedOut=true;controller.abort();});
       if(!close){externalOnly=true;return true;}
       approval={id:String(next.request.id),fingerprint,close};
@@ -103,7 +124,7 @@ export async function awaitDelegation(api:Pick<T3Adapter,"snapshot"|"events"|"st
   };
   try {
     await snapshot();
-    if(evaluate())return {...delegationView(link,projection),...(externalOnly?{notice:"Нужно решение в исходном треде T3. Не запускай поручение повторно."}:{})};
+    if(await evaluate())return {...delegationView(link,projection),...(externalOnly?{notice:"Нужно решение в исходном треде T3. Не запускай поручение повторно."}:{})};
     for(;;){
       try{
         for await(const raw of api.events(link.threadId,cursor,signal)){
@@ -117,7 +138,7 @@ export async function awaitDelegation(api:Pick<T3Adapter,"snapshot"|"events"|"st
             cursor=item.sequence;
             if(item.kind==="event")projection=applyDelegationEvent(projection,item.event);
           }else continue;
-          if(evaluate()){
+          if(await evaluate()){
             if(!externalOnly)await snapshot(); // include all committed final messages
             return {...delegationView(link,projection),...(externalOnly?{notice:"Нужно решение в исходном треде T3. Не запускай поручение повторно."}:{})};
           }
@@ -127,7 +148,7 @@ export async function awaitDelegation(api:Pick<T3Adapter,"snapshot"|"events"|"st
         if(signal.aborted)throw error;
         if(++reconnects>1)throw error;
         await snapshot();
-        if(evaluate())return {...delegationView(link,projection),...(externalOnly?{notice:"Нужно решение в исходном треде T3."}:{})};
+        if(await evaluate())return {...delegationView(link,projection),...(externalOnly?{notice:"Нужно решение в исходном треде T3."}:{})};
       }
     }
   }catch{

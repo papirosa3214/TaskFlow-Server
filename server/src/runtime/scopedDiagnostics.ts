@@ -3,6 +3,7 @@
 import { execFile } from "node:child_process";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { publicIPv4 } from "../lib/publicIPv4.js";
 import { promisify } from "node:util";
 import { Type } from "typebox";
 import { assistantDiagnoseTool } from "./assistantDiagnoseTool.js";
@@ -10,11 +11,7 @@ import { assistantLogsTool } from "./assistantLogsTool.js";
 import type { Tool } from "./universalTaskflow.js";
 const exec = promisify(execFile);
 const response = (value:unknown) => ({content:[{type:"text",text:JSON.stringify(value)}]});
-function publicIPv4(ip:string):boolean {
- if(isIP(ip)!==4)return false;
- const [a,b,c]=ip.split('.').map(Number);
- return a>0&&a<224&&a!==10&&a!==127&&!(a===100&&b>=64&&b<=127)&&!(a===169&&b===254)&&!(a===172&&b>=16&&b<=31)&&!(a===192&&(b===168||b===0||b===88&&c===99))&&!(a===198&&(b===18||b===19||b===51&&c===100))&&!(a===203&&b===0&&c===113);
-}
+
 type ProbeDeps={resolve?:(host:string)=>Promise<string[]>;run?:(args:string[],signal?:AbortSignal)=>Promise<string>};
 export async function publicHttpProbe(raw:string,method:"GET"|"HEAD"="HEAD",signal?:AbortSignal,deps:ProbeDeps={}){
  const url=new URL(raw);

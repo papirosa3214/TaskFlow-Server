@@ -958,7 +958,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       }
       const { userId, deviceId } = resolved;
 
-      addClient(userId, socket as any, deviceId ?? null);
+      addClient(userId, socket as any, deviceId ?? null, (req.query as any)?.chat_v1_step_updates === "1");
       socket.on("close", () => removeClient(userId, socket as any));
       socket.on("message", (msg: Buffer) => {
         try {

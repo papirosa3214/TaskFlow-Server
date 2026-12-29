@@ -4,7 +4,7 @@
 // ленту и не применяется здесь: это отдельный reducer позже. Здесь только
 // форма записи и типы полезных нагрузок.
 //
-// Конверт у всех шести видов одинаковый: версия схемы, идентификаторы события
+// Конверт у всех видов одинаковый: версия схемы, идентификаторы события
 // и разговора, ревизия сообщения, место в потоке (`seq`) и вид события.
 // Идентификаторы не нормализуются: строка проверяется на непустоту и
 // сохраняется как есть. `seq` и `message_revision` — безопасные целые JS
@@ -13,7 +13,7 @@
 // Полная нагрузка сообщения (`message`) у message.start/message.complete и у
 // message.error несёт проверенный снимок целиком; его conversation_id,
 // message_id, revision и event_seq совпадают с конвертом. Блочные события
-// несут один блок из снимка: start/complete — блок целиком, delta — только
+// несут один блок из снимка: start/update/complete — блок целиком, delta — только
 // идентификатор блока, его ревизию и добавленный текст. Полного сообщения,
 // `content` и `render_blocks` в delta нет: текст на проводе существует одной
 // формой — markdown в блоке, и второй разметки события не несут.
@@ -26,6 +26,7 @@ import type { ChatMessageV1 } from "./messageTypes.js";
 export type MessageEventTypeV1 =
   | "message.start"
   | "block.start"
+  | "block.update"
   | "block.delta"
   | "block.complete"
   | "message.complete"
@@ -107,6 +108,12 @@ export interface BlockStartEventV1 extends MessageEventEnvelopeV1 {
   payload: BlockStartPayloadV1;
 }
 
+/** Полная новая ревизия ещё открытого step, без текстовой дельты. */
+export interface BlockUpdateEventV1 extends MessageEventEnvelopeV1 {
+  type: "block.update";
+  payload: BlockStartPayloadV1;
+}
+
 /** Событие block.delta. */
 export interface BlockDeltaEventV1 extends MessageEventEnvelopeV1 {
   type: "block.delta";
@@ -135,6 +142,7 @@ export interface MessageErrorEventV1 extends MessageEventEnvelopeV1 {
 export type MessageEventV1 =
   | MessageStartEventV1
   | BlockStartEventV1
+  | BlockUpdateEventV1
   | BlockDeltaEventV1
   | BlockCompleteEventV1
   | MessageCompleteEventV1

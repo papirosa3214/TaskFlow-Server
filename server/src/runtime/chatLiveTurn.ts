@@ -833,9 +833,13 @@ export class LiveTurn {
     } else if (e.type === "tool_execution_update") {
       this.captureBatchCalls(e.partialResult);
       const step=this.items.find(it=>it.kind==="step"&&it.id===e.toolCallId);
-      if(step?.kind==="step"&&["taskflow_t3_delegate","taskflow_t3_delegation_status"].includes(step.tool)){
+      if(step?.kind==="step"&&step.status==="running"&&["taskflow_t3_delegate","taskflow_t3_delegation_status"].includes(step.tool)){
         const link=t3ActionLink((e.partialResult as {details?:unknown}|undefined)?.details);
-        if(link&&JSON.stringify(step.t3_link)!==JSON.stringify(link)){step.t3_link=link;this.schedule(true);}
+        if(link&&JSON.stringify(step.t3_link)!==JSON.stringify(link)){
+          step.t3_link=link;
+          this.v1?.updateStep(step.id, this.v1StepData(step));
+          this.schedule(true);
+        }
       }
     } else if (e.type === "tool_execution_end" && e.toolCallId) {
       this.captureBatchCalls(e.result);

@@ -27,7 +27,7 @@ import { validateMessage } from "./validateMessage.js";
 import { isPlainObject } from "./jsonValue.js";
 
 import type { ChatBlock } from "../chatBlocks.js";
-import type { BlockV1 } from "./blockTypes.js";
+import type { BlockV1, StepBlockV1 } from "./blockTypes.js";
 import type {
   MakeMessageEventInput,
   MessageEventTypeV1,
@@ -41,6 +41,7 @@ const MAX_SAFE_INTEGER = 9007199254740991;
 const EVENT_TYPES: readonly MessageEventTypeV1[] = [
   "message.start",
   "block.start",
+  "block.update",
   "block.delta",
   "block.complete",
   "message.complete",
@@ -216,6 +217,12 @@ export function makeMessageEvent(input: MakeMessageEventInput): MessageEventV1 {
     case "block.start": {
       const block = requireBlock(message, input.block_id);
       requireBlockStatus(block, "streaming");
+      return { ...envelope, type, payload: { block: copy(block) } };
+    }
+    case "block.update": {
+      const block = requireBlock(message, input.block_id);
+      requireBlockStatus(block, "streaming");
+      if (block.type !== "step" || (block as StepBlockV1).state !== "running") fail("block.type", "block.update requires a running step");
       return { ...envelope, type, payload: { block: copy(block) } };
     }
     case "block.delta": {

@@ -2,16 +2,13 @@ import { describe, expect, it } from "vitest";
 import { chatBlocks } from "../src/lib/chatBlocks.js";
 import { markdownSegmentsV1 } from "../src/lib/chatV1/markdownSegmentsV1.js";
 import { normalizeWidgetBlocks } from "../src/lib/widgetNormalize.js";
-import { roleSystemText } from "../src/runtime/roleContextSources.js";
+import * as roleContextSources from "../src/runtime/roleContextSources.js";
 import { checklistWidgetsOf } from "../src/lib/chatChecklist.js";
 const program='root = Stack([c,p])\nc = Chart({title:"Стоимость билетов",points:[{x:"Поезд",y:200}]})\np = Checklist({title:"Поездка",items:[{text:"Купить билет",done:false}]})';
 const answer="По вашему запросу:\n```openui\n"+program+"\n```";
 describe("Retired OpenUI chat path",()=>{
- it("encourages only the Swift SDK in new generated instructions",()=>{
-  const prompt=roleSystemText();
-  expect(prompt).not.toContain("{{OPENUI_COMPONENTS}}");
-  expect(prompt).toContain("openui-swift");
-  expect(prompt).not.toContain("Compare(data)");
+ it("has no legacy hidden OpenUI prompt expansion entry point",()=>{
+  expect(roleContextSources).not.toHaveProperty("roleSystemText");
  });
  it("does not stream an unfinished legacy program as a widget",()=>{
   expect(markdownSegmentsV1(answer.slice(0,-4),false)).toEqual([{kind:"text",markdown:"По вашему запросу:"}]);

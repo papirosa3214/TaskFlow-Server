@@ -34,7 +34,7 @@ it("preserves legacy thread IDs, members, messages and archive flags during migr
     db.prepare("INSERT INTO chats(id,kind,created_by,room_kind) VALUES('legacy-dm','direct',?,'dm')").run(owner);
   });
   db.prepare("INSERT INTO chat_messages(id,chat_id,from_user_id,text) VALUES('legacy-message','legacy-personal',?,'Synthetic preserved history')").run(owner);
-  db.prepare("DELETE FROM schema_migrations WHERE id='290_thread_only_chats'").run();
+  db.prepare("DELETE FROM schema_migrations WHERE id='291_thread_only_chats'").run();
   runMigrations();
   expect(db.prepare("SELECT id,room_kind,archived_at,closed_at FROM chats WHERE id='legacy-personal'").get()).toEqual({id:'legacy-personal',room_kind:null,archived_at:'2026-01-02',closed_at:'2026-01-03'});
   expect(db.prepare("SELECT room_kind FROM chats WHERE id='legacy-dm'").get()).toEqual({room_kind:null});

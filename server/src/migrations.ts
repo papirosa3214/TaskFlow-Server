@@ -8319,9 +8319,17 @@ const migrations: Migration[] = [
       PRIMARY KEY(chat_id,role_id)
     );`);
   } },
-  { id: "290_thread_only_chats", description: "Личные комнаты становятся обычными тредами с прежними ID", up() {
+  { id: "290_essence_local_retry_budget", description: "Долговечный ограниченный повтор локального журнала после временного сбоя", up: () => {
+    db.exec("ALTER TABLE chat_essence_attempts ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0");
+    db.exec("ALTER TABLE chat_essence_attempts ADD COLUMN retry_eligible INTEGER NOT NULL DEFAULT 0");
+    // Previously collapsed 503 into model_error. Allow one bounded recovery
+    // cycle for existing local failures; subsequent errors are classified.
+    db.exec("UPDATE chat_essence_attempts SET retry_eligible=1 WHERE outcome='error' AND model LIKE 'ollama/%' AND error_code IN ('model_error','timeout','rate_limit')");
+  } },
+  { id: "291_thread_only_chats", description: "Личные комнаты становятся обычными тредами с прежними ID", up() {
     // Только метаданные: сообщения, участники, ID, архив и закрытие сохраняются.
     db.prepare("UPDATE chats SET room_kind=NULL WHERE room_kind IN ('personal','dm')").run();
+
   } },
 ];
 /**

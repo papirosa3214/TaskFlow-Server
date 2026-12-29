@@ -6,6 +6,7 @@ import { registerNotebookEmbed } from "./routes/notebook-embed.js";
 import {registerChatSectionRoutes} from "./routes/chat-sections.js";
 import { LOCAL_DEFAULT_MODEL } from "./lib/localModels.js";
 import { startChatMemoryObserver } from "./runtime/chatMemoryObserver.js";
+import { startEssenceRetry } from "./runtime/essenceBatch.js";
 import {registerChatSessionPreferenceRoutes} from "./routes/chat-session-preferences.js";
 import {registerChatWorkflowRoutes} from "./routes/chat-workflows.js";
 import {startBudgetCaptureWatcher} from "./runtime/chatBudgetCases.js";
@@ -184,6 +185,7 @@ import { registerRuntimeRoutes } from "./routes/runtime.js";
 import { registerModelCatalogRoutes } from "./routes/model-catalog.js";
 import { registerTaskIntakeRoutes } from "./routes/task-intake.js";
 import { registerSecretaryVoiceRoutes } from "./routes/secretary-voice.js";
+import { registerConfiguredVisionRoutes } from "./routes/secretary-vision-config.js";
 import { registerSpeechRoutes } from "./routes/speech.js";
 import { registerChatThreadResourcesRoutes } from "./routes/chatThreadResources.js";
 import { registerMcpManifestRoutes } from "./routes/mcp-manifest.js";
@@ -660,6 +662,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerTaskCollaborationPlanRoutes(app);
   registerTaskIntakeRoutes(app);
   registerSecretaryVoiceRoutes(app);
+  registerConfiguredVisionRoutes(app);
   registerSpeechRoutes(app);
   registerChatThreadResourcesRoutes(app);
   registerMcpManifestRoutes(app);
@@ -1128,6 +1131,7 @@ if (isMain) {
     let stopOrphanedAttempts: (() => void) | null = null;
     let stopProviderProbe: (() => void) | null = null;
     let stopChatMemoryObserver: (() => void) | null = null;
+    let stopEssenceRetry: (() => void) | null = null;
     let stopLinearAutoImport: (() => void) | null = null;
     let stopLinearSync: (() => void) | null = null;
     let stopWebhookDelivery: (() => void) | null = null;
@@ -1144,6 +1148,7 @@ if (isMain) {
       stopOrphanedAttempts?.();
       stopProviderProbe?.();
       stopChatMemoryObserver?.();
+      stopEssenceRetry?.();
       stopLinearAutoImport?.();
       stopLinearSync?.();
       stopWebhookDelivery?.();
@@ -1314,6 +1319,7 @@ if (isMain) {
     // (runtime/providerProbe.ts), а не только по пятичасовому таймеру.
     if (!sandbox) stopProviderProbe = startProviderProbe();
     if (!sandbox) stopChatMemoryObserver = startChatMemoryObserver();
+    if (!sandbox) stopEssenceRetry = startEssenceRetry();
     // Встроенный наблюдатель действий ролей (T3 Visor): в чате доставляет
     // вопрос только по подтверждённой находке и прерывает ход по «Стоп»,
     // в карточках пишет только сводку без остановки. Все проверки и решения —

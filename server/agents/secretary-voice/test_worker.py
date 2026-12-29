@@ -46,11 +46,10 @@ class AssistantInstructionSourceTests(unittest.TestCase):
 
 
 class WorkerSuffixTests(unittest.TestCase):
-    def test_old_bridge_preserves_full_suffix_for_every_voice(self):
+    def test_missing_explicit_suffix_is_rejected(self):
         for voice in sorted(worker.SECRETARY_VOICES):
-            with self.subTest(voice=voice):
-                self.assertEqual(worker.compose_worker_suffix(voice, {}),
-                                 worker.gender_instruction(voice) + "\n" + worker.DEFAULT_WORKER_SUFFIX)
+            with self.subTest(voice=voice), self.assertRaisesRegex(RuntimeError, "голосового воркера"):
+                worker.compose_worker_suffix(voice, {})
 
     def test_new_bridge_replaces_only_the_static_paragraph_for_every_voice(self):
         custom = "Первое правило.\nВторое правило."
@@ -62,7 +61,6 @@ class WorkerSuffixTests(unittest.TestCase):
                 self.assertEqual(agent.instructions, "snapshot\n\n" +
                                  worker.gender_instruction(voice) + "\n" + custom)
                 self.assertEqual(agent.greeting, "greeting")
-                self.assertNotIn(worker.DEFAULT_WORKER_SUFFIX, agent.instructions)
 
     def test_rejects_an_explicit_invalid_suffix(self):
         for value in (None, {}, "", " \n "):

@@ -1,12 +1,11 @@
 import {saveVoiceTranscript,endVoiceCall,VoiceCallAccessError} from "../lib/secretaryVoiceCalls.js";
-import { roleInstructionText } from "./roleContextSources.js";
 import { readRoleFilePrompt, RoleInstructionInvalid } from "./roleFilePrompt.js";
 import {chatExecutionMode} from "./chatExecutionMode.js";
 import { assertVoiceChat, voiceChatContext, saveVoiceMessage, voiceSummaryText } from "../lib/secretaryVoiceConversation.js";
 import { createHash, randomUUID } from "node:crypto";
 import { createUtf8StreamDecoder } from "../lib/utf8Stream.js";
 import { NonTaskInputError } from "../lib/taskPreparation.js";
-import { composeLayer, instructionManifest } from "../lib/roleContextResolver.js";
+import { composeLayer } from "../lib/roleContextResolver.js";
 // Закрытый канал Python-воркера к живому серверу. Никаких TCP-маршрутов
 // или постоянных api_token: только Unix socket владельца процесса (0600).
 import type { FastifyInstance } from "fastify";
@@ -16,7 +15,7 @@ import { dirname, join } from "node:path";
 import db from "../db.js";
 import { requestTaskSummary } from "../lib/secretaryTaskSummary.js";
 import { submitOwnerTaskText } from "../lib/ownerDraft.js";
-import { VOICE_TOOLS_GUIDE, lookupTaskDetails, roleLoadNow, voiceToolManifest, runVoiceTool, closeVoiceTools, closeAllVoiceTools } from "../lib/secretaryVoiceTools.js";
+import { lookupTaskDetails, roleLoadNow, voiceToolManifest, runVoiceTool, closeVoiceTools, closeAllVoiceTools } from "../lib/secretaryVoiceTools.js";
 import { sendSummaryToSecretaryChat } from "../lib/secretaryTaskSummary.js";
 import { registerVoiceCall, clearVoiceCall } from "../lib/voiceCallRegistry.js";
 import { readVoiceJob } from "./secretaryVoiceBranch.js";
@@ -56,28 +55,25 @@ export async function startSecretaryVoiceBridge(app: FastifyInstance, socketPath
       }
       const greetingBlock = composeLayer(role, "secretary.greeting");
       const greeting = greetingBlock?.effective ?? "";
-      const voice=files?.voiceOnly ?? VOICE_TOOLS_GUIDE;
-      const workerSuffix=files?.voiceWorkerSuffix;
-      const instructions = (files?.text ?? roleInstructionText(role)) + "\n\n" + voice;
-      const manifest = files ? [
+      const voice=files.voiceOnly;
+      const workerSuffix=files.voiceWorkerSuffix;
+      if(!voice || !workerSuffix){send(422,{error:"В SYSTEM.md Помощника нужны обе явные голосовые секции: voice-only и voice-worker."});return;}
+      const instructions = files.text + "\n\n" + voice;
+      const manifest = [
         ...([
           ["SYSTEM.md", files.sections.preamble],
           ["ROLE.md", files.sections.role_file],
           ["AGENTS.md", files.sections.agents_file],
         ] as const).filter(([, text]) => Boolean(text)).map(([name, text]) =>
           voiceInstructionEntry(name, "role_file", `roles/${role}/${name}`, text)),
-        files.voiceOnly === undefined
-          ? voiceInstructionEntry("VOICE_TOOLS_GUIDE", "code", "server/src/lib/secretaryVoiceTools.ts", voice)
-          : voiceInstructionEntry("SYSTEM.md#voice-only", "role_file", `roles/${role}/SYSTEM.md`, voice),
-        ...(workerSuffix===undefined ? [] : [
-          voiceInstructionEntry("SYSTEM.md#voice-worker", "role_file", `roles/${role}/SYSTEM.md`, workerSuffix),
-        ]),
+        voiceInstructionEntry("SYSTEM.md#voice-only", "role_file", `roles/${role}/SYSTEM.md`, voice),
+        voiceInstructionEntry("SYSTEM.md#voice-worker", "role_file", `roles/${role}/SYSTEM.md`, workerSuffix),
         ...(greetingBlock && greeting ? [{
           ...voiceInstructionEntry("secretary.greeting", greetingBlock.source, greetingBlock.origin.ref, greeting),
           version: greetingBlock.source === "command_default" ? greetingBlock.commandVersion : greetingBlock.version,
         }] : []),
-      ] : instructionManifest(role, "voice");
-      send(200, { instructions, greeting, manifest, ...(workerSuffix===undefined?{}:{worker_suffix:workerSuffix}) }); return;
+      ];
+      send(200, { instructions, greeting, manifest, worker_suffix:workerSuffix }); return;
     }
     if (req.method === "GET" && new URL(req.url || "/", "http://localhost").pathname === "/secretary/voice-job") {
       const questionId = new URL(req.url!, "http://localhost").searchParams.get("question_id");

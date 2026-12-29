@@ -41,9 +41,10 @@ describe("панель журнала смыслов",()=>{
  it("показывает настоящий запуск, ошибку и повтор после паузы; ошибка не содержит ответа провайдера",async()=>{
    let fail!:(error:Error)=>void;
    const mocked=vi.fn().mockImplementationOnce(()=>new Promise((_,reject)=>{fail=reject}));
-   vi.stubGlobal("fetch",mocked);
+   vi.stubGlobal("fetch",(url:any,init:any)=>String(url).endsWith("/api/ps")?Promise.resolve(new Response(JSON.stringify({models:[{name:"qwen3.5:9b",context_length:81920}]}),{status:200})):mocked(url,init));
    const running=maybeDistillEssence({chatId:id,role:"secretary"});
    expect(await role()).toMatchObject({status:"working",model:"ollama/qwen3.5:9b",last_attempt_model:"ollama/qwen3.5:9b"});
+   await vi.waitFor(()=>expect(mocked).toHaveBeenCalledTimes(1));
    fail(new Error("429 SECRET_RAW_BODY"));
    expect(await running).toBe(0);
    expect(await role()).toMatchObject({status:"error",error:"rate_limit",pending_messages:6});

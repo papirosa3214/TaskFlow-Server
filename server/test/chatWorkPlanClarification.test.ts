@@ -20,7 +20,6 @@ import { currentChatGeneration } from "../src/runtime/chatQueue.js";
 import {
   chatDeliveryStateOf,
   chatPlanView,
-  chatWorkPlanPrompt,
   saveChatWorkPlan,
   submitChatWorkItem,
 } from "../src/lib/subtaskWorkPlan.js";
@@ -30,36 +29,22 @@ import { _resetChatRoleLocksForTests, _resetChatRoleQueuesForTests } from "../sr
 const CATALOG = liveRoutingCatalog();
 const PROVIDERS = liveRoutingProviders();
 
-/** Системные инструкции, с которыми сервер поднимал ходы: в них входит
- *  задание чек-листа (текущий пункт). */
-const capturedSystemPrompts: string[] = [];
-const capture = vi.hoisted(() => ({ prompts: [] as string[] }));
-
-vi.mock("../src/runtime/instructionResources.js", async (importOriginal) => {
-  const actual = await importOriginal<any>();
-  return {
-    ...actual,
-    createTaskResourceLoader: async (role: string, cwd: string, systemPrompt: string, ...rest: any[]) => {
-      capture.prompts.push(systemPrompt);
-      return actual.createTaskResourceLoader(role, cwd, systemPrompt, ...rest);
-    },
-  };
-});
-
 /** Журнал сессий фальшивого Pi: какие промпты уходили в ход. */
-const sessions: Array<{ sessionId: string; prompts: string[]; aborted: boolean; waiting: boolean }> = [];
+const sessions: Array<{ sessionId: string; prompts: string[]; boundaries:any[][]; aborted: boolean; waiting: boolean }> = [];
 let hangIndex = -1;
 
 function makeSession(sessionId: string) {
-  const record = { sessionId, prompts: [] as string[], aborted: false, waiting: false };
+  const record = { sessionId, prompts: [] as string[], boundaries: [] as any[][], aborted: false, waiting: false };
+  const agent:{transformContext?:(messages:any[])=>Promise<any[]>}={};
   sessions.push(record);
   return {
     record,
     session: {
-      sessionId,
+      sessionId,agent,
       subscribe: () => () => {},
       prompt: async (text: string) => {
         record.prompts.push(text);
+        if(agent.transformContext) record.boundaries.push(await agent.transformContext([{role:"user",content:text}]));
         const index = sessions.length - 1;
         if (index === hangIndex) {
           record.waiting = true;
@@ -173,7 +158,6 @@ beforeEach(() => {
   sessions.length = 0;
   hangIndex = -1;
   sessionCounter = 0;
-  capture.prompts.length = 0;
   _resetActiveChatRunsForTests();
   _resetChatRoleLocksForTests();
   _resetChatRoleQueuesForTests();
@@ -242,18 +226,19 @@ describe("уточнение владельца во время пункта ч�
     // 3. Задание следующего хода называет ТОТ ЖЕ текущий пункт.
     const view = chatPlanView(chatId, roleUserId)!;
     expect(view.current_item_id).toBe("p1");
-    const planText = chatWorkPlanPrompt(chatId, roleUserId);
-    expect(planText).toContain("Текущий пункт — «Изучить контракт» (id p1)");
 
     // 4. Уточнение дошло до следующего хода.
     for (let i = 0; i < 100 && sessions.length < 2; i += 1) await sleep(20);
     expect(sessions.length).toBeGreaterThanOrEqual(2);
     const nextPrompt = sessions[sessions.length - 1].prompts.join("\n");
     expect(nextPrompt).toContain("разберись с контрактом");
-    // Задание именно СЛЕДУЮЩЕГО хода (последняя поднятая системная
-    // инструкция) называет тот же текущий пункт.
-    const systemPrompt = capture.prompts[capture.prompts.length - 1] ?? "";
-    expect(systemPrompt).toContain("Текущий пункт — «Изучить контракт» (id p1)");
+    // Фактический transformContext следующего хода передаёт тот же пункт
+    // как данные; старый скрытый регламент не подмешивается.
+    const wire=sessions[sessions.length-1].boundaries.at(-1)!;
+    const planFact=wire.find(m=>m.role==="user"&&typeof m.content==="string"&&m.content.startsWith("Чек-лист: "));
+    expect(planFact).toBeDefined();
+    expect(JSON.parse(planFact.content.slice("Чек-лист: ".length))).toMatchObject({current_item_id:"p1",items:[{id:"p1",title:"Изучить контракт"},{id:"p2"},{id:"p3"}]});
+    expect(JSON.stringify(wire)).not.toContain("Текущий пункт —");
 
     // 5. Поздняя сдача из прежнего хода не принимается.
     expect(() =>
@@ -287,6 +272,6 @@ describe("уточнение владельца во время пункта ч�
 it("настроенный потолок времени явно останавливает чек-лист, а не оставляет вечный текущий пункт",async()=>{
  hangIndex=0;
  await expect(startChatRun({chatId,role:"builder",roleId:roleUserId,prompt:"Начни пункт",timeoutMs:30,idleMs:0})).rejects.toMatchObject({code:"CHAT_RUN_CEILING"});
- expect(chatPlanView(chatId,roleUserId)!.status).toBe("stopped");
+ expect(chatPlanView(chatId,roleUserId)!).toMatchObject({status:"finished",current_item_id:null});
  expect(chatPlanView(chatId,roleUserId)!.stop_reason).toBe("budget_exhausted");
 });

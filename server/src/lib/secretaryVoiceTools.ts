@@ -6,6 +6,8 @@ import {chatExecutionMode} from "../runtime/chatExecutionMode.js";
 // Только чтение фактической БД; формулировки готовы к озвучиванию.
 import db from "../db.js";
 import { isOwner } from "../access.js";
+import {getSetting} from "./serverSettings.js";
+import {assertVoiceChat} from "./secretaryVoiceConversation.js";
 import { roleTitle } from "../roleRouting.js";
 import { buildRoleToolCatalog, installNativeToolCore } from "../runtime/roleToolCatalog.js";
 import { secretaryThings3Tools } from "../runtime/secretaryThings3Tools.js";
@@ -138,20 +140,24 @@ export async function closeAllVoiceTools() {
   await Promise.allSettled(pending.map(async value => (await value).close()));
 }
 
+const VOICE_DELEGATION_TOOLS = new Set(["taskflow_chat_open_branch","taskflow_tools","taskflow_vision_snapshot"]);
 async function voiceCatalog(ownerId: string, context: VoiceContext = {}) {
-  const adapters = await adaptersFor(ownerId, context);
+  const delegateOnly=getSetting("voice_delegate_only");
+  const adapters = delegateOnly
+    ? {tools:[] as any[],active:[] as string[],close:async()=>{}}
+    : await adaptersFor(ownerId, context);
   const catalog = buildRoleToolCatalog(
     {role: "secretary", mode: "work", runId: keyFor(ownerId, context),
       executionMode: chatExecutionMode(context.chatId, context.messageId),
       chatId: context.chatId, messageId: context.messageId},
-    [...adapters.tools, ...secretaryThings3Tools({role: "secretary", chatId: context.chatId, messageId: context.messageId})],
+    delegateOnly ? [] : [...adapters.tools, ...secretaryThings3Tools({role: "secretary", chatId: context.chatId, messageId: context.messageId})],
   );
   let active: string[] = [];
   installNativeToolCore({
     getActiveToolNames: () => active,
     setActiveToolsByName: (names: string[]) => { active = [...new Set([...names, ...adapters.active])]; adapters.active = active; },
   }, catalog);
-  return {catalog, active: () => active};
+  return {catalog, active: () => active,delegateOnly};
 }
 
 // Gemini Live не поддерживает произвольные JSON-объекты: только такие поля
@@ -198,8 +204,18 @@ export function decodeVoiceArguments(original: any, value: any, root = true): an
 
 function manifestFor(session: Awaited<ReturnType<typeof voiceCatalog>>) {
   const active = new Set(session.active());
-  return session.catalog.customTools.filter(tool => active.has(tool.name) && tool.name !== "taskflow")
-    .map(tool => ({name: tool.name, description: tool.description, parameters: plainVoiceSchema(tool.parameters)}));
+  return session.catalog.customTools.filter(tool => session.delegateOnly ? VOICE_DELEGATION_TOOLS.has(tool.name) : active.has(tool.name) && tool.name !== "taskflow")
+    .map(tool => {
+      const parameters=plainVoiceSchema(tool.parameters);
+      if(session.delegateOnly&&tool.name==="taskflow_chat_open_branch"){
+        // The text Assistant inherits its configured model, not a model chosen by voice.
+        delete parameters.properties?.model;
+        return {name:tool.name,description:"Передать поручение владельца текстовому Помощнику в отдельную ветку и получить подтверждение принятия. "+tool.description,parameters};
+      }
+      if(session.delegateOnly&&tool.name==="taskflow_tools")
+        return {name:tool.name,description:"Список доступных инструментов голосового режима. Новые инструменты не подключает.",parameters:{type:"object",properties:{}}};
+      return {name:tool.name,description:tool.description,parameters};
+    });
 }
 export async function voiceToolManifest(ownerId = "u-secretary", context: VoiceContext = {}) {
   if (!isOwner(ownerId)) throw new Error("только владелец");
@@ -207,7 +223,23 @@ export async function voiceToolManifest(ownerId = "u-secretary", context: VoiceC
 }
 export async function runVoiceTool(ownerId: string, name: string, args: unknown, context: VoiceContext = {}) {
   if (!isOwner(ownerId)) throw new Error("только владелец");
-  const session = await voiceCatalog(ownerId, context);
+  if(getSetting("voice_delegate_only")){
+    if(!VOICE_DELEGATION_TOOLS.has(name))throw new Error("Передай поручение текстовому Помощнику через taskflow_chat_open_branch.");
+    if(name==="taskflow_chat_open_branch"){
+      assertVoiceChat(ownerId,context.chatId);
+      if(args&&typeof args==="object"&&Object.hasOwn(args,"model"))throw new Error("Голосовой режим использует модель текстового Помощника; model не передавай.");
+    }
+  }
+  // Voice transcripts are archived separately, so a preceding text-message ID
+  // is not the source of the new spoken request. The branch creates its own
+  // visible brief in the parent and preserves the selected text model.
+  const sourceContext=getSetting("voice_delegate_only")&&name==="taskflow_chat_open_branch"
+    ? {...context,messageId:undefined} : context;
+  const session = await voiceCatalog(ownerId, sourceContext);
+  if(session.delegateOnly&&name==="taskflow_tools"){
+    const tools=manifestFor(session);
+    return {ok:true,result:JSON.stringify({activated:tools.map(t=>t.name)}),tools};
+  }
   const tool = session.catalog.customTools.find(candidate => candidate.name === name && candidate.name !== "taskflow");
   if (!tool) throw new Error("Неизвестный инструмент. Используй отдельные инструменты и taskflow_tools.");
   const result = await tool.execute(context.callId ?? randomUUID(), decodeVoiceArguments(tool.parameters, args));

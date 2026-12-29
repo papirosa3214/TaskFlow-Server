@@ -1,4 +1,4 @@
-import { DELEGATION_GUIDANCE, delegationParameter, delegationPreflight } from "./delegationGuard.js";
+import { DELEGATION_GUIDANCE, delegationArbiterEnabled, delegationParameter, delegationPreflight } from "./delegationGuard.js";
 /**
  * Вызов роли как вызванной роли (28.10.2026).
  *
@@ -668,9 +668,9 @@ export function createRoleCallTool(
       "и возвращает выжимку — первичные источники перебирать тебе не нужно. " +
       "Вызов не блокирует твой ход: роль работает в фоне, ответ придёт " +
       "в карточку в этом чате и поднимет тебе ход. Не больше 3 вызовов за ход. " +
-      "Свою роль звать нельзя. " + DELEGATION_GUIDANCE,
+      "Свою роль звать нельзя. " + (delegationArbiterEnabled() ? DELEGATION_GUIDANCE : ""),
     parameters: Type.Object({
-      delegation: delegationParameter,
+      ...(delegationArbiterEnabled() ? {delegation:delegationParameter} : {}),
       role: Type.String({
         description: "Точный role_key из доступные_вызовы инструмента taskflow_agents. Допустимые ключи сейчас: " + roleCallTargets(context.role).map(r=>r.role_key).join(", ") + ". Не придумывай ключи.",
       }),

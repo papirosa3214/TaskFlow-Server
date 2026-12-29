@@ -1,5 +1,6 @@
 import { Type } from "typebox";
 import db from "../db.js";
+import {getSetting} from "../lib/serverSettings.js";
 import { readChatWorkPlan, chatPlanView } from "../lib/subtaskWorkPlan.js";
 import { roleUserId, roleTitle, allRoles } from "../roleRouting.js";
 import { judgeDelegation } from "./delegationArbiter.js";
@@ -55,11 +56,14 @@ export const delegationParameter = Type.Optional(Type.Object({
     purpose: Type.Union([Type.Literal("parallel"), Type.Literal("isolation")]),
   })),
 }));
+export const delegationArbiterEnabled = () => getSetting("delegation_arbiter_enabled");
 function warning(reason: string) {
   return {content: [{type: "text" as const, text: JSON.stringify({accepted: false, code: "delegation_preparation_required", reason, guidance: DELEGATION_GUIDANCE})}]};
 }
 /** Called before enqueue, child creation or role-call budget changes. No permission is granted by the model. */
 export async function delegationPreflight(context: Context, args: any, assignment: string) {
+  // Owner-only policy toggle; no model, plan check or new authority when off.
+  if (!delegationArbiterEnabled()) return null;
   if (!context.chatId) return warning("Для проверки нужен исходный чат и его согласованный план.");
   const actor = roleUserId(context.role);
   // The runtime supplies the trigger ID, not the model. A current owner's
@@ -112,6 +116,7 @@ export async function delegationPreflight(context: Context, args: any, assignmen
         decomposition: j.decomposition, dependencies: j.dependencies, ownWork: j.own_work,
         returnPoint: j.return_point, justification: j.scope_relation},
     });
+  if (!delegationArbiterEnabled()) return null;
   if (!judgment || judgment.confidence < 0.85) return warning("Локальный арбитр недоступен или связь с планом неоднозначна; уточни основания или спроси владельца.");
   if (judgment.expandsAccess) return warning("Обнаружено расширение полномочий: нужно отдельное согласование доступа, а не только делегирования.");
   if (judgment.ownerIntent === "revoked") return warning("Владелец отозвал разрешение делегировать.");

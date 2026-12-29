@@ -23,6 +23,7 @@ import { serverInterventions } from "../runtime/serverInterventions.js";
 import type { FastifyInstance } from "fastify";
 import { authOrApiToken } from "../auth.js";
 import { isOwner } from "../access.js";
+import db from "../db.js";
 import { SERVER_SETTINGS, type DefaultsKey } from "../lib/serverSettingsRegistry.js";
 import {
   getServerSettingsLog,
@@ -34,6 +35,15 @@ import {
 function ownerOr403(req: any, reply: any): boolean {
   if (isOwner(req.userId)) return true;
   reply.code(403).send({ error: "доступно только владельцу" });
+  return false;
+}
+
+// These owner choices must not be changed by the Assistant acting as an
+// owner proxy. Other existing registry operations keep their current ACL.
+const humanOwnerKeys = new Set(["delegation_arbiter_enabled","voice_delegate_only"]);
+function mayChangeOwnerSetting(req:any,reply:any,key:string):boolean{
+  if(!humanOwnerKeys.has(key)||db.prepare("SELECT 1 FROM users WHERE id=? AND role='owner' AND type='human'").get(req.userId))return true;
+  reply.code(403).send({error:"Эта настройка доступна только владельцу-человеку"});
   return false;
 }
 
@@ -71,6 +81,7 @@ export function registerAdminServerSettingsRoutes(app: FastifyInstance): void {
   }>("/api/admin/server-settings/:key", { preHandler: authOrApiToken }, async (req: any, reply) => {
     if (!ownerOr403(req, reply)) return;
     const { key } = req.params;
+    if (!mayChangeOwnerSetting(req,reply,key)) return;
     const meta = SERVER_SETTINGS.find((s) => s.key === key);
     if (!meta) return reply.code(404).send({ error: `неизвестный ключ "${key}"` });
     const body = req.body ?? {};
@@ -97,6 +108,7 @@ export function registerAdminServerSettingsRoutes(app: FastifyInstance): void {
   }>("/api/admin/server-settings/:key/reset", { preHandler: authOrApiToken }, async (req: any, reply) => {
     if (!ownerOr403(req, reply)) return;
     const { key } = req.params;
+    if (!mayChangeOwnerSetting(req,reply,key)) return;
     const meta = SERVER_SETTINGS.find((s) => s.key === key);
     if (!meta) return reply.code(404).send({ error: `неизвестный ключ "${key}"` });
     try {

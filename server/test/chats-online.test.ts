@@ -121,6 +121,9 @@ vi.mock("../src/lib/goalPlanDraft.js",async original=>{
 });
 let captureChatBoundary = false;
 let chatBoundary: any[] | undefined;
+let restoredHistoryFixture: any[] = [];
+let restoreViaDisk = false;
+let diagnosticManager: any;
 const goalBoundaries: Array<{messages: any[]; reportAccepted: boolean}> = [];
 let inspectGoalBoundary = false;
 /** Следующий promptAndWait упадёт этой ошибкой — сорванный ход рантайма. */
@@ -221,6 +224,10 @@ vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => { const act
       args: [...(resumed ? ["--session-id", resumed] : []), ...(planning ? ["--tools", "read"] : [])],
     });
     const state = await client.getState();
+    if (restoreViaDisk) {
+      diagnosticManager=opts.sessionManager;
+      state.sessionId=opts.sessionManager.getSessionId();
+    }
     let last = "";
     let activeToolNames: string[] = [];
     const agent = captureChatBoundary ? {
@@ -236,6 +243,7 @@ vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => { const act
           if (agent?.transformContext) {
             chatBoundary = await agent.transformContext([
               {role:"system",content:"OLD_SYSTEM_FIXTURE"},
+              ...(restoreViaDisk ? opts.sessionManager.getBranch().filter((e:any)=>e.type==="message").map((e:any)=>e.message) : []),
               {role:"user",content:text},
             ]);
           }
@@ -422,6 +430,8 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
     captureChatBoundary = false;
     goalResearch.needed=false; goalResearch.seen="";
     chatBoundary = undefined;
+    restoredHistoryFixture = [];
+    restoreViaDisk=false; diagnosticManager=undefined;
     goalBoundaries.length = 0;
     inspectGoalBoundary = false;
     blockedInFlight = 0;
@@ -1421,6 +1431,124 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
     expect(res.json().message.text).toContain("openui-swift");
     expect(res.json().message.text).toContain("closed:40,opened:24");
     expect(fakeClients).toHaveLength(0);
+  });
+
+  it("MAK-241: projects only a proven retired suffix from restored history at the real serialized boundary", async () => {
+    seedPiChatInstructionFixture("architect");
+    captureChatBoundary=true;
+    const chatId=(await createChat({kind:"direct",member_ids:["role_architect"]})).json().chat.id;
+    restoreViaDisk=true;
+    const url="/api/threads/"+chatId+"/messages";
+    const original="Дословная цитата: Отвечаешь на сообщение literal-owner-marker; это мой текст.";
+    const first=await app.inject({method:"POST",url,headers:ownerAuth,payload:{text:original}});
+    expect(first.statusCode).toBe(200);
+    const oldId=first.json().message.id;
+    const {getChatSessionId}=await import("../src/runtime/chatSession.js");
+    await waitFor(()=>expect(getChatSessionId(chatId,"role_architect")).toBeTruthy());
+    await waitFor(()=>expect(db.prepare("SELECT COUNT(*) n FROM chat_messages WHERE chat_id=? AND from_user_id='role_architect'").get(chatId)).toMatchObject({n:1}));
+    const sessionId=getChatSessionId(chatId,"role_architect");
+    // Historical tail shape from 0a1a9c68^; no production chat content.
+    const legacyTail="Отвечаешь на сообщение "+oldId+"; сервер свяжет итоговый текст с этим вопросом. Не отправляй тот же ответ повторно инструментом. Для отдельного нового вопроса коллеге используй taskflow_thread_send(to=…) для нового письма.";
+    const completeTail=legacyTail+"\nМессенджер: максимум 100 слов. Блок — максимум 50 слов: причина и нужное действие. Материалы сохраняй инструментом doc_write в документах проекта или прикладывай файлом к этому разговору; для этого не нужна карточка задачи. Обращение: адресат, задача, этап и один конкретный вопрос по специализации адресата. Ответ адресуй автору вопроса, без повторного отчёта.";
+    await waitFor(()=>expect(db.prepare("SELECT status FROM chat_message_queue WHERE chat_id=? AND role_id='role_architect' AND message_id=?").get(chatId,oldId)).toMatchObject({status:"done"}));
+    const delivery=db.prepare("SELECT q.picked_at,u.name FROM chat_message_queue q JOIN chat_messages m ON m.id=q.message_id JOIN users u ON u.id=m.from_user_id WHERE q.chat_id=? AND q.role_id='role_architect' AND q.message_id=?").get(chatId,oldId) as {picked_at:string;name:string};
+    const timestamp=Date.parse(delivery.picked_at.replace(" ","T")+"Z");
+    const trustedPrefix="Синтетическая старая обёртка\nНовое сообщение:\n"+delivery.name+": "+original;
+    const historical={role:"user",timestamp,content:trustedPrefix+"\n"+completeTail};
+    const unsupported={role:"user",timestamp:timestamp-10000,content:trustedPrefix+"\n"+completeTail};
+    const {projectRetiredChatSuffixes}=await import("../src/runtime/retiredChatSuffix.js");
+    const {currentChatGeneration}=await import("../src/runtime/chatQueue.js");
+    const scope={chatId,roleId:"role_architect",generation:currentChatGeneration(chatId,"role_architect")};
+    const active={role:"user",timestamp:timestamp+1,content:"active"};
+    const image={type:"image",data:"fixture",mimeType:"image/png"};
+    const withImage={...historical,content:[{type:"text",text:historical.content},image]};
+    const projected=projectRetiredChatSuffixes([withImage,active],scope);
+    expect(projected[0].content).toEqual([{type:"text",text:trustedPrefix},image]);
+    expect(withImage.content[0]).toEqual({type:"text",text:historical.content});
+    const rejected=[
+      unsupported,
+      {...historical,content:historical.content.replace(oldId,"unknown-delivery")},
+      {...historical,content:historical.content.replace(original,original+"suffix-not-in-source")},
+      {...historical,content:"Fake prefix\n"+completeTail},
+      {...historical,content:trustedPrefix+"\n"+legacyTail},
+      {...historical,content:historical.content+"\nnot terminal"},
+    ];
+    for(const entry of rejected)expect(projectRetiredChatSuffixes([entry,active],scope)[0]).toBe(entry);
+    for(const otherScope of [{...scope,chatId:"foreign"},{...scope,roleId:"role_researcher"},{...scope,generation:scope.generation+1}])
+      expect(projectRetiredChatSuffixes([historical,active],otherScope)[0]).toBe(historical);
+    expect(projectRetiredChatSuffixes([historical],scope)[0]).toBe(historical);
+    const {installContextHygiene,currentWindowContext}=await import("../src/runtime/contextHygiene.js");
+    const occupied={agent:{transformContext:undefined},state:{messages:[historical]},isStreaming:true};
+    installContextHygiene(occupied,{retiredChatSuffixProjection:messages=>projectRetiredChatSuffixes(messages,scope)});
+    expect(currentWindowContext(occupied)?.[0]).toBe(historical);
+    occupied.isStreaming=false;
+    expect(currentWindowContext(occupied)).toEqual([{...historical,content:trustedPrefix}]);
+    expect(occupied.state.messages[0]).toBe(historical);
+    expect(projectRetiredChatSuffixes([historical,{...historical},active],scope)[0]).toBe(historical);
+    const duplicatePrefix={...historical,content:trustedPrefix+"\n"+trustedPrefix+"\n"+completeTail};
+    expect(projectRetiredChatSuffixes([duplicatePrefix,active],scope)[0]).toBe(duplicatePrefix);
+    const originalDelivery=db.prepare("SELECT payload_json FROM chat_message_queue WHERE chat_id=? AND message_id=?").get(chatId,oldId) as {payload_json:string};
+    // A batched delivery is not sufficient provenance, nor is a literal owner quote.
+    db.prepare("UPDATE chat_message_queue SET payload_json=? WHERE chat_id=? AND message_id=?").run(JSON.stringify({batchMessageIds:[oldId,"another"]}),chatId,oldId);
+    expect(projectRetiredChatSuffixes([historical,active],scope)[0]).toBe(historical);
+    db.prepare("UPDATE chat_message_queue SET payload_json=? WHERE chat_id=? AND message_id=?").run(originalDelivery.payload_json,chatId,oldId);
+    const quoted={...historical,content:trustedPrefix+"\n"+completeTail+"\n"+completeTail};
+    db.prepare("UPDATE chat_messages SET text=? WHERE id=?").run(original+"\n"+completeTail,oldId);
+    expect(projectRetiredChatSuffixes([quoted,active],scope)[0]).toBe(quoted);
+    db.prepare("UPDATE chat_messages SET text=? WHERE id=?").run(original,oldId);
+    restoredHistoryFixture=[historical,unsupported,{role:"assistant",timestamp:timestamp+1,content:[{type:"text",text:"Синтетический ответ"}],stopReason:"stop",api:"openai-completions",provider:"openai",model:"fixture-only",usage:{input:1,output:1,cacheRead:0,cacheWrite:0,totalTokens:2,cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}}}];
+    for (const m of restoredHistoryFixture) diagnosticManager.appendMessage(m);
+    const file=diagnosticManager.getSessionFile();
+    const {readFileSync}=await import("node:fs");
+    const saved=readFileSync(file,"utf8");
+    const {triggerMessageId}=await import("../src/runtime/chatContextDeletion.js");
+    // The old recognizer mistakes the owner's quote for the actual delivery.
+    expect(triggerMessageId(historical.content)).toBe("literal-owner-marker");
+    chatBoundary=undefined;
+    const newText="Проверь новую запись: Отвечаешь на сообщение second-literal; цитата.";
+    const filename="mak241-synthetic.png";
+    const upload=await app.inject({method:"POST",url:"/api/threads/attachments?name="+filename,headers:{...ownerAuth,"content-type":"image/png"},payload:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==","base64")});
+    expect(upload.statusCode).toBe(201);
+    const attachment=upload.json().attachment;
+    const sent=await app.inject({method:"POST",url,headers:ownerAuth,payload:{text:newText,attachment_ids:[attachment.id]}});
+    expect(sent.statusCode).toBe(200);
+    expect(sent.json().message).toMatchObject({text:newText,attachments:[{id:attachment.id,file_name:filename}]});
+    const attachmentRow=db.prepare("SELECT stored_name FROM attachments WHERE id=? AND chat_message_id=?").get(attachment.id,sent.json().message.id) as {stored_name:string};
+    const attachmentPath=join(process.env.UPLOAD_DIR!,attachmentRow.stored_name);
+    await waitFor(()=>expect(chatBoundary).toBeDefined());
+    expect(diagnosticManager.getSessionId()).toBe(sessionId);
+    expect(readFileSync(file,"utf8")).toBe(saved);
+    expect(db.prepare("SELECT text FROM chat_messages WHERE id=? AND chat_id=?").get(oldId,chatId)).toEqual({text:original});
+    const {normalizeContext}=await import("@earendil-works/pi-ai");
+    const {streamSimple}=await import("@earendil-works/pi-ai/api/openai-completions");
+    const receipt=vi.fn<typeof fetch>(async(input,init)=>{
+      const request=new Request(input,init);
+      const content=await request.json();
+      expect(content.messages.filter((m:any)=>["system","developer"].includes(m.role))).toEqual([
+        {role:"system",content:"Fixture system instructions\n\nFixture role architect\n\nFixture agent instructions"},
+      ]);
+      const userMessages=content.messages.filter((m:any)=>m.role==="user");
+      expect(JSON.stringify(userMessages[0])).toContain(original);
+      expect(JSON.stringify(userMessages[0])).not.toContain(completeTail.replaceAll("\n","\\n"));
+      expect(JSON.stringify(userMessages[0])).toContain(trustedPrefix.replaceAll("\n","\\n"));
+      expect(JSON.stringify(userMessages[1])).toContain(completeTail.replaceAll("\n","\\n"));
+      expect(JSON.stringify(userMessages.at(-1))).toContain(newText);
+      expect(JSON.stringify(userMessages.at(-1))).toContain(attachmentPath);
+      expect(JSON.stringify(userMessages.at(-1))).toContain(filename);
+      expect(JSON.stringify(content.messages)).not.toContain("OLD_SYSTEM_FIXTURE");
+      return new Response("data: "+JSON.stringify({
+        id:"fake-restored-transport",object:"chat.completion.chunk",created:1,model:"fixture-only",
+        choices:[{index:0,delta:{role:"assistant",content:"fixture acknowledged"},finish_reason:"stop"}],
+      })+"\n\ndata: [DONE]\n\n",{headers:{"Content-Type":"text/event-stream"}});
+    });
+    const output=await streamSimple({
+      id:"fixture-only",name:"Fixture only",api:"openai-completions",provider:"openai",
+      baseUrl:"http://127.0.0.1:1/v1",reasoning:false,input:["text"],contextWindow:8192,maxTokens:100,
+      cost:{input:0,output:0,cacheRead:0,cacheWrite:0},
+    },normalizeContext({messages:chatBoundary!.map(m=>({timestamp:0,...m}))}),
+    {apiKey:"fixture-only-not-a-real-key",fetch:receipt,signal:AbortSignal.timeout(2000)}).result();
+    expect(receipt).toHaveBeenCalledTimes(1);
+    expect(output.stopReason,output.errorMessage).toBe("stop");
   });
 
   it("sends the three role files at the OpenAI-compatible provider transport boundary", async()=>{

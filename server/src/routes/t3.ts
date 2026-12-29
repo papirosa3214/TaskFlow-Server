@@ -2,7 +2,7 @@ import { Readable } from "node:stream";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { isOwner, isSecretary } from "../access.js";
 import { authOrApiToken } from "../auth.js";
-import { T3Adapter, type LaunchInput } from "../integrations/t3/adapter.js";
+import { T3Adapter, type LaunchInput, type ConfigureThreadInput } from "../integrations/t3/adapter.js";
 import { configuredT3Hosts, T3Error } from "../integrations/t3/transport.js";
 import { actionableApprovals, approvalFingerprint, record, records, t3ApprovalProjected } from "../integrations/t3/approvals.js";
 
@@ -167,6 +167,19 @@ export async function registerT3Routes(app: FastifyInstance) {
       { schema: body({ requestId: token, text }) },
       async ({ params, body: input }, reply) => withClientSignal(reply,
         (signal) => adapter(params.hostId).send(params.threadId, input.requestId, input.text, signal)));
+    routes.post<{ Params: Thread; Body: ConfigureThreadInput }>("/hosts/:hostId/threads/:threadId/configure",
+      { schema: body({ requestId: token, expectedProviderInstanceId: token, expectedModel: token,
+        providerInstanceId: token, model: token }),
+        // Fastify may strip unknown properties during validation; reject them
+        // beforehand so a caller cannot think permission-mode fields were accepted.
+        preValidation: async (request, reply) => {
+          const allowed = new Set(["requestId", "expectedProviderInstanceId", "expectedModel", "providerInstanceId", "model"]);
+          if (Object.keys(record(request.body)).some(key => !allowed.has(key))) {
+            return reply.code(400).send({ error: "Invalid T3 configuration field" });
+          }
+        } },
+      async ({ params, body: input }, reply) => withClientSignal(reply,
+        (signal) => adapter(params.hostId).configure(params.threadId, input, signal)));
     routes.post<{ Params: Thread; Body: { runId: string } }>("/hosts/:hostId/threads/:threadId/stop",
       { schema: body({ runId: {...token,maxLength:T3_ROUTE_PARAM_LIMIT} }) },
       async ({ params, body: input }, reply) => withClientSignal(reply,

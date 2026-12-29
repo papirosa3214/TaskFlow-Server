@@ -47,8 +47,15 @@ async function stubT3(id: string, stalledRpc?: string, approvalId="request-a") {
   let streamCount = 0;
   let appliedCommands = 0;
   let lastThreadId: string | undefined;
+  let selection = { instanceId: "codex", model: "fixture-model" };
+  let activeRun = false, background = false, archived = false, loseConfigureReply = false;
+
   const projection = () => ({
-    thread: { id: lastThreadId ?? "existing", projectId: "project-a", worktreePath: "/checkout/worktree" },
+    thread: { id: lastThreadId ?? "existing", projectId: "project-a", worktreePath: "/checkout/worktree",
+      providerInstanceId: selection.instanceId, modelSelection: selection, runtimeMode: "approval-required", interactionMode: "default",
+      archivedAt: archived ? "2026-12-29T00:00:00.000Z" : null, deletedAt: null },
+    runs: activeRun ? [{id:"run-a",threadId:"existing",status:"running"}] : [],
+    nodes: [], subagents: background ? [{id:"child-a",threadId:"existing",status:"running"}] : [],
     messages: [{ id: "message-a", role: "assistant", text: "Answer" }],
     turnItems: [{ type: "reasoning", text: "hidden" }, { type: "assistant_message", text: "Answer" }, {type:"approval_request",id:"approval-item",nodeId:"node-a",requestId:approvalId,requestKind:"command",prompt:approvalPrompt}],
     visibleTurnItems: [{ item: { type: "reasoning", text: "hidden" } }],
@@ -67,7 +74,7 @@ async function stubT3(id: string, stalledRpc?: string, approvalId="request-a") {
     }
     if (request.method === "POST" && url.pathname === "/api/auth/websocket-ticket/rpc") return answer({ ticket });
     if (url.pathname === "/api/orchestration/shell") {
-      return answer({ snapshotSequence: 4, projects: [{ id: "project-a" }], threads: [{...projection().thread,pendingRuntimeRequest: approvalStatus === "pending" ? {id:approvalId} : null}], archivedThreads: [] });
+      return answer({ snapshotSequence: 4, projects: [{ id: "project-a" }], threads: archived ? [] : [{...projection().thread,status:activeRun ? "running" : "idle",activeRunId:activeRun ? "run-a" : null,pendingBackgroundTasks:background ? [{id:"child-a"}] : [],runningSubagentCount:background ? 1 : 0,pendingRuntimeRequest: approvalStatus === "pending" ? {id:approvalId} : null}], archivedThreads: [] });
     }
     if (["/api/orchestration/threads/existing", "/api/orchestration/threads/existing/bounded"].includes(url.pathname)) {
       return answer({ snapshotSequence: 4, projection: projection(), historyCursor: "c+n?", hasMoreHistory: true });
@@ -106,7 +113,9 @@ async function stubT3(id: string, stalledRpc?: string, approvalId="request-a") {
       if (frame.tag === stalledRpc) return;
       if (frame.tag === "server.getConfig") {
         return succeed({ providers: [{ instanceId: "codex", driver: "codex", enabled: true, installed: true,
-          auth: { secret: "private-fixture" }, models: [{ slug: "fixture-model", name: "Fixture model" }] }] });
+          auth: { secret: "private-fixture" }, models: [{ slug: "fixture-model", name: "Fixture model" }, {slug:"fixture-other",name:"Other"}] },
+          {instanceId:"pi",driver:"pi",enabled:true,installed:true,models:[{slug:"fixture-pi",name:"Pi"}]},
+          {instanceId:"disabled",driver:"pi",enabled:false,installed:true,models:[{slug:"fixture-pi",name:"Pi"}]}] });
       }
       if (frame.tag === "orchestration.subscribeThread") {
         streamCount++;
@@ -138,8 +147,15 @@ async function stubT3(id: string, stalledRpc?: string, approvalId="request-a") {
       expect(frame.tag).toBe("orchestration.dispatchCommand");
       appliedCommands++;
       if (frame.payload.type === "runtime-request.respond") approvalStatus = "resolved";
+      if (["thread.model-selection.set", "provider.switch"].includes(String(frame.payload.type))) {
+        expect(frame.payload.threadId).toBe("existing");
+        selection = frame.payload.modelSelection as typeof selection;
+      }
       const result = { sequence: 6 + appliedCommands };
       receipts.set(commandId, result);
+      if (loseConfigureReply && ["thread.model-selection.set", "provider.switch"].includes(String(frame.payload.type))) {
+        loseConfigureReply = false; return socket.terminate();
+      }
       return succeed(result);
     });
   });
@@ -152,7 +168,7 @@ async function stubT3(id: string, stalledRpc?: string, approvalId="request-a") {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
   return {
-    host, calls, receipts, changeApprovalPrompt: (prompt:string) => { approvalPrompt=prompt; }, loseNextLaunch: () => { loseLaunchReply = true; },
+    host, calls, receipts, clearApproval:()=>{approvalStatus="resolved";}, setActive:(v:boolean)=>{activeRun=v;}, setBackground:(v:boolean)=>{background=v;}, setArchived:(v:boolean)=>{archived=v;}, loseNextConfigure:()=>{loseConfigureReply=true;}, changeApprovalPrompt: (prompt:string) => { approvalPrompt=prompt; }, loseNextLaunch: () => { loseLaunchReply = true; },
     applied: () => appliedCommands, openSockets: () => wss.clients.size, closedSockets: () => closedSockets,
   };
 }
@@ -194,6 +210,57 @@ describe("T3 Code v0.1.16 adapter", () => {
       .toEqual(await new T3Adapter(stub.host).send(String(result.threadId), "msg-key", "Follow-up"));
     expect(stub.applied()).toBe(1);
     expect(stub.calls.find(c=>c.payload.type==="message.dispatch")?.payload).toMatchObject({createdBy:"user",creationSource:"mobile"});
+  });
+
+  it("configures the same native thread using the exact same-instance and cross-provider commands", async () => {
+    const stub = await stubT3("host-a"); stub.clearApproval();
+    const adapter = new T3Adapter(stub.host);
+    const same = { requestId: "same", expectedProviderInstanceId: "codex", expectedModel: "fixture-model", providerInstanceId: "codex", model: "fixture-other" };
+    expect(await adapter.configure("existing", same)).toMatchObject({ hostId:"host-a",threadId:"existing",status:"confirmed",modelSelection:{instanceId:"codex",model:"fixture-other"},runtimeMode:"approval-required" });
+    expect(stub.calls.filter(c=>c.tag==="orchestration.dispatchCommand").at(-1)?.payload).toMatchObject({ type:"thread.model-selection.set",threadId:"existing",modelSelection:{ instanceId:"codex",model:"fixture-other" } });
+    const cross = {...same,requestId:"cross",expectedModel:"fixture-other",providerInstanceId:"pi",model:"fixture-pi"};
+    expect(await adapter.configure("existing", cross)).toMatchObject({status:"confirmed",modelSelection:{instanceId:"pi",model:"fixture-pi"}});
+    expect(stub.calls.filter(c=>c.tag==="orchestration.dispatchCommand").at(-1)?.payload).toMatchObject({type:"provider.switch",threadId:"existing",modelSelection:{instanceId:"pi",model:"fixture-pi"}});
+    expect(await adapter.configure("existing", cross)).toMatchObject({status:"unchanged"});
+    expect(stub.applied()).toBe(2);
+    expect(stub.calls.some(c=>c.tag==="orchestration.launchThread"||c.payload.type==="message.dispatch")).toBe(false);
+  });
+
+  it("rejects stale, busy, pending, archived and unavailable selection before native dispatch",async()=>{
+    const stub=await stubT3("host-a"); const other=await stubT3("host-b"); other.clearApproval();
+    const adapter=new T3Adapter(stub.host);
+    const input={requestId:"switch",expectedProviderInstanceId:"codex",expectedModel:"fixture-model",providerInstanceId:"pi",model:"fixture-pi"};
+    await expect(adapter.configure("existing",input)).rejects.toMatchObject({status:409});
+    stub.clearApproval();stub.setActive(true);await expect(adapter.configure("existing",input)).rejects.toMatchObject({status:409});
+    stub.setActive(false);stub.setBackground(true);await expect(adapter.configure("existing",input)).rejects.toMatchObject({status:409});
+    stub.setBackground(false);await expect(adapter.configure("existing",{...input,expectedModel:"stale"})).rejects.toMatchObject({status:409});
+    await expect(adapter.configure("existing",{...input,providerInstanceId:"disabled"})).rejects.toMatchObject({status:409});
+    await expect(adapter.configure("existing",{...input,model:"unknown"})).rejects.toMatchObject({status:409});
+    stub.setArchived(true);await expect(adapter.configure("existing",input)).rejects.toMatchObject({status:409});
+    expect(stub.applied()).toBe(0);expect(other.applied()).toBe(0);
+  });
+
+  it("reconciles a lost configure response by reading T3 and never dispatches twice",async()=>{
+    const stub=await stubT3("host-a");stub.clearApproval();stub.loseNextConfigure();
+    const input={requestId:"switch",expectedProviderInstanceId:"codex",expectedModel:"fixture-model",providerInstanceId:"pi",model:"fixture-pi"};
+    const adapter=new T3Adapter(stub.host);
+    expect(await adapter.configure("existing",input)).toMatchObject({status:"confirmed",modelSelection:{instanceId:"pi",model:"fixture-pi"}});
+    expect(await adapter.configure("existing",input)).toMatchObject({status:"unchanged"});
+    expect(stub.applied()).toBe(1);
+  });
+
+  it("permits direct owner configure only, and rejects arbitrary mode fields",async()=>{
+    const stub=await stubT3("host-a");stub.clearApproval();
+    vi.stubEnv("TASKFLOW_T3_HOSTS",JSON.stringify([{id:stub.host.id,label:"VM",url:stub.host.origin.origin,bearerEnv:"TASKFLOW_T3_TEST_SESSION"}]));
+    vi.stubEnv("TASKFLOW_T3_TEST_SESSION",stub.host.bearer());
+    const app=Fastify({routerOptions:{maxParamLength:T3_ROUTE_PARAM_LIMIT}});cleanup.push(()=>app.close());await registerT3Routes(app);
+    const url="/api/t3/hosts/host-a/threads/existing/configure";
+    const input={requestId:"switch",expectedProviderInstanceId:"codex",expectedModel:"fixture-model",providerInstanceId:"pi",model:"fixture-pi"};
+    expect((await app.inject({url,method:"POST",payload:input})).statusCode).toBe(401);
+    expect((await app.inject({url,method:"POST",payload:input,headers:{"x-test-user":"secretary"}})).statusCode).toBe(403);
+    expect((await app.inject({url,method:"POST",payload:{...input,runtimeMode:"full-access"},headers:{"x-test-user":"owner"}})).statusCode).toBe(400);
+    expect((await app.inject({url,method:"POST",payload:input,headers:{"x-test-user":"owner"}})).json()).toMatchObject({status:"confirmed",threadId:"existing"});
+    expect(stub.applied()).toBe(1);
   });
 
   it("resumes a disconnected stream by sequence without repeating events or exposing reasoning", async () => {

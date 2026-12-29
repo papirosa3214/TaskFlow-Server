@@ -44,6 +44,7 @@ authentication.
 | GET | `/hosts/:hostId/threads/:threadId/items/:itemId/output` | NDJSON command output, bounded by T3 |
 | POST | `/hosts/:hostId/threads` | `requestId`, `projectId`, `title`, `providerInstanceId`, `model`, `text`, optional `worktreePath` |
 | POST | `/hosts/:hostId/threads/:threadId/messages` | `requestId`, `text` |
+| POST | `/hosts/:hostId/threads/:threadId/configure` | `requestId`, `expectedProviderInstanceId`, `expectedModel`, `providerInstanceId`, `model` |
 | POST | `/hosts/:hostId/threads/:threadId/stop` | `runId` |
 | POST | `/hosts/:hostId/threads/:threadId/approvals/:requestId` | `decision` of `accept`, `decline` or `cancel` |
 
@@ -51,6 +52,8 @@ Retain the same request ID, host and input when retrying a launch or send.
 The adapter supplies stable T3 command, thread and message IDs. T3's command
 receipts handle accepted retries. A live approval must still be pending in the
 specified thread. Starting a thread always requests `approval-required`.
+
+The owner-only configure route changes the selection in the same T3 thread using the native v0.1.16 `thread.model-selection.set` or `provider.switch` command. It accepts the displayed expected selection, checks current availability and idle state including background work and unanswered requests, and confirms only an authoritative post-command snapshot. An ambiguous acknowledgement is reconciled by reading; a repeat with the same selection does not dispatch again. It does not create an agent run, move a thread to another machine, change permissions, or reconstruct context. Cross-provider handoff carries a bounded portion of the conversation as T3 documents; the complete transcript remains visible. Existing shell/thread subscriptions are the source for list regrouping and the new selection.
 
 Apply snapshots as replacements and events as updates of T3 records by ID.
 Resume by the last applied sequence when the stream closes or reports

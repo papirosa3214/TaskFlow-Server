@@ -53,6 +53,7 @@ import { ChatPreparationDeadline } from "./chatPreparationDeadline.js";
 import {chatExecutionMode} from "./chatExecutionMode.js";
 import {installSteeringBoundary} from "./steeringBoundary.js";
 import {installContextHygiene} from "./contextHygiene.js";
+import {projectRetiredChatSuffixes} from "./retiredChatSuffix.js";
 import {localSourceTools} from "./sourceFileRefs.js";
 import {transientRoleFormatRetry, type ActiveFormatRetry} from "./roleFormatRetry.js";
 import {ThrashGuard, stepDigest} from "./thrashGuard.js";
@@ -2337,6 +2338,9 @@ async function startChatRunOnce(
     const essencePilot = role === "secretary" && process.env.TASKFLOW_ESSENCE_PROJECTION_CHAT_ID === input.chatId;
     installContextHygiene(session, {
       provider: resolvedProvider,
+      ...(role!=="secretary" && ordinaryRoleThread(input.chatId,input.roleId) ? {
+        retiredChatSuffixProjection:(messages:any[])=>projectRetiredChatSuffixes(messages,{chatId:input.chatId,roleId:input.roleId,generation:generationAtStart}),
+      } : {}),
       ...(createFormatRetry ? {activeFormatRetry: () => activeFormatRetry} : {}),
       roleFiles:{prompt:roleFiles,turnData:()=>{
         const facts=chatPlanView(input.chatId,input.roleId);

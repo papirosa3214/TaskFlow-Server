@@ -31,6 +31,7 @@ from livekit.agents import (
 from livekit.plugins.google.realtime import RealtimeModel
 from google.genai import types as google_types
 from secret_broker import broker_voice_options
+from vision_context import VisionContextFeed, VoiceVisionContextAdapter
 
 load_dotenv()
 
@@ -682,6 +683,26 @@ async def entrypoint(ctx: JobContext) -> None:
     logger.info("Голосовой каталог: %s", ", ".join(tool.id for tool in shared))
     await session.start(agent=agent, room=ctx.room,
                         room_options=room_io.RoomOptions(video_input=True, participant_identity=owner.identity))
+
+    # Separate local machine-vision context. The camera is owner-controlled;
+    # neither the voice model nor this watcher starts or reads its media.
+    async def fetch_vision_state():
+        try:
+            connector=aiohttp.UnixConnector(path=cfg.taskflow_socket_path)
+            async with aiohttp.ClientSession(connector=connector,timeout=aiohttp.ClientTimeout(total=3)) as http:
+                async with http.get("http://localhost/secretary/vision-state",
+                                    params={"owner_id":owner.identity,"chat_id":chat_id,"session_id":ctx.room.name}) as response:
+                    return await response.json() if response.status==200 else None
+        except (aiohttp.ClientError,TimeoutError,OSError,ValueError):
+            return None
+
+    vision_adapter=VoiceVisionContextAdapter(agent,session,lambda:bool(runner.pending),logger)
+    vision_feed=VisionContextFeed(fetch_vision_state,vision_adapter.publish,vision_adapter.announce)
+    vision_feed_task=asyncio.create_task(vision_feed.run())
+    async def close_vision_feed():
+        vision_feed_task.cancel()
+        await asyncio.gather(vision_feed_task,return_exceptions=True)
+    ctx.add_shutdown_callback(close_vision_feed)
 
     # Тап по анимации на телефоне — перебить Помощника владельца на полуслове.
     @ctx.room.local_participant.register_rpc_method("interrupt")

@@ -19,6 +19,7 @@ import { lookupTaskDetails, roleLoadNow, voiceToolManifest, runVoiceTool, closeV
 import { sendSummaryToSecretaryChat } from "../lib/secretaryTaskSummary.js";
 import { registerVoiceCall, clearVoiceCall } from "../lib/voiceCallRegistry.js";
 import { readVoiceJob } from "./secretaryVoiceBranch.js";
+import {readVisionSnapshot} from "./visionSnapshotTool.js";
 
 function voiceInstructionEntry(blockId: string, scope: string, source: string, text: string) {
   return { blockId, scope, source, version: null, sha256: createHash("sha256").update(text).digest("hex") };
@@ -41,6 +42,15 @@ export async function startSecretaryVoiceBridge(app: FastifyInstance, socketPath
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
+    if(req.method==="GET"&&new URL(req.url||"/","http://localhost").pathname==="/secretary/vision-state"){
+      const q=new URL(req.url!,"http://localhost").searchParams;
+      const ownerId=q.get("owner_id")||"",chatId=q.get("chat_id")||"",callId=q.get("session_id")||"";
+      try{assertVoiceChat(ownerId,chatId);}catch{send(403,{error:"нет доступа к исходному чату"});return;}
+      if(!db.prepare("SELECT 1 FROM voice_call_sessions WHERE id=? AND owner_id=? AND chat_id=? AND ended_at_ms IS NULL").get(callId,ownerId,chatId)){
+        send(403,{error:"звонок не активен или не соответствует чату"});return;
+      }
+      send(200,readVisionSnapshot(ownerId,chatId));return;
+    }
     if (req.method === "GET" && new URL(req.url || "/","http://localhost").pathname === "/secretary/instructions") {
       const query = new URL(req.url!,"http://localhost").searchParams;
       const chatId = query.get("chat_id"), ownerId=query.get("owner_id");

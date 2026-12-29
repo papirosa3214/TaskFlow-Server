@@ -1,0 +1,54 @@
+import { createVisionTokens, type VisionConfig } from "./visionTokens.js";
+
+type Session = { ownerId:string; chatId:string; room:string; analyzerToken:string|null; leaseUntil:number; claimUntil:number; stopping:boolean; closing?:Promise<void> };
+const LEASE_MS = 30_000;
+
+/** A single owner-controlled camera session. No frames, audio or recording live here. */
+export class VisionSessions {
+  private session: Session | null = null;
+  private starting = false;
+  constructor(private readonly config: VisionConfig, private readonly deleteRoom:(room:string)=>Promise<void>, private readonly now:()=>number=Date.now) {}
+
+  async start(ownerId:string,chatId:string) {
+    if(this.starting || this.session) throw new Error("vision session already active or stopping");
+    this.starting=true;
+    try {
+      const tokens=await createVisionTokens(this.config,ownerId,chatId);
+      this.session={ownerId,chatId,room:tokens.room,analyzerToken:tokens.analyzerToken,leaseUntil:this.now()+LEASE_MS,claimUntil:this.now()+LEASE_MS,stopping:false};
+      return {url:tokens.url,room:tokens.room,cameraToken:tokens.cameraToken};
+    } finally { this.starting=false; }
+  }
+  private match(ownerId:string,chatId:string,room:string) {
+    const s=this.session;
+    return s && s.ownerId===ownerId && s.chatId===chatId && s.room===room ? s : null;
+  }
+  async claim() {
+    await this.sweep();
+    const s=this.session;
+    if(!s || s.stopping || !s.analyzerToken || s.claimUntil<=this.now()) return null;
+    const analyzerToken=s.analyzerToken;s.analyzerToken=null;
+    return {url:this.config.url,room:s.room,analyzerToken};
+  }
+  async heartbeat(ownerId:string,chatId:string,room:string) {
+    await this.sweep();
+    const s=this.match(ownerId,chatId,room);
+    if(!s || s.stopping) return false;
+    s.leaseUntil=this.now()+LEASE_MS;return true;
+  }
+  async stop(ownerId:string,chatId:string,room:string) {
+    const s=this.match(ownerId,chatId,room);
+    if(!s)return false;
+    await this.close(s);return true;
+  }
+  async sweep() {
+    const s=this.session;
+    if(s && (s.stopping || s.leaseUntil<=this.now() || (s.analyzerToken!==null && s.claimUntil<=this.now()))) await this.close(s);
+  }
+  private async close(s:Session) {
+    s.stopping=true;s.analyzerToken=null;
+    if(!s.closing) {
+      s.closing=Promise.resolve().then(()=>this.deleteRoom(s.room)).then(()=>{if(this.session===s)this.session=null;}).finally(()=>{s.closing=undefined;});
+    }
+    await s.closing;
+  }
+}

@@ -1,6 +1,6 @@
 import { validatePiCompactionBoundary } from "./compactionFallback.js";
 import {chatExecutionMode} from './chatExecutionMode.js';
-import {roleContextText, roleSystemText} from './roleContextSources.js';
+import {roleContextText} from './roleContextSources.js';
 import { stageSkillNames } from "../lib/collaborationTemplates.js";
 import { skillLabels, type SkillLabel } from "../lib/skillCatalog.js";
 import { categoryOfSkillFile } from "../lib/skillCategories.js";

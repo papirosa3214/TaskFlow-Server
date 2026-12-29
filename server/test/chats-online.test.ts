@@ -772,8 +772,8 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
     const scoped = variant === "scoped" || variant === "scoped-partial";
     const sourceSystem = scoped ? systemText + "\n\n<!-- taskflow:goal-only -->\n" +
       (variant === "scoped" ? policy : policy.split("\n")[0]) + "\n<!-- /taskflow:goal-only -->" : systemText;
-    const goalSystem = variant === "scoped" ? systemText + "\n\n" + policy : systemText;
-    const rulesInFile = variant === "full" || variant === "scoped";
+    const goalSystem = scoped ? systemText + "\n\n" + (variant === "scoped" ? policy : policy.split("\n")[0]) : systemText;
+    const rulesInFile = variant === "full" || scoped;
     const roleText = "Fixture role architect" + (variant === "role-only" ? "\n\n" + policy : "");
     writeFileSync(join(roleDir,"SYSTEM.md"),sourceSystem);
     writeFileSync(join(roleDir,"ROLE.md"),roleText);
@@ -807,9 +807,12 @@ describe("Чаты (этап 2, онлайн-сессия Пи)", () => {
       expect(Object.values(system[0].sections)).toEqual([
         goalSystem, roleText, "Fixture agent instructions",
       ]);
-      const user = messages.at(-1);
-      expect(user.role).toBe("user");
-      expect(user.content).toContain("Активная цель владельца (формулировка неизменна):\n" + goal);
+      // Runtime data (current checklist) is appended separately after the user prompt.
+      // Inspect the newest actual goal message, not that stable data suffix.
+      const user = messages.findLast(message => message.role==="user" &&
+        typeof message.content==="string" && message.content.includes("Активная цель владельца (формулировка неизменна):\n" + goal));
+      expect(user).toBeDefined();
+      expect(user!.content).toContain("Активная цель владельца (формулировка неизменна):\n" + goal);
       if (rulesInFile) {
         expect(user.content).not.toContain("taskflow_goal_report");
         expect(user.content).not.toContain("taskflow_work_plan");

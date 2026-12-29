@@ -11,7 +11,7 @@ import {sessionReadEvidence,type SessionReadEvidence} from "./sessionReadEvidenc
 import {scopeForAnswerMessage} from "./changeScopeApprovalStore.js";
 import {selectedScopeRevision} from "./scopedGitStage.js";
 import { syncTaskFlowChatGPTPlanProvider } from "./taskflowChatGPTPlanProvider.js";
-import { piGoalRulesInSystem, projectPiGoalPreamble, goalAttempt } from "./chatGoals.js";
+import { piGoalRulesInSystem, goalAttempt } from "./chatGoals.js";
 import { requireRoleFilePrompt } from "./roleFilePrompt.js";
 import { withOrdinaryBackgroundBash } from "./ordinaryBackgroundBash.js";
 import { backgroundJobs } from "./backgroundJobsLive.js";
@@ -1935,9 +1935,7 @@ async function startChatRunOnce(
       const runtime=await preparation.wait(getModelRuntime());
       const piModel=runtime.getModel(resolvedProvider,resolvedModel);
       if(!piModel)throw new ModelNotAvailableError(model,provider);
-      const rawRoleFiles=requireRoleFilePrompt(role);
-      const preamble=projectPiGoalPreamble(rawRoleFiles.sections.preamble,Boolean(goalRun));
-      const roleFiles={...rawRoleFiles,sections:{...rawRoleFiles.sections,preamble}};
+      const roleFiles=requireRoleFilePrompt(role,Boolean(goalRun));
       const behaviorPrompt=enabledWorkflowPrompt(input.chatId);
       const systemPrompt=Object.values(roleFiles.sections).filter(Boolean).join("\n\n")+(behaviorPrompt?"\n\n"+behaviorPrompt:"");
       const controller=new AbortController();
@@ -1949,7 +1947,7 @@ async function startChatRunOnce(
       const ceiling=new ActiveTurnCeiling(limit,()=>{ceilingError=new ChatRunTimeoutError("CHAT_RUN_CEILING",limit);controller.abort();});
       try{
         const thinking=(await validateChatThinking(piModel,input.thinkingLevel))??resolveThinkingLevel(piModel,role);
-        const rulesInFile=piGoalRulesInSystem(roleFiles.sections.preamble);
+        const rulesInFile=roleFiles.goalOnly!==undefined||piGoalRulesInSystem(roleFiles.sections.preamble);
         let remotePrompt=input.prompt;
         if(goalRun){
           if(!goalRun.begin())throw chatRunCancelledError();
@@ -2058,7 +2056,7 @@ async function startChatRunOnce(
     // Чек-лист чата ведёт сервер (владелец 25.10.2026): в начало хода кладём
     // не просьбу «не забудь», а сам план с текущим этапом — роль не держит его
     // в голове и не выбирает шаг по ощущению.
-    const rawRoleFiles = requireRoleFilePrompt(role);
+    const rawRoleFiles = requireRoleFilePrompt(role,Boolean(goalRun));
     const skillTrigger = input.messageId ? db.prepare(
       "SELECT m.text FROM chat_messages m JOIN users u ON u.id=m.from_user_id WHERE m.chat_id=? AND m.id=? AND u.type='human' AND COALESCE(m.is_session_marker,0)=0"
     ).get(input.chatId,input.messageId) as {text:string}|undefined : undefined;
@@ -2070,7 +2068,7 @@ async function startChatRunOnce(
     let previousResearch=false;
     try { const saved=JSON.parse(previousSkillSteps?.steps??"{}"); previousResearch=Array.isArray(saved?.resource_usage?.loaded_skill_names)&&saved.resource_usage.loaded_skill_names.includes("deep-research") || Array.isArray(saved?.skills)&&saved.skills.some((skill:{name?:string})=>skill.name==="deep-research"); }catch{}
     const researchSkill=loadResearchSkill({role,mode,compactOnly:input.compactOnly,request:skillTrigger?.text??(input.roleCallChild?input.prompt:""),previousResearch});
-    const basePreamble = projectPiGoalPreamble(rawRoleFiles.sections.preamble, Boolean(goalRun));
+    const basePreamble = rawRoleFiles.sections.preamble;
     const preamble = researchSkill ? [basePreamble,researchSkill.instruction].filter(Boolean).join("\n\n") : basePreamble;
     const sections = { ...rawRoleFiles.sections, preamble };
     const roleFiles = preamble === rawRoleFiles.sections.preamble
@@ -2667,7 +2665,7 @@ async function startChatRunOnce(
           mode: "pi", summaryModel: `${resolvedProvider}/${resolvedModel}`,
         }));
       } else if (goalRun) {
-        const rulesInFile = piGoalRulesInSystem(roleFiles.sections.preamble);
+        const rulesInFile = roleFiles.goalOnly!==undefined||piGoalRulesInSystem(rawRoleFiles.sections.preamble);
         let prompt = input.prompt + "\n\n" + goalRun.prompt(rulesInFile);
         while (!run.cancelled && goalRun.begin()) {
           await promptOnce(prompt);

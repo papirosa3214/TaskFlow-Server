@@ -85,6 +85,16 @@ describe("голос сохраняет исходный чат без втор�
     expect(separated.manifest.filter((x:any)=>x.blockId==="SYSTEM.md#voice-only")).toHaveLength(1);
     expect(separated.manifest.some((x:any)=>x.blockId==="VOICE_TOOLS_GUIDE")).toBe(false);
     expect(separated.manifest.filter((x:any)=>x.blockId==="SYSTEM.md#voice-worker")).toMatchObject([{sha256:createHash("sha256").update(worker).digest("hex")}]);
+    const scoped=system+"\n\n<!-- taskflow:goal-only -->\nПравило только для цели.\n<!-- /taskflow:goal-only -->"+suffix.slice(system.length);
+    writeRoleInstructionDocument("secretary","SYSTEM.md",scoped,readRoleInstructionDocument("secretary","SYSTEM.md")!.revision);
+    const goalExcluded=await get();
+    expect(goalExcluded.status).toBe(200);
+    expect(goalExcluded.body).toEqual(separated);
+    expect(readRoleFilePrompt("secretary")?.text).toBe([system,role,agents].join("\n\n"));
+    expect(readRoleFilePrompt("secretary",true).sections.preamble).toContain("Правило только для цели.");
+    expect(()=>writeRoleInstructionDocument("secretary","SYSTEM.md",
+      suffix.replace(voice,voice+"\n\n<!-- taskflow:goal-only -->\nОшибочная секция\n<!-- /taskflow:goal-only -->"),
+      readRoleInstructionDocument("secretary","SYSTEM.md")!.revision)).toThrow(/Секция цели/);
     const editedVoice="Новая явная инструкция голоса.";
     writeRoleInstructionDocument("secretary","SYSTEM.md",suffix.replace(voice,editedVoice),readRoleInstructionDocument("secretary","SYSTEM.md")!.revision);
     const edited=(await get()).body;

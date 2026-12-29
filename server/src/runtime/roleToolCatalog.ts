@@ -29,6 +29,7 @@ import {invalidArgumentsHint,serviceRefusalHint} from "./refusalHints.js";
 import {dropNullArguments} from "./refusalAutofix.js";
 import {appendChatErrorHintToResult,isAssistantChat} from "./chatToolErrors.js";
 import {cardEvidenceTool,CARD_EVIDENCE_TOOL} from "./cardEvidenceTool.js";
+import {createVisionSnapshotTool} from "./visionSnapshotTool.js";
 import {assistantProjectTool} from "./assistantProjectTool.js";
 import {assistantDiagnoseTool} from "./assistantDiagnoseTool.js";
 import {assistantLogsTool} from "./assistantLogsTool.js";
@@ -271,6 +272,7 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
       assistantDiagnoseTool(),
       assistantLogsTool(),
       assistantTestFilesTool(),
+      ...(executionMode==="chat" && input.chatId && !input.roleCallChild ? [createVisionSnapshotTool(input.chatId)] : []),
     ]
   : [];
  const hostTools=createHostRoleTools(input.role,input.taskId,input.subtaskId);

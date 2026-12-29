@@ -184,6 +184,7 @@ import { registerRuntimeRoutes } from "./routes/runtime.js";
 import { registerModelCatalogRoutes } from "./routes/model-catalog.js";
 import { registerTaskIntakeRoutes } from "./routes/task-intake.js";
 import { registerSecretaryVoiceRoutes } from "./routes/secretary-voice.js";
+import { registerConfiguredVisionRoutes } from "./routes/secretary-vision-config.js";
 import { registerSpeechRoutes } from "./routes/speech.js";
 import { registerChatThreadResourcesRoutes } from "./routes/chatThreadResources.js";
 import { registerMcpManifestRoutes } from "./routes/mcp-manifest.js";
@@ -673,6 +674,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerTaskCollaborationPlanRoutes(app);
   registerTaskIntakeRoutes(app);
   registerSecretaryVoiceRoutes(app);
+  registerConfiguredVisionRoutes(app);
   registerSpeechRoutes(app);
   registerChatThreadResourcesRoutes(app);
   registerMcpManifestRoutes(app);

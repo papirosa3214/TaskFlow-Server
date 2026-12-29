@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { readRoleFilePrompt, readRoleInstructionDocument, writeRoleInstructionDocument } from "../src/runtime/roleFilePrompt.js";
 import { startSecretaryVoiceBridge } from "../src/runtime/secretaryVoiceBridge.js";
 import { runVoiceTool } from "../src/lib/secretaryVoiceTools.js";
+import {VisionSessions} from "../src/lib/visionSessions.js";
+import {bindVisionRuntime} from "../src/runtime/visionSnapshotTool.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/index.js";
 import db,{withOwnerChatCreation} from "../src/db.js";
@@ -36,6 +38,38 @@ describe("голос сохраняет исходный чат без втор�
   });
 
   afterAll(async()=>{ if(stopBridge)await stopBridge(); await app.close(); });
+
+  it("delivers bounded live vision metadata through the voice socket only for the active owner call",async()=>{
+    let now=1000;
+    const stats=vi.fn();
+    const vision=new VisionSessions({url:"wss://vision.example-tailnet.ts.net",apiKey:"vision-key",apiSecret:"vision-only-secret-at-least-32-bytes"},async()=>{},()=>now,stats);
+    const release=bindVisionRuntime(vision);
+    const call="mak507-voice-fixture";
+    beginVoiceCall(owner,"voice-a",call);
+    const get=(chat:string,id:string,who=owner)=>new Promise<{status:number;body:any}>((resolve,reject)=>{
+      const req=request({socketPath,path:"/secretary/vision-state?"+new URLSearchParams({owner_id:who,chat_id:chat,session_id:id}),method:"GET",agent:false},res=>{
+        let raw="";res.on("data",chunk=>raw+=chunk);res.on("end",()=>resolve({status:res.statusCode!,body:JSON.parse(raw)}));
+      });req.on("error",reject);req.end();
+    });
+    try{
+      expect(await get("voice-a",call)).toMatchObject({status:200,body:{active:false}});
+      const a=await vision.start(owner,"voice-a");await vision.claim();
+      expect(await get("voice-a",call)).toMatchObject({status:200,body:{active:true,objectsFresh:false,posesFresh:false}});
+      vision.record(a.room,{sequence:1,width:640,height:480,objects:[{label:"speaker",confidence:.91,x:.1,y:.3,w:.2,h:.2}]});
+      vision.recordPose(owner,"voice-a",a.room,{sequence:1,width:640,height:480,observations:[{kind:"hand",gesture:"open_palm",joints:[{name:"wrist",x:.4,y:.3,confidence:.9}]}]});
+      const latest=await get("voice-a",call);
+      expect(latest).toMatchObject({status:200,body:{active:true,objectsFresh:true,posesFresh:true,objects:[{label:"speaker",count:1}],poses:[{kind:"hand",gesture:"open_palm",points:1}]}});
+      expect(JSON.stringify(latest.body)).not.toMatch(/wrist|cameraToken|analyzerToken|width|height|"x"/);
+      expect((await get("voice-b",call)).status).toBe(403);
+      expect((await get("voice-a","unknown")).status).toBe(403);
+      expect((await get("voice-a",call,"not-owner")).status).toBe(403);
+      now+=3001;
+      expect((await get("voice-a",call)).body).toMatchObject({active:true,objectsFresh:false,posesFresh:false,objects:[],poses:[]});
+      await vision.stop(owner,"voice-a",a.room);
+      expect((await get("voice-a",call)).body.active).toBe(false);
+      expect(stats).toHaveBeenCalledWith(expect.objectContaining({frames:1,framesWithObjects:1,poses:1,posesWithPoints:1,maxPoints:1,claimed:true}));
+    }finally{await vision.shutdown();release();}
+  });
 
   it("не подставляет скрытые голосовые правила при отсутствующих секциях", async()=>{
     const directory=join(process.env.TASKFLOW_ROLES_DIR!,"secretary");

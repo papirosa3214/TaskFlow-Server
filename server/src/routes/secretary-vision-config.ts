@@ -16,7 +16,7 @@ export function registerConfiguredVisionRoutes(app:FastifyInstance) {
   const sessions=new VisionSessions(config,async(room)=>{
     try { await media.deleteRoom(room); }
     catch (error) { if(!(error instanceof ServerError && error.status===404 && error.code==="not_found")) throw error; }
-  });
+  },Date.now,counts=>app.log.info({vision:counts},"Локальное зрение: итог сеанса (без кадров и содержимого)"));
   // The GPU worker control path is deliberately NOT mounted on TaskFlow public/API listeners.
   const worker=Fastify({logger:false});let ready=false;
   const release=bindVisionRuntime(sessions);

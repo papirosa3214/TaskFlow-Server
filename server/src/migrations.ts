@@ -8319,6 +8319,10 @@ const migrations: Migration[] = [
       PRIMARY KEY(chat_id,role_id)
     );`);
   } },
+  { id: "290_thread_only_chats", description: "Личные комнаты становятся обычными тредами с прежними ID", up() {
+    // Только метаданные: сообщения, участники, ID, архив и закрытие сохраняются.
+    db.prepare("UPDATE chats SET room_kind=NULL WHERE room_kind IN ('personal','dm')").run();
+  } },
 ];
 /**
  * Опции прогона миграций.

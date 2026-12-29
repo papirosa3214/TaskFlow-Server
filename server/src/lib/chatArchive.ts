@@ -49,8 +49,6 @@ export function archiveRight(chat: ChatRoomRow, userId: string, trackerOwner = f
   // Постоянная общая комната — не переписка, её убирать нельзя.
   if (chat.room_kind === "common")
     return { allowed: false, reason: "общую комнату убрать нельзя" };
-  // В личной комнате старый создатель может не совпадать с владельцем трекера.
-  if (chat.room_kind === "personal" && trackerOwner) return { allowed: true };
   // Личные и групповые переписки — только создатель.
   if (chat.created_by !== userId)
     return { allowed: false, reason: "убрать чат может только его создатель" };
@@ -153,8 +151,6 @@ export function purgeRight(
   if (trackerOwner) return { allowed: true };
   if (chat.room_kind === "common")
     return { allowed: false, reason: "общую комнату удалить нельзя" };
-  if (chat.room_kind === "personal")
-    return { allowed: false, reason: "личная комната роли не удаляется" };
   if (chat.created_by === userId) return { allowed: true };
   return { allowed: false, reason: "удалить чат может только его создатель" };
 }

@@ -20,7 +20,7 @@ export function hermesPilotEnabled(chat: string, role: string, configured = proc
     SELECT 1 FROM chats c
     WHERE c.id=? AND c.closed_at IS NULL AND c.archived_at IS NULL
       AND c.task_id IS NULL AND c.call_role_id IS NULL
-      AND (c.room_kind IS NULL OR c.room_kind IN ('personal','dm'))
+      AND c.room_kind IS NULL
       AND (SELECT COUNT(*) FROM chat_members WHERE chat_id=c.id)=2
       AND EXISTS (
         SELECT 1 FROM chat_members m JOIN users u ON u.id=m.member_id

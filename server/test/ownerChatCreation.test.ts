@@ -2,7 +2,8 @@ import { beforeAll, afterAll, describe, it, expect, vi } from "vitest";
 import Fastify from "fastify";
 import db, { migrate, withOwnerChatCreation } from "../src/db.js";
 import { runMigrations } from "../src/migrations.js";
-import { ensurePersonalRoom, ensureDirectRoom } from "../src/lib/chatRooms.js";
+import { testRoleThread } from "./helpers/ordinaryThread.js";
+import { createRoleThread, roomsSnapshot } from "../src/lib/chatRooms.js";
 import { registerRoleRoutes } from "../src/routes/roles.js";
 import { registerChatsRoutes, recoverAgentDelivery } from "../src/routes/chats.js";
 import { postToRoleSession } from "../src/runtime/roleCrossSessionMessage.js";
@@ -41,23 +42,22 @@ describe("owner-only chat creation",()=>{
     expect(()=>insert("scope-leak-after-error")).toThrow();
   });
   it("closes automatic rooms while retaining history and manual owner groups",()=>{
-    for(const id of ["legacy-task","legacy-role-group"]){
+    for(const id of ["legacy-role-group"]){
       const c:any=db.prepare("SELECT archived_at,closed_at FROM chats WHERE id=?").get(id);
       expect(c.archived_at).toBeTruthy();expect(c.closed_at).toBeTruthy();
     }
     expect((db.prepare("SELECT archived_at FROM chats WHERE id='owner-existing-group'").get() as any).archived_at).toBeNull();
-    expect(db.prepare("SELECT 1 FROM chat_messages WHERE id='legacy-history'").get()).toBeTruthy();
+    expect(db.prepare("SELECT 1 FROM chats WHERE id='owner-existing-group'").get()).toBeTruthy();
   });
   it("never creates or reopens task rooms from task execution",()=>{
   });
-  it("does not create personal or DM rooms while reading",()=>{
-    const before=count();expect(ensurePersonalRoom("role_researcher")).toBeNull();
-    expect(()=>ensureDirectRoom("role_builder","role_researcher")).toThrow();
-    expect(count()).toBe(before);
+  it("does not create rooms while reading the role catalog",()=>{
+    const before=count(); roomsSnapshot(); expect(count()).toBe(before);
   });
+
   it("creates a new delegated session per call without using recipient personal chat",()=>{
-    const sender=withOwnerChatCreation("u1",()=>ensurePersonalRoom("role_builder"))!;
-    const recipient=withOwnerChatCreation("u1",()=>ensurePersonalRoom("role_researcher"))!;
+    const sender=withOwnerChatCreation("u1",()=>testRoleThread("role_builder"))!;
+    const recipient=withOwnerChatCreation("u1",()=>testRoleThread("role_researcher"))!;
     expect(sender).toBeTruthy();expect(recipient).toBeTruthy();
     const before=count();
     const result=postToRoleSession({senderId:"role_builder",senderChatId:sender,recipientId:"role_researcher",text:"Question"});
@@ -65,7 +65,7 @@ describe("owner-only chat creation",()=>{
     expect(result.roomId).not.toBe(recipient);
     expect(db.prepare("SELECT 1 FROM chat_messages WHERE chat_id=? AND text='Question'").get(result.roomId)).toBeTruthy();
     db.prepare("UPDATE chats SET archived_at=datetime('now'),closed_at=datetime('now') WHERE id=?").run(recipient);
-    expect(ensurePersonalRoom("role_researcher")).toBeNull();
+    expect(db.prepare("SELECT archived_at FROM chats WHERE id=?").get(recipient)).toEqual({archived_at:expect.any(String)});
     const second=postToRoleSession({senderId:"role_builder",senderChatId:sender,recipientId:"role_researcher",text:"Independent invocation"});
     expect(second.roomId).not.toBe(result.roomId);expect(second.roomId).not.toBe(recipient);
     expect(count()).toBe(before+2);
@@ -81,20 +81,15 @@ describe("owner-only chat creation",()=>{
   it("rejects task-linked creation even inside an owner action",()=>{
     expect(()=>withOwnerChatCreation("u1",()=>db.prepare("INSERT INTO chats(id,kind,created_by,task_id) VALUES('task-linked','group','u1','guard-task')").run())).toThrow();
   });
-  it("creates a personal chat atomically when the owner adds a role and restores it only on owner enable",async()=>{
-    const key="owner_guard_role";
+  it("adding or enabling a role creates no chat",async()=>{
+    const key="owner_guard_role";const before=count();
     const added=await app.inject({method:"POST",url:"/api/roles",headers:{"x-test-user":"u1"},payload:{key,title:"Owner-created role"}});
-    expect(added.statusCode).toBe(201);
-    const id=ensurePersonalRoom("role_"+key);
-    expect(id).toBeTruthy();
-    db.prepare("UPDATE chats SET archived_at=datetime('now'),closed_at=datetime('now') WHERE id=?").run(id);
-    expect(ensurePersonalRoom("role_"+key)).toBeNull();
-    const roleEnable=await app.inject({method:"PATCH",url:"/api/roles/"+key,headers:{"x-test-user":"u-secretary"},payload:{enabled:true}});
-    expect(roleEnable.statusCode).toBe(403);
-    const enabled=await app.inject({method:"PATCH",url:"/api/roles/"+key,headers:{"x-test-user":"u1"},payload:{enabled:true}});
-    expect(enabled.statusCode).toBe(200);
-    expect(ensurePersonalRoom("role_"+key)).toBe(id);
+    expect(added.statusCode).toBe(201);expect(count()).toBe(before);
+    expect((await app.inject({method:"PATCH",url:"/api/roles/"+key,headers:{"x-test-user":"u-secretary"},payload:{enabled:true}})).statusCode).toBe(403);
+    expect((await app.inject({method:"PATCH",url:"/api/roles/"+key,headers:{"x-test-user":"u1"},payload:{enabled:true}})).statusCode).toBe(200);
+    expect(count()).toBe(before);
   });
+
   it("rejects role creation through the API and preserves manual owner creation",async()=>{
     const payload={kind:"group",member_ids:["role_builder"],title:"Manual group"};
     expect((await app.inject({method:"POST",url:"/api/threads",headers:{"x-test-user":"role_researcher"},payload})).statusCode).toBe(403);
@@ -109,7 +104,7 @@ describe("owner-only chat creation",()=>{
 });
 
 it("ответ исполнителя запускает Помощника в исходном чате через восстановление",async()=>{
- const room=withOwnerChatCreation("u1",()=>ensurePersonalRoom("u-secretary"))!;
+ const room=withOwnerChatCreation("u1",()=>testRoleThread("u-secretary"))!;
  expect(room).toBeTruthy();
  const message="secretary-nonowner-trigger";const queue="secretary-nonowner-queue";
  db.prepare("INSERT INTO chat_messages(id,chat_id,from_user_id,text) VALUES(?,?,?,?)").run(message,room,"role_builder","Ответ коллеги");

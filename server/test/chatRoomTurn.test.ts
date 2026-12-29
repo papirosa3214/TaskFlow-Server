@@ -4,7 +4,8 @@ import { beforeAll, afterAll, it, expect } from "vitest";
 import { buildApp } from "../src/index.js";
 import db, { withOwnerChatCreation } from "../src/db.js";
 import { seedRoleAccounts } from "./helpers/seedOwner.js";
-import { roomTurn, roomsSnapshot, ensurePersonalRoom } from "../src/lib/chatRooms.js";
+import { testRoleThread } from "./helpers/ordinaryThread.js";
+import { roomTurn, roomsSnapshot } from "../src/lib/chatRooms.js";
 import { chatRunStopReason } from "../src/runtime/chatLiveTurn.js";
 
 const role = "role_builder";
@@ -88,12 +89,11 @@ it("needs_human blocks until a new owner message", () => {
 });
 
 it("работа роли в другом чате не зажигает личную комнату",()=>{
- const personal=withOwnerChatCreation("u1",()=>ensurePersonalRoom(role));
+ const personal=withOwnerChatCreation("u1",()=>testRoleThread(role));
  expect(personal).toBeTruthy();
  const other=room();const id=crypto.randomUUID();
  db.prepare("INSERT INTO chat_message_queue(id,chat_id,role_id,delivery_id,payload_json,status) VALUES(?,?,?,?,?,?)").run(id,other,role,id,"{}","picked");
  const row=roomsSnapshot().roles.find(r=>r.id===role)!;
- expect(row.personal_chat_id).toBe(personal);
- expect(row.working).toBe(false);
- expect(row.personal_turn?.running).toBe(false);
+ expect(row.personal_chat_id).toBeNull();
+ expect(roomTurn(personal!).running).toBe(false);
 });

@@ -50,7 +50,6 @@ import { activeVoiceCallId } from "../lib/voiceCallRegistry.js";
 import { setPlanLink, clearPlanLink } from "./chatPlanLinks.js";
 import { liveDelegatedRoom, openRoleCallRoom, type RoleCallRoom } from "./roleCallRoom.js";
 import { isChatRoleLocked } from "./chatSession.js";
-import { ensurePersonalRoom } from "../lib/chatRooms.js";
 import { finishRun, startRun } from "../lib/runRegistry.js";
 import type { Context, Tool } from "./universalTaskflow.js";
 
@@ -744,11 +743,10 @@ export function createRoleCallTool(
         if (name === role || name === context.role) return false;
         const peerId = roleUserId(name);
         if (liveDelegatedRoom(chatId, peerId)) return false;
-        const peerRoom = ensurePersonalRoom(peerId);
-        return !peerRoom || !isChatRoleLocked(peerRoom, peerId);
+        return !isChatRoleLocked(chatId, peerId);
       });
       const busyChildRoom = liveDelegatedRoom(chatId, recipientId);
-      const busyChatId = busyChildRoom ? null : ensurePersonalRoom(recipientId);
+      const busyChatId = chatId;
       if (busyChildRoom || (busyChatId && isChatRoleLocked(busyChatId, recipientId))) {
         const free = freeRoles();
         throw new Error(

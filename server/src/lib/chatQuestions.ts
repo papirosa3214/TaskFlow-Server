@@ -278,7 +278,7 @@ export function ownerQuestionInComposer(role:string,chatId:string,sourceId?:stri
     JOIN users u ON u.id=m.from_user_id
     WHERE c.id=? AND c.task_id IS NULL AND c.project_id IS NULL
       AND c.archived_at IS NULL AND c.closed_at IS NULL AND c.parent_chat_id IS NULL
-      AND c.branch_of_chat_id IS NULL AND COALESCE(c.room_kind,'') IN ('','personal','dm')
+      AND c.branch_of_chat_id IS NULL AND c.room_kind IS NULL
       AND u.role='owner' AND u.type<>'ai'
       AND NOT EXISTS(SELECT 1 FROM telegram_inbound_ledger l WHERE l.taskflow_message_id=m.id AND l.state='posted')`)
     .get(sourceId,chatId);

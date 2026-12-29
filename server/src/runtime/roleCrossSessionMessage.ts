@@ -17,7 +17,7 @@
  */
 import crypto from "node:crypto";
 import db from "../db.js";
-import { ensureDirectRoom, ensurePersonalRoom } from "../lib/chatRooms.js";
+import { createRoleThread } from "../lib/chatRooms.js";
 import { registerCrossSessionOrigin } from "./chatCoordination.js";
 import { onCoordinationAnswered } from "./coordinationAnswerBus.js";
 import { recordDurableDelivery } from "./chatSession.js";
@@ -54,14 +54,11 @@ export type CrossSessionPostResult = {
 };
 
 /**
- * Отправить вопрос роли в её личку и завести карточку
+ * Отправить вопрос в новый дочерний тред и завести карточку
  * обращения в сессии отправителя.
  */
 export function postToRoleSession(input: CrossSessionPost): CrossSessionPostResult {
-  // Владелец 29.11.2026: переписка ролей живёт в постоянной паре-треде
-  // (room_kind='dm'), а не в личном чате адресата. Личный чат — только
-  // владелец ↔ роль; чужие вопросы туда не сваливаются.
-  const roomId = ensureDirectRoom(input.senderId, input.recipientId);
+  const roomId = createRoleThread(input.senderId, input.recipientId, input.senderChatId);
   if (!roomId)
     throw new Error("Не удалось открыть тред ролей");
   const questionId = crypto.randomUUID();

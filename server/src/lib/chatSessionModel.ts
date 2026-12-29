@@ -97,7 +97,6 @@ export function sessionOriginOf(chat: ChatSessionSource): SessionOrigin {
   const type = sessionTypeOf(chat);
   if (type === "child") return "subagent";
   if (type === "background") return "cron";
-  if (chat.room_kind === "personal" || chat.room_kind === "dm") return "role";
   if (chat.creator_type === "ai") return "role";
   return "user";
 }
@@ -427,7 +426,6 @@ const typeSql = (p: string) =>
 const originSql = (p: string, creatorType: string) =>
   `CASE WHEN ${p}call_role_id IS NOT NULL THEN 'subagent'
         WHEN ${p}room_kind = 'wake' THEN 'cron'
-        WHEN ${p}room_kind IN ('personal','dm') THEN 'role'
         WHEN ${creatorType} = 'ai' THEN 'role'
         ELSE 'user' END`;
 

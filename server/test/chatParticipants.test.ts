@@ -1,19 +1,23 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import db, { migrate, withOwnerChatCreation } from "../src/db.js";
 import { runMigrations } from "../src/migrations.js";
+import { seedRoleAccounts } from "./helpers/seedOwner.js";
 import { getOwnerIdsForChat } from "../src/lib/chatParticipants.js";
 
 describe("getOwnerIdsForChat", () => {
   beforeAll(() => {
     migrate();
     runMigrations();
+    seedRoleAccounts(db);
   });
 
   beforeEach(() => {
     db.prepare("DELETE FROM chats").run();
     withOwnerChatCreation("u1", () => {
-      db.prepare("INSERT INTO chats(id,title,created_by,room_kind) VALUES('chat-participants-dm','Личка','u1','dm')").run();
-      db.prepare("INSERT INTO chats(id,title,created_by,room_kind) VALUES('chat-participants-group','Группа','u1','personal')").run();
+      db.prepare("INSERT INTO chats(id,title,created_by,room_kind) VALUES('chat-participants-dm','Тред ролей','u1',NULL)").run();
+      db.prepare("INSERT INTO chats(id,title,created_by,room_kind) VALUES('chat-participants-group','Группа','u1',NULL)").run();
+      for(const id of ["role_builder","role_qa"]) db.prepare("INSERT INTO chat_members(chat_id,member_id) VALUES('chat-participants-dm',?)").run(id);
+      db.prepare("INSERT INTO chat_members(chat_id,member_id) VALUES('chat-participants-group','u1')").run();
     });
   });
 

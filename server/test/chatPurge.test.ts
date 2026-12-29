@@ -4,7 +4,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/index.js";
 import db, { withOwnerChatCreation } from "../src/db.js";
-import { ensureDirectRoom, ensurePersonalRoom } from "../src/lib/chatRooms.js";
+import { testRoleThread } from "./helpers/ordinaryThread.js";
+import { createRoleThread } from "../src/lib/chatRooms.js";
 import { demoteSeededOwner, seedRoleAccounts } from "./helpers/seedOwner.js";
 
 vi.mock("../src/lib/embeddingClient.js", () => ({
@@ -141,19 +142,19 @@ describe("Удаление чата насовсем", () => {
   });
 
   it("владелец удаляет главный чат роли, не удаляя саму роль и не восстанавливая архив", async () => {
-    const personal = ensurePersonalRoom("role_builder")!;
+    const personal = testRoleThread("role_builder")!;
     expect((await post(`/api/threads/${personal}/purge`, ownerAuth)).statusCode).toBe(200);
     expect((await app.inject({ method: "GET", url: `/api/threads/${personal}`, headers: ownerAuth })).statusCode).toBe(404);
     const rooms = await app.inject({method:"GET", url:"/api/threads/rooms", headers:ownerAuth});
-    expect(rooms.json().roles).toContainEqual(expect.objectContaining({id:"role_builder", personal_chat_id:null}));
+    expect(rooms.json().roles).toContainEqual(expect.objectContaining({id:"role_builder"}));
     expect(db.prepare("SELECT 1 FROM chats WHERE id = ?").get(personal)).toBeUndefined();
   });
 
   it("архив главного чата не убирает роль из каталога", async () => {
-    const personal = ensurePersonalRoom("role_qa")!;
+    const personal = testRoleThread("role_qa")!;
     expect((await post(`/api/threads/${personal}/archive`, ownerAuth)).statusCode).toBe(200);
     const rooms = await app.inject({method:"GET", url:"/api/threads/rooms", headers:ownerAuth});
-    expect(rooms.json().roles).toContainEqual(expect.objectContaining({id:"role_qa", personal_chat_id:null}));
+    expect(rooms.json().roles).toContainEqual(expect.objectContaining({id:"role_qa"}));
     expect(db.prepare("SELECT archived_at FROM chats WHERE id=?").get(personal)).toEqual({archived_at:expect.any(String)});
   });
 
@@ -168,8 +169,8 @@ describe("Удаление чата насовсем", () => {
   });
 
   it("удаляет личку двух ролей даже без членства владельца; другая личка остаётся", async () => {
-    const dm = ensureDirectRoom("role_builder", "role_qa");
-    const other = ensureDirectRoom("role_builder", "role_designer");
+    const dm = createRoleThread("role_builder", "role_qa");
+    const other = createRoleThread("role_builder", "role_designer");
     expect(db.prepare("SELECT 1 FROM chat_members WHERE chat_id=? AND member_id=?").get(dm, ownerId)).toBeUndefined();
     expect((await post(`/api/threads/${dm}/purge`, otherAuth)).statusCode).toBe(404);
     expect((await post(`/api/threads/${dm}/purge`, ownerAuth)).statusCode).toBe(200);

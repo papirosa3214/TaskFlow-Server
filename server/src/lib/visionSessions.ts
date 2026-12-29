@@ -44,6 +44,7 @@ export class VisionSessions {
     const s=this.session;
     if(s && (s.stopping || s.leaseUntil<=this.now() || (s.analyzerToken!==null && s.claimUntil<=this.now()))) await this.close(s);
   }
+  async shutdown() { if(this.session) await this.close(this.session); }
   private async close(s:Session) {
     s.stopping=true;s.analyzerToken=null;
     if(!s.closing) {

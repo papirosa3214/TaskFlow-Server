@@ -7,6 +7,7 @@ import { openUIInstruction } from "../lib/openUI.js";
 export type RoleFilePrompt = {
   sections: {preamble:string;role_file:string;agents_file:string};
   text: string;
+  goalOnly?: string;
   voiceOnly?: string;
   voiceWorkerSuffix?: string;
 };
@@ -84,13 +85,35 @@ function projectSecretarySystem(system:string):{preamble:string;voiceOnly?:strin
     throw new RoleInstructionInvalid("Метка воркера должна стоять на отдельной строке между двумя непустыми голосовыми секциями.");
   return {preamble,voiceOnly:parts[1],voiceWorkerSuffix:parts[2]};
 }
+const goalOpen="<!-- taskflow:goal-only -->";
+const goalClose="<!-- /taskflow:goal-only -->";
+
+/** Explicit, owner-editable goal section before the optional voice footer.
+ * Project by mode at the common file boundary, not just at the Pi chat adapter. */
+function projectGoalSection(system:string,goal:boolean,source:RoleInstructionName="SYSTEM.md"):{preamble:string;goalOnly?:string} {
+  const opening=system.indexOf(goalOpen),closing=system.indexOf(goalClose);
+  if(opening===-1&&closing===-1)return {preamble:system};
+  const match=/(?:^|(\r?\n\r?\n))<!-- taskflow:goal-only -->\r?\n([\s\S]+?)\r?\n<!-- \/taskflow:goal-only -->((?:\r?\n)*)$/.exec(system);
+  if(!match||!match[2].trim()||opening!==system.lastIndexOf(goalOpen)||closing!==system.lastIndexOf(goalClose))
+    throw new RoleInstructionInvalid("В "+source+" нужна одна непустая секция цели в конце (в SYSTEM.md перед голосовой секцией), с обеими метками на отдельных строках.");
+  const base=system.slice(0,match.index),goalOnly=match[2],trailing=match[3];
+  return {preamble:base+(goal?(match[1]??"")+goalOnly:"")+trailing,goalOnly};
+}
+function projectRoleSystem(role:string,system:string,goal:boolean){
+  const voice=role==="secretary"?projectSecretarySystem(system):{preamble:system};
+  if([voice.voiceOnly,voice.voiceWorkerSuffix].some(value=>value?.includes(goalOpen)||value?.includes(goalClose)))
+    throw new RoleInstructionInvalid("Секция цели не может находиться внутри голосовой секции.");
+  return {...voice,...projectGoalSection(voice.preamble,goal)};
+}
+
 export function writeRoleInstructionDocument(role:string,name:RoleInstructionName,text:string,revision:string):RoleInstructionDocument|null {
   const before=readRoleInstructionDocument(role,name);
   if(!before)return null;
   if(before.revision!==revision)throw new RoleInstructionConflict("Файл уже изменился на сервере. Твоя правка не отправлена.");
   if(Buffer.byteLength(text)>ROLE_FILE_MAX || text.indexOf(String.fromCharCode(0))!==-1)
     throw new RoleInstructionInvalid("Нужен текст UTF-8 размером до 512 КБ.");
-  if(role==="secretary" && name==="SYSTEM.md") projectSecretarySystem(text);
+  if(name==="SYSTEM.md") projectRoleSystem(role,text,false);
+  if(name==="AGENTS.md") projectGoalSection(text,false,name);
   if(text===before.text)return before;
   const home=roleHome(role);
   if (name==="AGENTS.md" && Boolean(before.shared)!==home.usesSharedAgents) throw new RoleInstructionConflict("Источник AGENTS.md изменился. Открой файл заново.");
@@ -103,7 +126,7 @@ export function writeRoleInstructionDocument(role:string,name:RoleInstructionNam
 }
 
 /** Инструкция роли: SYSTEM.md (общее) → ROLE.md (роль) → AGENTS.md (агент). Пустые пропускаются. */
-export function readRoleFilePrompt(role:string):RoleFilePrompt {
+export function readRoleFilePrompt(role:string,goal=false):RoleFilePrompt {
   // Изменения инструкций, сделанные ролью через обычный write/edit, попадают
   // в git-историю перед сборкой промпта следующего хода.
   const home=roleHome(role);
@@ -116,14 +139,19 @@ export function readRoleFilePrompt(role:string):RoleFilePrompt {
   const system=read("SYSTEM.md",home.system);
   const roleFile=read("ROLE.md",path.join(home.dir,"ROLE.md"));
   const agentsFile=home.usesSharedAgents?document(home.agents,"AGENTS.md").text:read("AGENTS.md",home.agents);
-  const {preamble,voiceOnly,voiceWorkerSuffix}=role==="secretary"?projectSecretarySystem(system):{preamble:system};
-  const sections={preamble,role_file:roleFile,agents_file:agentsFile};
+  const {preamble,goalOnly:systemGoal,voiceOnly,voiceWorkerSuffix}=projectRoleSystem(role,system,goal);
+  const {preamble:agents,goalOnly:agentsGoal}=projectGoalSection(agentsFile,goal,"AGENTS.md");
+  if(systemGoal!==undefined&&agentsGoal!==undefined)throw new RoleInstructionInvalid("Секция цели должна находиться только в одном файле: SYSTEM.md или AGENTS.md.");
+  const goalOnly=systemGoal??agentsGoal;
+  const sections={preamble,role_file:roleFile,agents_file:agents};
   const text=[sections.preamble,sections.role_file,sections.agents_file].filter(Boolean).join("\n\n");
-  return {sections,text,...(voiceOnly===undefined?{}:{voiceOnly}),...(voiceWorkerSuffix===undefined?{}:{voiceWorkerSuffix})};
+  return {sections,text,...(goalOnly===undefined?{}:{goalOnly}),...(voiceOnly===undefined?{}:{voiceOnly}),...(voiceWorkerSuffix===undefined?{}:{voiceWorkerSuffix})};
 }
 
-export function requireRoleFilePrompt(role:string):RoleFilePrompt {
-  return readRoleFilePrompt(role);
+export function requireRoleFilePrompt(role:string,goal=false):RoleFilePrompt {
+  const files=readRoleFilePrompt(role,goal);
+  if(goal && files.goalOnly===undefined) throw new RoleInstructionInvalid("Нет явной секции правил цели в SYSTEM.md или AGENTS.md. Добавьте секцию taskflow:goal-only в редакторе инструкций.");
+  return files;
 }
 
 /** New Pi roles start with files as the source, not a second DB prompt. */

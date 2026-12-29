@@ -1,4 +1,4 @@
-import { DELEGATION_GUIDANCE, delegationParameter, delegationPreflight } from "./delegationGuard.js";
+import { DELEGATION_GUIDANCE, delegationArbiterEnabled, delegationParameter, delegationPreflight } from "./delegationGuard.js";
 /**
  * Оркестрация роли или настроенного внешнего агента в дочернем треде.
  *
@@ -668,10 +668,11 @@ export function createRoleCallTool(
       "Укажи ровно одно: role — существующий role_key, либо external — точные hostId/projectId/providerInstanceId/model/title из taskflow_t3_discover. " +
       "question — поручение. Ролевой вызов работает в фоне, ответ возвращается в карточку родителя; не больше 3 ролевых вызовов за ход. " +
       "Внешний вызов использует существующие права и подтверждения T3, возвращает parentChatId и childThreadId; доступ T3 другим ролям не расширяется. " +
-      "История дочернего треда сохраняется после завершения. Свою роль звать нельзя. " + DELEGATION_GUIDANCE,
+      "История дочернего треда сохраняется после завершения. Свою роль звать нельзя. " + (delegationArbiterEnabled() ? DELEGATION_GUIDANCE : ""),
     parameters: Type.Object({
-      delegation: delegationParameter,
+      ...(delegationArbiterEnabled() ? {delegation:delegationParameter} : {}),
       role: Type.Optional(Type.String({
+
         description: "Точный role_key из доступные_вызовы инструмента taskflow_agents. Допустимые ключи сейчас: " + roleCallTargets(context.role).map(r=>r.role_key).join(", ") + ". Не придумывай ключи.",
       })),
       external: Type.Optional(T3_DELEGATE_SELECTION),

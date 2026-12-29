@@ -9,44 +9,6 @@ import type { Tool } from "./universalTaskflow.js";
 import { GOAL_FIELDS, GOAL_LABELS, type GoalDraft } from "../lib/goalPlanDraft.js";
 import { appendReviewEvidence, reviewEvidenceKey, type ReviewEvidence } from "../lib/reviewEvidence.js";
 
-const GOAL_WORK_RULES = [
-  "Сначала сверяй ожидаемый результат, границы и способ проверки с целью владельца. Если новые сведения создают существенную неоднозначность, спроси через taskflow_ask_user_question и жди ответа; не подменяй цель и не начинай зависящую от ответа работу.",
-  "Когда цель понятна, составь или актуализируй чек-лист через taskflow_work_plan и работай без отдельного подтверждения чек-листа. Разрешения на отдельные действия остаются обязательными. Перед концом хода сообщи taskflow_goal_report.",
-  "В режиме цели не повторяй уже выполненные действия. План не заменяет проверку результата.",
-];
-const GOAL_CONTINUE_RULE = "Продолжай активную цель с текущего пункта. Если есть итог, приложи результат проверки.";
-const GOAL_MIGRATION_SECTION = [
-  "## Активная цель",
-  "Эти правила применяются только при наличии инструмента taskflow_goal_report.",
-  ...GOAL_WORK_RULES,
-  GOAL_CONTINUE_RULE,
-].join("\n");
-
-// Migration only: verify the entire owner-visible SYSTEM.md suffix before
-// removing existing runtime instructions. Never inject this section here.
-export function piGoalRulesInSystem(systemFile: string): boolean {
-  const text = systemFile.trimEnd();
-  return text === GOAL_MIGRATION_SECTION || text.endsWith("\n\n" + GOAL_MIGRATION_SECTION);
-}
-
-const goalOnlyOpen = "<!-- taskflow:goal-only -->";
-const goalOnlyClose = "<!-- /taskflow:goal-only -->";
-
-/** Explicit footer in owner-editable SYSTEM.md. Never project it into normal
- * chat. A partial footer cannot suppress the existing goal-mode fallback. */
-export function projectPiGoalPreamble(preamble: string, goal: boolean): string {
-  const opening = preamble.indexOf(goalOnlyOpen), closing = preamble.indexOf(goalOnlyClose);
-  const marker = "\n\n" + goalOnlyOpen + "\n";
-  const start = preamble.indexOf(marker);
-  if (start < 0 || opening !== preamble.lastIndexOf(goalOnlyOpen) ||
-      closing !== preamble.lastIndexOf(goalOnlyClose) || closing < opening ||
-      preamble[closing - 1] !== "\n") return preamble;
-  const trailing = preamble.slice(closing + goalOnlyClose.length);
-  if (!/^(?:\r?\n)*$/u.test(trailing)) return preamble;
-  const body = preamble.slice(start + marker.length, closing - 1);
-  return preamble.slice(0, start) + (goal && body === GOAL_MIGRATION_SECTION ? "\n\n" + body : "") + trailing;
-}
-
 export type ChatGoalStatus = "active" | "waiting" | "completed" | "blocked" | "paused";
 type Row = {
   id:string; chat_id:string; role_id:string; text:string; status:ChatGoalStatus;
@@ -283,7 +245,7 @@ export function goalAttempt(chatId:string, roleId:string, goalId:string, attempt
   };
   return {
     tool,
-    prompt(rulesInFile: boolean, continuing = false): string {
+    prompt(continuing = false): string {
       const clarification = goalClarificationAnswers(chatId,roleId,g.id);
       const draft=preparation ? approvedGoalDraft(chatId,roleId,g.id) : undefined;
       const approved=draft ? "\nУтверждённая владельцем постановка:\n"+
@@ -292,8 +254,8 @@ export function goalAttempt(chatId:string, roleId:string, goalId:string, attempt
         "\nЧек-лист уже создан сервером. Выполняй его; не меняй согласованные результат, границы или способ проверки." : "";
       const facts = "Активная цель владельца (формулировка неизменна):\n" + g.text +
         (clarification ? "\nУточнения владельца к исходной цели:\n" + clarification : "") + approved;
-      const continuation = !continuing ? "" : (rulesInFile ? "Состояние: продолжение активной цели." : GOAL_CONTINUE_RULE) + "\n";
-      return continuation + facts + (rulesInFile ? "" : "\n" + GOAL_WORK_RULES.join("\n"));
+      const continuation = continuing ? "Состояние: продолжение активной цели.\n" : "";
+      return continuation + facts;
     },
     begin(): boolean {
       report=null;

@@ -728,62 +728,6 @@ export function markChatItemBlockedByServer(
   })();
 }
 
-/** Плана нет: правило про чек-лист на этот ход (владелец 25.10.2026).
- *  25.10.2026 (контракт §4): «3–7 этапов» перестало быть обязательным
- *  минимумом — простая работа может быть одним пунктом. */
-export const CHAT_PLAN_MISSING_PROMPT =
-  "ЧЕК-ЛИСТ В ЧАТЕ: плана на эту сессию пока нет. Если поручение требует работы — ПЕРВЫМ действием заведи его через taskflow_work_plan: один пункт для простой работы, несколько — когда частей действительно несколько; у каждого понятно, что считается сделанным, ровно один in_progress. Сервер сам читает твой план, выдаёт текущий пункт и закрывает план, когда все пункты сданы. Для простого вопроса или короткого ответа план не нужен.";
-
-/** Текст серверного ведения по чатовому представлению плана. Чистая функция:
- *  без БД и без состояния — так её видно в тесте. Пустая строка = плана нет
- *  либо он закрыт целиком. */
-export function chatWorkPlanPromptText(view: ChatPlanView | null): string {
-  if (!view || !view.items.length) return CHAT_PLAN_MISSING_PROMPT;
-  if (view.status === "finished") return "";
-  const mark = (item: ChatPlanViewItem) =>
-    item.cancelled ? "× отменён" : item.state === "done" ? "✓" : item.state === "blocked" ? "⊘" : item.state === "stopped" ? "■" : item.id === view.current_item_id ? "▶" : "•";
-  const list = view.items.map((item) => `${mark(item)} ${item.title}`).join("\n");
-  if (view.status === "stopped") {
-    const reason = view.stop_reason === "budget_exhausted" ? "исчерпан бюджет" : view.stop_reason === "owner_stop" ? "остановил владелец" : view.stop_reason ?? "остановлен";
-    return [
-      `ТВОЙ ЧЕК-ЛИСТ В ЧАТЕ ОСТАНОВЛЕН (${reason}, revision ${view.revision}):`,
-      list,
-      "",
-      "Следующие пункты не начинай: остановленный план сдачи не принимает. Покажи владельцу, что сделано и на чём работа остановлена. Продолжить можно только новым планом.",
-    ].join("\n");
-  }
-  const current = view.items.find((item) => item.id === view.current_item_id);
-  if (!current) return advisoryChatPlan(view.role_id) ? `ЧЕК-ЛИСТ (revision ${view.revision}):\n${list}\nОткрытых готовых к работе пунктов нет; при новом поручении обнови план, отменённые не возобновляй.` : CHAT_PLAN_MISSING_PROMPT;
-  const blocked = current.state === "blocked";
-  if(advisoryChatPlan(view.role_id))return [
-    `ТВОЙ ЧЕК-ЛИСТ (revision ${view.revision}):`,list,
-    `Рекомендуемый следующий пункт: ${current.id}. Сдавай готовый пункт с его id: taskflow_work_item_submit {item_id:"${current.id}",result:"что сделано"}. Порядок свободный: укажи in_progress у нужного пункта и переставь список. Отменённое отмечай cancelled с причиной, не done. Отклонения проверяются после ответа.`,
-    "Итог желательно до 400 символов; длинный сохраняется полностью, повторная сдача не нужна. При блокировке укажи outcome blocked, block_type и причину. Остановленный план не продолжай.",
-  ].join("\n");
-  return [
-    `ТВОЙ ЧЕК-ЛИСТ В ЧАТЕ (его ведёт сервер, revision ${view.revision}):`,
-    list,
-    "",
-    blocked
-      ? `Текущий пункт — «${current.title}» (id ${current.id}) — заблокирован: жди ответа и не начинай следующий.`
-      : `Текущий пункт — «${current.title}» (id ${current.id}). Работай по нему, остальные не бери.`,
-    "- пункт — законченный результат, а не вызов инструмента: несколько инструментов внутри одного пункта нового запуска не требуют;",
-    `- закончил пункт — сдай его: taskflow_work_item_submit с item_id ${current.id} и result (1–2 предложения, что сделано). Следующий пункт сервер выдаст только после сдачи;`,
-    "- result — не длиннее 400 символов, иначе сервер откажет: подробности и перечни — комментарием в чат или документом (`taskflow_doc_write`), в result только суть;",
-    `- если пункт заблокирован — сдай его с outcome blocked и block_type (dependency | needs_input | capability | transient);`,
-    `- добавить пункт в конец или поправить ещё не начатый можно через taskflow_work_plan с полным списком и base_revision ${view.revision}; сданный пункт и текущий не переименовать и не удалить;`,
-    "- по ходу пиши владельцу коротко, что делаешь и что вышло по пункту.",
-  ].join("\n");
-}
-
-/** Что сервер подкладывает роли в начало чатового хода: текущий пункт её плана. */
-export function chatWorkPlanPrompt(chatId: string, roleId: string): string {
-  const view=chatPlanView(chatId, roleId);
-  if(advisoryChatPlan(roleId) && (!view||!view.items.length))
-    return "Чек-лист Помощника необязателен: для многошаговой работы заведи его, для короткого ответа не нужен. При новом поручении не тащи старые отменённые пункты.";
-  return chatWorkPlanPromptText(view);
-}
-
 /** Пункт, который роль обязана сдать: план активен, текущий пункт ни сдан, ни заблокирован, ни помечен. */
 export function openChatPlanItem(chatId: string, roleId: string): ChatPlanViewItem | null {
   const plan = readChatWorkPlan(chatId, roleId);

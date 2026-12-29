@@ -1,3 +1,4 @@
+import {localContextFor,localPriorityHeaders} from "../lib/ollamaProfile.js";
 import { randomUUID } from "node:crypto";
 import { Agent } from "undici";
 import { admitModelRequest, currentModelRequestScope } from "./chatModelRequests.js";
@@ -58,7 +59,7 @@ export async function completeLocalChatReview(
       }, required: ["verdict", "reason"], additionalProperties: false,
     },
     messages: [{role: "system", content: ctx.systemPrompt}, ...ctx.messages.map(({role,content})=>({role,content}))],
-    options: {temperature: 0, num_ctx: 8192, num_predict: 1200},
+    options: {temperature: 0, num_ctx: localContextFor(LOCAL_MODEL,8192), num_predict: 1200},
   });
   const timeout = AbortSignal.timeout(45_000);
   admitModelRequest(currentModelRequestScope(), randomUUID(), {provider: LOCAL_PROVIDER, model: LOCAL_MODEL}, "http");
@@ -67,7 +68,7 @@ export async function completeLocalChatReview(
     const init: RequestInit & {dispatcher: Agent} = {
       method: "POST", redirect: "error", dispatcher: localDispatcher,
       signal: signal ? AbortSignal.any([signal,timeout]) : timeout,
-      headers: {"Content-Type":"application/json"}, body,
+      headers: {"Content-Type":"application/json",...localPriorityHeaders("critical")}, body,
     };
     response = await request("http://127.0.0.1:11434/api/chat", init);
   } catch {

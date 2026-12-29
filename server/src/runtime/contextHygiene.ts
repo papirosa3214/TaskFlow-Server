@@ -93,6 +93,7 @@ export interface HygieneOptions {
   historyToolBudget?: HistoryToolBudget;
   roleFiles?: {prompt:RoleFilePrompt;turnData:()=>string};
   activeFormatRetry?: () => ActiveFormatRetry | undefined;
+  retiredChatSuffixProjection?: (messages:any[])=>any[];
 }
 
 export interface HygieneStats {
@@ -365,6 +366,7 @@ export function hygienicMessages(
 const installedHygiene = new WeakMap<object, HygieneOptions>();
 
 function projectRequestContext(messages: any[], options: HygieneOptions): any[] {
+  if (options.retiredChatSuffixProjection) messages=options.retiredChatSuffixProjection(messages);
   if (options.activeFormatRetry) messages = projectFormatRetry(messages, options.activeFormatRetry());
   const projected = projectCoveredEssence(messages, options.coveredEssence ?? []);
   // Don't clip live tools or the six retained pairs a second time in the pilot.
@@ -387,9 +389,9 @@ export function currentWindowContext(session: any): any[] | null {
   const list=(live ? state : undefined) ?? session.sessionManager?.buildSessionContext?.()?.messages ?? state;
   if (!Array.isArray(list)) return null;
   const key=options.historyToolBudget;
-  if (live || !key) return projectRequestContext(list,options);
-  const marker={role:"user",content:JSON.stringify({chat_id:key.chatId,reply_to:"",now:""})+"\n"};
-  return projectRequestContext([...list,marker],{...options,historyToolBudget:{chatId:key.chatId,messageId:""}})
+  if (live || (!key&&!options.retiredChatSuffixProjection)) return projectRequestContext(list,options);
+  const marker={role:"user",content:key?JSON.stringify({chat_id:key.chatId,reply_to:"",now:""})+"\n":""};
+  return projectRequestContext([...list,marker],key?{...options,historyToolBudget:{chatId:key.chatId,messageId:""}}:options)
     .filter(message=>message!==marker);
 }
 

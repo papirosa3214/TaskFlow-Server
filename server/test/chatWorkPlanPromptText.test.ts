@@ -1,24 +1,15 @@
-// Текст подсказки чек-листа — чистая функция, без базы и приложения.
-// Владелец 30.11.2026: роль должна знать правила публикации ДО отказа,
-// а не узнавать лимит из 400 «Для сдачи нужен result…».
-import { it, expect } from "vitest";
-import { chatWorkPlanPromptText } from "../src/lib/subtaskWorkPlan.js";
-
-const view = {
-  chat_id: "c",
-  role_id: "r",
-  revision: 2,
-  status: "active",
-  current_item_id: "implement",
-  items: [
-    { id: "inspect", title: "Изучить контракт", state: "done" },
-    { id: "implement", title: "Реализовать", state: "in_progress" },
-  ],
-} as any;
-
-it("подсказка заранее говорит предел result — 400 символов", () => {
-  const text = chatWorkPlanPromptText(view);
-  expect(text).toContain("taskflow_work_item_submit с item_id implement");
-  expect(text).toContain("400 символов");
-  expect(text).toContain("taskflow_doc_write");
+// The live tool advertises its own input contract; the retired prompt did not.
+import {it,expect,beforeAll,afterAll} from "vitest";
+import {buildApp} from "../src/index.js";
+import db from "../src/db.js";
+import {seedRoleAccounts} from "./helpers/seedOwner.js";
+let app:Awaited<ReturnType<typeof buildApp>>;
+beforeAll(async()=>{app=await buildApp();await app.ready();seedRoleAccounts(db);});
+afterAll(async()=>{await app.close();});
+import {taskflowTools} from "../src/runtime/inProcessRun.js";
+it("active chat submit tool advertises the 400-character contract",()=>{
+  const tool=taskflowTools("builder",null,undefined,undefined,true,{chatId:"c",messageId:"m"}).find(t=>t.name==="taskflow_work_item_submit");
+  expect(tool).toBeDefined();
+  expect(tool?.description).toContain("400 символов");
+  expect(tool?.description).toContain("пункт вне очереди не принимается");
 });

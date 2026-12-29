@@ -120,6 +120,8 @@ export const DEFAULTS = {
   // Чаты: тумблеры поведения очередей (владелец 14.11.2026)
   chat_queue_defer_enabled: false,
   chat_delivery_journal_enabled: true,
+  delegation_arbiter_enabled: true,
+  voice_delegate_only: false,
   role_run_concurrency: 3,
   // Тишина
   stall_after_min: 10,
@@ -312,6 +314,13 @@ export const SERVER_SETTINGS: readonly ServerSetting[] = [
     description: "Сохраняет на сервере очередь сообщений ролям. Это помогает восстановить ход после перезапуска и не отправить его дважды. Без журнала ожидающий ответ может потеряться.",
     applies_to: ["routes/chats.ts", "lib/chatMessages.ts"] },
 
+  { key: "delegation_arbiter_enabled", label: "Арбитр подготовки делегирования", group: "чаты", kind: "bool", default: DEFAULTS.delegation_arbiter_enabled,
+    description: "Проверяет смысл поручения и согласованность плана перед вызовом роли или ветки. Выключено — отдельная смысловая проверка и требование плана не выполняются. Права инструментов, ограничения вызовов и подтверждения защищённых операций остаются.",
+    applies_to: ["runtime/delegationGuard.ts", "runtime/roleCallTool.ts", "runtime/secretaryVoiceBranch.ts"] },
+  { key: "voice_delegate_only", label: "Голос: поручения текстовому Помощнику", group: "чаты", kind: "bool", default: DEFAULTS.voice_delegate_only,
+    description: "Голосовой собеседник передаёт поручения текстовому Помощнику в отдельную ветку, оставляя только передачу поручения, служебный список и чтение локальной сводки зрения. Исходный текстовый каталог и права не меняются.",
+    applies_to: ["lib/secretaryVoiceTools.ts"] },
+
   // Подсказки и сторожа (экран «Подсказки и автозапуски»)
   { key: "hint_memory_consultation_enabled", label: "Подсказка «обратись к памяти»", group: "подсказки", kind: "bool", default: DEFAULTS.hint_memory_consultation_enabled, applies_to: ["runtime/PiRuntimeAdapter.ts", "runtime/inProcessRun.ts"],
     description: "Напоминает роли в чате и задаче поискать похожий случай в памяти или базе знаний, если первые 10 инструментов прошли без такого обращения. Выключено — напоминание не создаётся." },
@@ -424,6 +433,8 @@ export const DEV_OVERRIDES: Defaults = {
   role_run_concurrency: envOverride("role_run_concurrency", DEFAULTS.role_run_concurrency),
   chat_queue_defer_enabled: envOverride("chat_queue_defer_enabled", DEFAULTS.chat_queue_defer_enabled),
   chat_delivery_journal_enabled: envOverride("chat_delivery_journal_enabled", DEFAULTS.chat_delivery_journal_enabled),
+  delegation_arbiter_enabled: envOverride("delegation_arbiter_enabled", DEFAULTS.delegation_arbiter_enabled),
+  voice_delegate_only: envOverride("voice_delegate_only", DEFAULTS.voice_delegate_only),
   essence_batch_enabled: envOverride("essence_batch_enabled", DEFAULTS.essence_batch_enabled),
   essence_min_messages: envOverride("essence_min_messages", DEFAULTS.essence_min_messages),
   essence_cooldown_min: envOverride("essence_cooldown_min", DEFAULTS.essence_cooldown_min),

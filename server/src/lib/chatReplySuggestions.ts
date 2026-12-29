@@ -1,3 +1,4 @@
+import {localContextFor,localPriorityHeaders} from "./ollamaProfile.js";
 import type { Database } from "better-sqlite3";
 import { keepAliveFor } from "./localModels.js";
 
@@ -96,9 +97,9 @@ export async function requestReplySuggestions(
   try {
     const response = await request("http://127.0.0.1:11434/api/chat", {
       method:"POST", redirect:"error", signal:AbortSignal.timeout(15000),
-      headers:{"Content-Type":"application/json"},
+      headers:{"Content-Type":"application/json",...localPriorityHeaders("background")},
       body:JSON.stringify({model,...keepAliveFor(model),stream:false,think:false,format:jsonSchema,
-        options:{temperature:0.2,num_ctx:4096,num_predict:150},
+        options:{temperature:0.2,num_ctx:localContextFor(model,4096),num_predict:150},
         messages:[{role:"system",content:systemPrompt},{role:"user",content:JSON.stringify(data)}]}),
     });
     if (!response.ok) return [];

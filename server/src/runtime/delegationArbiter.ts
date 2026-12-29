@@ -1,3 +1,4 @@
+import {localContextFor,localPriorityHeaders} from "../lib/ollamaProfile.js";
 import { keepAliveFor } from "../lib/localModels.js";
 /** Installed resident local model; keep-alive is not forced for arbitrary models. */
 const LOCAL_ARBITER_MODEL = (process.env.TASKFLOW_DELEGATION_ARBITER_MODEL ?? "qwen3.5:9b").trim();
@@ -39,10 +40,10 @@ export async function judgeDelegation(evidence: DelegationEvidence, request: typ
   try {
     const response = await request("http://127.0.0.1:11434/api/chat", {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(45000),
-      headers: {"Content-Type": "application/json"},
+      headers: {"Content-Type": "application/json",...localPriorityHeaders("critical")},
       body: JSON.stringify({model: LOCAL_ARBITER_MODEL, ...keepAliveFor(LOCAL_ARBITER_MODEL), stream: false, think: false,
         format: schema, messages: [{role: "system", content: system}, {role: "user", content}],
-        options: {temperature: 0, num_ctx: 12288, num_predict: 600}}),
+        options: {temperature: 0, num_ctx: localContextFor(LOCAL_ARBITER_MODEL,12288), num_predict: 600}}),
     });
     if (!response.ok) return null;
     const envelope = await response.json() as any;

@@ -94,6 +94,7 @@ export async function observeAndRemember(input: {
       // 400 токенов обрезали длинный урок на середине JSON — ответ не
       // разбирался, и урок терялся (найдено 30.11.2026 при живой проверке).
       maxTokens: 800,
+      localPriority:"background",
       ...(modelRef ? { modelRef } : {}),
     });
   } catch (error) {

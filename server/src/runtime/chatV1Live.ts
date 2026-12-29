@@ -264,6 +264,12 @@ export class ChatV1LivePublisher {
     this.emit(this.stream.startStep(blockId, data));
   }
 
+  /** Обновление того же открытого шага без новой границы текста. */
+  updateStep(blockId: string, data: { [key: string]: unknown }): void {
+    if (this.terminal || !this.steps.has(blockId) || this.completedSteps.has(blockId)) return;
+    this.emit(this.stream.updateStep(blockId, data));
+  }
+
   /**
    * Конец шага: `block.complete` того же ID с итоговым state/detail.
    *

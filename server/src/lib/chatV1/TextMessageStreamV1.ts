@@ -17,16 +17,15 @@
 //     поэтому у него `block.start` и сразу `block.complete`;
 //   - блок `html` — такая же готовая страница (`startHtml`): разметку разобрал
 //     `chatBlocks.ts`, здесь она уходит строкой как есть;
-//   - блок `step` — незнакомый вид с нагрузкой в `data` (`startStep` /
-//     `completeStep`): название и описание уже подготовлены снаружи, дельт
-//     нет, ID задаёт вызывающая сторона и живёт от start до complete;
+//   - блок `step` — типизированный шаг (`startStep` / `updateStep` /
+//     `completeStep`), без текстовых дельт; один ID от start до complete;
 //   - событие собирает `makeMessageEvent`, который сам проверяет снимок и
 //     требует `seq` равным `message.event_seq`;
 //   - копии делает `cloneJson`, поэтому наружу не уходят ссылки на состояние,
 //     а в состояние — ссылки из входа.
 //
 // Границы (осознанно узкие):
-//   - Только шесть видов событий. typed/actions, дочерних задач, полного
+//   - Семь видов событий, включая новую ревизию открытого step. typed/actions, дочерних задач, полного
 //     сообщения в delta и `content` в delta нет.
 //   - Идентификатор блока задаёт вызывающая сторона: из текста, типа или хеша
 //     он не выводится, один block_id живёт от block.start до финала. Разметки
@@ -464,6 +463,21 @@ export class TextMessageStreamV1 {
 
     this.state.blocks.push(stepBlock(blockId, 1, "streaming", data));
     return [this.nextEvent("block.start", { block_id: blockId })];
+  }
+
+  /** Новая ревизия открытого шага, не меняющая его позицию или границу текста. */
+  updateStep(blockId: string, data: { [key: string]: unknown }): MessageEventV1[] {
+    if (this.terminal) return [];
+    const index = this.indexOf(blockId);
+    if (index < 0) return [];
+    const block = this.state.blocks[index];
+    if (block.type !== "step" || block.status !== "streaming") return [];
+    const current = block as StepBlockV1;
+    if (current.state !== "running") return [];
+    const link = t3ActionLink(data.t3_link);
+    if (!link || JSON.stringify(current.t3_link) === JSON.stringify(link)) return [];
+    this.state.blocks[index] = { ...current, t3_link: link, revision: current.revision + 1 };
+    return [this.nextEvent("block.update", { block_id: blockId })];
   }
 
   /**

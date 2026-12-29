@@ -19,6 +19,7 @@ import {
 type Socket = { readyState: number; send: (data: string) => void; close?: (code?: number, reason?: string) => void };
 
 const clients = new Map<string, Set<Socket>>();
+const stepUpdateSockets = new WeakSet<Socket>();
 
 // Сокеты, открытые токеном УСТРОЙСТВА, отдельно от сокетов пользователя
 // (карточка b5a16110, отзыв устройства §8).
@@ -81,7 +82,8 @@ let invalidationInstalled = false;
  *  Остальные — события сущностей (проект, метка, заметка, рутина, вложение):
  *  у них получателя «создатель задачи» нет, их видит владелец. */
 const TASK_SCOPED_TOPICS = new Set(["task:changed", "roles:changed", "role-jobs:changed"]);
-export function addClient(userId: string, socket: Socket, deviceId?: string | null) {
+export function addClient(userId: string, socket: Socket, deviceId?: string | null, stepUpdates = false) {
+  if (stepUpdates) stepUpdateSockets.add(socket);
   if (!invalidationInstalled) {
     installRealtimeInvalidation(db, (taskID, topic) => {
       if (topic === "task:changed" && !taskID) return;
@@ -211,6 +213,9 @@ export function broadcast(userId: string | null | undefined, event: unknown) {
   // телефоне безвреден: дельты клиент отбрасывает по (turn_id, seq), снимок
   // chats:live идемпотентен.
   for (const socket of set) {
+    // Старый клиент не знает block.update. При следующем seq он восстановит
+    // авторитетный снимок штатным recovery; новый клиент применит кадр сразу.
+    if (chatEvent?.type === "chats:v1:event" && (event as {event?:{type?:string}}).event?.type === "block.update" && !stepUpdateSockets.has(socket)) continue;
     if (socket.readyState === 1) {
       try {
         socket.send(payload);

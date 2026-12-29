@@ -63,7 +63,7 @@ const events = () => frames.map((frame) => frame.wire.event);
 const stepEvents = (id: string) =>
   events().filter(
     (event) =>
-      (event.type === "block.start" || event.type === "block.complete") &&
+      (event.type === "block.start" || event.type === "block.update" || event.type === "block.complete") &&
       event.payload?.block?.block_id === id,
   );
 
@@ -82,10 +82,16 @@ describe("ход роли: шаг инструмента в потоке v1", ()
     turn.onEvent({type:"tool_execution_start",toolCallId:id,toolName:tool,args:{title:"fixture"}});
     turn.onEvent({type:"tool_execution_update",toolCallId:id,toolName:tool,partialResult:{details:link}});
     expect(turn.snapshot().items.find(item=>item.kind==="step"&&item.id===id)).toMatchObject({t3_link:link});
+    expect(stepEvents(id).map(event=>event.type)).toEqual(["block.start","block.update"]);
+    expect(stepEvents(id)[1].payload.block).toMatchObject({block_id:id,revision:2,status:"streaming",state:"running",t3_link:link});
+    expect(stepEvents(id)[1].payload.block).not.toHaveProperty("output");
+    expect(turn.v1Snapshot()?.blocks.filter((block)=>block.block_id===id)).toEqual([stepEvents(id)[1].payload.block]);
+    turn.onEvent({type:"tool_execution_update",toolCallId:id,toolName:tool,partialResult:{details:link}});
+    expect(stepEvents(id)).toHaveLength(2);
     const completed={...link,status:"completed"};
     turn.onEvent({type:"tool_execution_end",toolCallId:id,toolName:tool,result:{content:[{type:"text",text:"x".repeat(5000)}],details:completed}});
-    expect(stepEvents(id).map(event=>event.type)).toEqual(["block.start","block.complete"]);
-    expect(stepEvents(id)[1].payload.block.t3_link).toEqual(completed);
+    expect(stepEvents(id).map(event=>event.type)).toEqual(["block.start","block.update","block.complete"]);
+    expect(stepEvents(id)[2].payload.block).toMatchObject({revision:3,status:"complete",t3_link:completed});
     expect(projectStepsForList({items:turn.snapshot().items})).toMatchObject({items:[{id,t3_link:completed}]});
   });
 

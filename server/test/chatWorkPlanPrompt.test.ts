@@ -1,14 +1,11 @@
 import { beforeAll, afterAll, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { buildApp } from "../src/index.js";
-import db from "../src/db.js";
+import db, {withOwnerChatCreation} from "../src/db.js";
 import { seedRoleAccounts } from "./helpers/seedOwner.js";
 import { setInProcessApp } from "../src/runtime/inProcessRun.js";
 import {
-  CHAT_PLAN_MISSING_PROMPT,
   chatPlanView,
-  chatWorkPlanPrompt,
-  chatWorkPlanPromptText,
   saveChatWorkPlan,
   stopChatWorkPlan,
   submitChatWorkItem,
@@ -33,7 +30,7 @@ afterAll(async () => { await app.close(); });
 
 function chatWithRun() {
   const chatId = crypto.randomUUID();
-  db.prepare("INSERT INTO chats(id,kind,created_by) VALUES(?,'group','u1')").run(chatId);
+  withOwnerChatCreation("u1",()=>db.prepare("INSERT INTO chats(id,kind,created_by) VALUES(?,'direct','u1')").run(chatId));
   for (const member of ["u1", role])
     db.prepare("INSERT INTO chat_members(chat_id,member_id) VALUES(?,?)").run(chatId, member);
   db.prepare("INSERT INTO chat_session_generation(chat_id,role_id,generation) VALUES(?,?,1)").run(chatId, role);
@@ -47,47 +44,44 @@ function chatWithRun() {
   return { chatId, messageId };
 }
 
-it("без плана — правило завести чек-лист, а не пустота", () => {
-  expect(chatWorkPlanPromptText(null)).toBe(CHAT_PLAN_MISSING_PROMPT);
-  expect(CHAT_PLAN_MISSING_PROMPT).toContain("taskflow_work_plan");
-  // Простая работа — один пункт: минимум «3–7 этапов» больше не требуется.
-  expect(CHAT_PLAN_MISSING_PROMPT).toContain("один пункт для простой работы");
+it("без плана — нет фактов о текущем пункте", () => {
+  const {chatId}=chatWithRun();
+  expect(chatPlanView(chatId,role)).toBeNull();
 });
 
-it("выдаёт ровно текущий пункт, его id и способ сдачи", () => {
+it("выдаёт ровно текущий пункт и его id", () => {
   const { chatId, messageId } = chatWithRun();
   saveChatWorkPlan(chatId, role, 0, items as any);
   submitChatWorkItem({ chatId, roleId: role, itemId: "inspect", result: "Изучил.", outcome: "done", messageId });
-  const text = chatWorkPlanPrompt(chatId, role);
-  expect(text).toContain("✓ Изучить контракт");
-  expect(text).toContain("▶ Реализовать");
-  expect(text).toContain("• Проверить");
-  expect(text).toContain("Текущий пункт — «Реализовать» (id implement)");
-  expect(text).toContain("taskflow_work_item_submit с item_id implement");
-  expect(text).not.toContain("Текущий пункт — «Проверить»");
-  expect(text).toContain("revision 2");
+  expect(chatPlanView(chatId,role)).toMatchObject({
+    revision:2,current_item_id:"implement",items:[
+      {id:"inspect",state:"done",result:"Изучил."},
+      {id:"implement",state:"in_progress"},
+      {id:"verify",state:"pending"},
+    ],
+  });
 });
 
-it("на закрытом плане сервер молчит: вести больше не по чему", () => {
+it("завершённый план не имеет текущего пункта", () => {
   const { chatId, messageId } = chatWithRun();
   saveChatWorkPlan(chatId, role, 0, [{ id: "only", title: "Сделать", state: "pending" }] as any);
   submitChatWorkItem({ chatId, roleId: role, itemId: "only", result: "Сделал.", outcome: "done", messageId });
   expect(chatPlanView(chatId, role)!.status).toBe("finished");
-  expect(chatWorkPlanPrompt(chatId, role)).toBe("");
+  expect(chatPlanView(chatId,role)?.current_item_id).toBeNull();
 });
 
-it("на закрытом стопом плане сервер молчит: роль ведёт только новый план", () => {
+it("закрытый стопом план не имеет текущего пункта", () => {
   const { chatId } = chatWithRun();
   saveChatWorkPlan(chatId, role, 0, items as any);
   stopChatWorkPlan(chatId, role, "owner_stop");
   // Стоп сразу закрывает план (11.11.2026): вести больше не по чему.
-  expect(chatWorkPlanPrompt(chatId, role)).toBe("");
+  expect(chatPlanView(chatId,role)?.current_item_id).toBeNull();
 });
 
 it("ведущий пункт берётся из сохранённого плана чата, а не из головы роли", () => {
   const { chatId } = chatWithRun();
   saveChatWorkPlan(chatId, role, 0, items as any);
-  expect(chatWorkPlanPrompt(chatId, role)).toContain("Текущий пункт — «Изучить контракт» (id inspect)");
+  expect(chatPlanView(chatId,role)?.current_item_id).toBe("inspect");
   // План для другой роли в том же чате не подмешивается.
-  expect(chatWorkPlanPrompt(chatId, "role_critic_verifier")).toBe(CHAT_PLAN_MISSING_PROMPT);
+  expect(chatPlanView(chatId,"role_critic_verifier")).toBeNull();
 });

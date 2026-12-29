@@ -11,7 +11,7 @@ import {sessionReadEvidence,type SessionReadEvidence} from "./sessionReadEvidenc
 import {scopeForAnswerMessage} from "./changeScopeApprovalStore.js";
 import {selectedScopeRevision} from "./scopedGitStage.js";
 import { syncTaskFlowChatGPTPlanProvider } from "./taskflowChatGPTPlanProvider.js";
-import { piGoalRulesInSystem, goalAttempt } from "./chatGoals.js";
+import { goalAttempt } from "./chatGoals.js";
 import { requireRoleFilePrompt } from "./roleFilePrompt.js";
 import { withOrdinaryBackgroundBash } from "./ordinaryBackgroundBash.js";
 import { backgroundJobs } from "./backgroundJobsLive.js";
@@ -1947,17 +1947,16 @@ async function startChatRunOnce(
       const ceiling=new ActiveTurnCeiling(limit,()=>{ceilingError=new ChatRunTimeoutError("CHAT_RUN_CEILING",limit);controller.abort();});
       try{
         const thinking=(await validateChatThinking(piModel,input.thinkingLevel))??resolveThinkingLevel(piModel,role);
-        const rulesInFile=roleFiles.goalOnly!==undefined||piGoalRulesInSystem(roleFiles.sections.preamble);
         let remotePrompt=input.prompt;
         if(goalRun){
           if(!goalRun.begin())throw chatRunCancelledError();
-          remotePrompt+="\n\n"+goalRun.prompt(rulesInFile);
+          remotePrompt+="\n\n"+goalRun.prompt();
         }
         const goal=goalRun?{tool:goalRun.tool,next:(answer:string)=>{
           const text=stripGoalMark(answer.trim());
           if(!goalRun!.finish(text))return null;
           if(text)input.onGoalProgress?.(text);
-          return goalRun!.begin()?goalRun!.prompt(rulesInFile,true):null;
+          return goalRun!.begin()?goalRun!.prompt(true):null;
         }}:undefined;
         const remoteRun=()=>runRemoteAssistantTurn({placement:remotePlacement,chatId:input.chatId,roleId:input.roleId,
           messageId,deliveryId,generation:generationAtStart,runId,
@@ -2665,15 +2664,14 @@ async function startChatRunOnce(
           mode: "pi", summaryModel: `${resolvedProvider}/${resolvedModel}`,
         }));
       } else if (goalRun) {
-        const rulesInFile = roleFiles.goalOnly!==undefined||piGoalRulesInSystem(rawRoleFiles.sections.preamble);
-        let prompt = input.prompt + "\n\n" + goalRun.prompt(rulesInFile);
+        let prompt = input.prompt + "\n\n" + goalRun.prompt();
         while (!run.cancelled && goalRun.begin()) {
           await promptOnce(prompt);
           if(run.cancelled) break;
           const text = stripGoalMark((session.getLastAssistantText?.() ?? "").trim());
           if (!goalRun.finish(text)) break;
           if (text) input.onGoalProgress?.(text);
-          prompt = goalRun.prompt(rulesInFile, true);
+          prompt = goalRun.prompt(true);
         }
       } else {
         if(cycle && !run.cancelled)await cycle.dispatch();

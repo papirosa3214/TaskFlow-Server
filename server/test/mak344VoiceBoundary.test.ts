@@ -75,3 +75,16 @@ it("shares one goal-only section through root AGENTS.md, including newly opened 
     expect(()=>readRoleFilePrompt("architect")).toThrow(/только в одном файле/);
   }finally{vi.unstubAllEnvs();rmSync(d,{recursive:true,force:true});}
 });
+
+it("requires explicit visible goal instructions instead of hidden fallback, only for goal mode",()=>{
+  const d=mkdtempSync(join(tmpdir(),"tf-goal-no-fallback-"));
+  vi.stubEnv("TASKFLOW_ROLES_DIR",d);
+  try{
+    const role=join(d,"architect");mkdirSync(role);
+    writeFileSync(join(role,"SYSTEM.md"),"Система");
+    writeFileSync(join(role,"ROLE.md"),"Роль");
+    writeFileSync(join(d,"AGENTS.md"),"Общие правила");
+    expect(requireRoleFilePrompt("architect").text).toBe("Система\n\nРоль\n\nОбщие правила");
+    expect(()=>requireRoleFilePrompt("architect",true)).toThrow(/секци.*цели/i);
+  }finally{vi.unstubAllEnvs();rmSync(d,{recursive:true,force:true});}
+});

@@ -1,6 +1,7 @@
+import { parseVisionFrame, type VisionFrame } from "./visionEvents.js";
 import { createVisionTokens, type VisionConfig } from "./visionTokens.js";
 
-type Session = { ownerId:string; chatId:string; room:string; analyzerToken:string|null; leaseUntil:number; claimUntil:number; stopping:boolean; closing?:Promise<void> };
+type Session = { ownerId:string; chatId:string; room:string; analyzerToken:string|null; leaseUntil:number; claimUntil:number; stopping:boolean; closing?:Promise<void>; frame?:VisionFrame; frameAt?:number };
 const LEASE_MS = 30_000;
 
 /** A single owner-controlled camera session. No frames, audio or recording live here. */
@@ -44,9 +45,19 @@ export class VisionSessions {
     const s=this.session;
     if(s && (s.stopping || s.leaseUntil<=this.now() || (s.analyzerToken!==null && s.claimUntil<=this.now()))) await this.close(s);
   }
+  record(room:string,value:unknown) {
+    const s=this.session,frame=parseVisionFrame(value);
+    if(!s||s.room!==room||s.stopping||s.leaseUntil<=this.now()||s.analyzerToken!==null||!frame||(s.frame&&frame.sequence<=s.frame.sequence))return false;
+    s.frame=frame;s.frameAt=this.now();return true;
+  }
+  latest(ownerId:string,chatId:string) {
+    const s=this.session;
+    if(!s||s.ownerId!==ownerId||s.chatId!==chatId||s.stopping||s.leaseUntil<=this.now()||!s.frame||s.frameAt===undefined||this.now()-s.frameAt>3000)return null;
+    return s.frame;
+  }
   async shutdown() { if(this.session) await this.close(this.session); }
   private async close(s:Session) {
-    s.stopping=true;s.analyzerToken=null;
+    s.stopping=true;s.analyzerToken=null;s.frame=undefined;s.frameAt=undefined;
     if(!s.closing) {
       s.closing=Promise.resolve().then(()=>this.deleteRoom(s.room)).then(()=>{if(this.session===s)this.session=null;}).finally(()=>{s.closing=undefined;});
     }

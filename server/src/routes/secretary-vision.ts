@@ -12,6 +12,7 @@ function requester(req:FastifyRequest) {return (req as FastifyRequest&{userId?:s
 function body(req:FastifyRequest) {return (req.body??{}) as {chat_id?:unknown;room?:unknown};}
 export function registerVisionRoutes(app:FastifyInstance, opts:Options) {
   const {sessions,authorize,assertChat,analyzerSecret,analyzerIP}=opts;
+  const analyzerAllowed=(req:FastifyRequest)=>req.socket.remoteAddress?.replace(/^::ffff:/,"")===analyzerIP&&secretMatches(req.headers.authorization,analyzerSecret);
   function identity(req:FastifyRequest,reply:FastifyReply) {
     const owner=requester(req),{chat_id:chat}=body(req);
     try {assertChat(owner,chat);if(typeof chat!=="string"||!chat)throw Error();return {owner,chat};}
@@ -28,11 +29,20 @@ export function registerVisionRoutes(app:FastifyInstance, opts:Options) {
     catch{return reply.code(503).send({error:"закрытие медиасессии ожидает повтора"});}
   });
   app.post("/api/secretary/vision/claim",async(req,reply)=>{
-    const addr=req.socket.remoteAddress?.replace(/^::ffff:/,"");
     // Never trust forwarded headers; the analyzer must connect directly from its configured address.
-    if(addr!==analyzerIP||!secretMatches(req.headers.authorization,analyzerSecret))return reply.code(403).send({error:"forbidden"});
+    if(!analyzerAllowed(req))return reply.code(403).send({error:"forbidden"});
     try{const job=await sessions.claim();return job??reply.code(204).send();}
     catch{return reply.code(503).send({error:"сессия завершается"});}
+  });
+  app.post("/api/secretary/vision/event",{bodyLimit:16384},async(req,reply)=>{
+    if(!analyzerAllowed(req))return reply.code(403).send({error:"forbidden"});
+    const body=req.body as {room?:unknown;frame?:unknown}|undefined;
+    if(typeof body?.room!=="string"||!sessions.record(body.room,body.frame))return reply.code(400).send({error:"event rejected"});
+    return {ok:true};
+  });
+  app.post("/api/secretary/vision/snapshot",{preHandler:authorize},async(req,reply)=>{
+    const who=identity(req,reply);if(!who)return;
+    return {frame:sessions.latest(who.owner,who.chat)};
   });
   const timer=setInterval(()=>{void sessions.sweep().catch(()=>app.log.warn("Vision room cleanup pending"));},5000);timer.unref();
   app.addHook("onClose",async()=>{clearInterval(timer);await sessions.shutdown().catch(()=>app.log.warn("Vision room shutdown pending"));});

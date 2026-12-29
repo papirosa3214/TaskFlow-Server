@@ -2,8 +2,8 @@ import { expect, it, vi } from "vitest";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { readRoleFilePrompt } from "../src/runtime/roleFilePrompt.js";
-import { projectPiGoalPreamble } from "../src/runtime/chatGoals.js";
+import { readRoleFilePrompt, requireRoleFilePrompt } from "../src/runtime/roleFilePrompt.js";
+
 it("preserves both existing voice suffixes while projecting goal context for Pi", () => {
   const d=mkdtempSync(join(tmpdir(),"tf-goal-voice-"));
   vi.stubEnv("TASKFLOW_ROLES_DIR",d);
@@ -28,9 +28,50 @@ it("preserves both existing voice suffixes while projecting goal context for Pi"
     const after=readRoleFilePrompt("secretary")!;
     expect(after.voiceOnly).toBe(before.voiceOnly);
     expect(after.voiceWorkerSuffix).toBe(before.voiceWorkerSuffix);
-    expect(projectPiGoalPreamble(after.sections.preamble,false)).toBe(before.sections.preamble);
-    const projected=projectPiGoalPreamble(after.sections.preamble,true);
+    expect(after.sections.preamble).toBe(before.sections.preamble);
+    expect(after.text).toBe(before.text);
+    expect(requireRoleFilePrompt("secretary",true).sections.preamble).toContain(goal);
+    const projected=requireRoleFilePrompt("secretary",true).sections.preamble;
     expect(projected.split("## Активная цель")).toHaveLength(2);
     expect(projected).not.toContain("voice-only");
+  }finally{vi.unstubAllEnvs();rmSync(d,{recursive:true,force:true});}
+});
+
+it("projects owner-edited goal rules only when goal mode is explicitly selected", () => {
+  const d=mkdtempSync(join(tmpdir(),"tf-goal-owner-"));
+  vi.stubEnv("TASKFLOW_ROLES_DIR",d);
+  try{
+    const role=join(d,"architect");mkdirSync(role);
+    writeFileSync(join(role,"ROLE.md"),"R");
+    writeFileSync(join(role,"AGENTS.md"),"A");
+    const file=join(role,"SYSTEM.md"), base="Система\r\n", custom="Мои правила цели.";
+    writeFileSync(file,base+"\r\n\r\n<!-- taskflow:goal-only -->\r\n"+custom+"\r\n<!-- /taskflow:goal-only -->");
+    expect(readRoleFilePrompt("architect").sections.preamble).toBe(base);
+    expect(requireRoleFilePrompt("architect",true).sections.preamble).toBe(base+"\r\n\r\n"+custom);
+    expect(requireRoleFilePrompt("architect",true).goalOnly).toBe(custom);
+    writeFileSync(file,base+"\n\n<!-- taskflow:goal-only -->\nНекорректная секция");
+    expect(()=>readRoleFilePrompt("architect")).toThrow(/секци/);
+    writeFileSync(file,base+"\n\n<!-- taskflow:goal-only -->\n\n<!-- /taskflow:goal-only -->");
+    expect(()=>readRoleFilePrompt("architect")).toThrow(/секци/);
+  }finally{vi.unstubAllEnvs();rmSync(d,{recursive:true,force:true});}
+});
+
+it("shares one goal-only section through root AGENTS.md, including newly opened roles",()=>{
+  const d=mkdtempSync(join(tmpdir(),"tf-goal-shared-"));
+  vi.stubEnv("TASKFLOW_ROLES_DIR",d);
+  try{
+    const goal="Правило цели, заданное один раз.";
+    writeFileSync(join(d,"AGENTS.md"),"Общие правила\n\n<!-- taskflow:goal-only -->\n"+goal+"\n<!-- /taskflow:goal-only -->");
+    for(const k of ["secretary","architect"]){
+      const r=join(d,k);mkdirSync(r);
+      writeFileSync(join(r,"SYSTEM.md"),"Система "+k);
+      writeFileSync(join(r,"ROLE.md"),"Роль "+k);
+      expect(readRoleFilePrompt(k).sections.agents_file).toBe("Общие правила");
+      expect(readRoleFilePrompt(k).text).not.toContain(goal);
+      expect(requireRoleFilePrompt(k,true).sections.agents_file).toBe("Общие правила\n\n"+goal);
+      expect(requireRoleFilePrompt(k,true).goalOnly).toBe(goal);
+    }
+    writeFileSync(join(d,"architect","SYSTEM.md"),"Система\n\n<!-- taskflow:goal-only -->\nДублирование\n<!-- /taskflow:goal-only -->");
+    expect(()=>readRoleFilePrompt("architect")).toThrow(/только в одном файле/);
   }finally{vi.unstubAllEnvs();rmSync(d,{recursive:true,force:true});}
 });

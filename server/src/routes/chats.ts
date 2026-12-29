@@ -1632,24 +1632,16 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
     (req: any, reply) => postChatMessage(req, reply),
   );
 
-  // Обращение владельца к роли (владелец 29.10.2026): владелец спрашивает
-  // роль, которой нет в этом чате. Вопрос уходит в КОМНАТУ РОЛИ (личная
-  // переписка владельца с ней — там у роли свой контекст), а в чате
-  // владельца появляется карточка «Владелец → Лайф-тестировщик» с тем же
-  // жизненным циклом, что у обращения роль→роль: статус, ответ роли в
-  // карточке, кнопка «Остановить обращение».
-  //
-  // Механика ровно та, что заведена для ролей: исток обращения
-  // (coordination_origin) + строка очереди доставки + deliverAgentReply,
-  // который закрывает карточку ответом. Отдельная ветка маршрута: обычный
-  // путь сообщений не трогаем — там владелец просто пишет в общий чат, и
-  // роль отвечает там же.
+  // Адресное обращение владельца в явно указанном существующем треде.
+  // Роль уже участвует в нём; новых тредов и участников запрос не создаёт.
   app.post<{ Params: { id: string }; Body: { role?: unknown; text?: unknown } }>(
     "/api/threads/:id/role-requests",
     { preHandler: authPre },
     async (req: any, reply) => {
       const chatId = req.params.id;
-      if (!isMember(chatId, req.userId)) return reply.code(404).send({ error: "Чат не найден" });
+      if (!isMember(chatId, req.userId) || !db.prepare(`SELECT 1 FROM chats c JOIN chat_members m ON m.chat_id=c.id
+        WHERE c.id=? AND c.archived_at IS NULL AND c.closed_at IS NULL AND m.member_id=?`).get(chatId,req.userId))
+        return reply.code(404).send({error:"Открытый тред не найден или отправитель не участвует"});
       if (!isOwner(req.userId))
         return reply.code(403).send({ error: "Обращаться к роли может владелец" });
       const role = String(req.body?.role ?? "").trim();
@@ -1662,8 +1654,8 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
       if (!accountId) return reply.code(400).send({ error: `У роли «${role}» нет учётки` });
       // Обращение исполняется в явно выбранном треде, без копии в комнате роли.
       const roomId = chatId;
-      db.prepare("INSERT OR IGNORE INTO chat_members(chat_id,member_id) VALUES(?,?)").run(chatId,accountId);
-      syncChatKindFromMembers(chatId);
+      if(!db.prepare("SELECT 1 FROM chat_members WHERE chat_id=? AND member_id=?").get(chatId,accountId))
+        return reply.code(400).send({error:"Роль уже должна быть участником указанного треда"});
       // Вопрос остаётся в чате владельца — отсюда и карточка обращения
       // («кто кого позвал»), и исходный разговор не рвётся.
       const questionId = uid();

@@ -20,6 +20,6 @@ afterAll(async () => { await app.close(); });
 it("thread_send без исходного chat_id не создаёт постоянную комнату роли", async () => {
   const send=taskflowTools("architect","test").find(t=>t.name==="taskflow_thread_send")!;
   const before=(db.prepare("SELECT count(*) n FROM chats").get() as {n:number}).n;
-  await expect(send.execute("t",{to:"Researcher",text:"Synthetic question"})).rejects.toThrow("Нет сессии отправителя");
+  await expect(send.execute("t",{to:"Researcher",text:"Synthetic question"})).rejects.toThrow(/chat_id|thread_id/i);
   expect((db.prepare("SELECT count(*) n FROM chats").get() as {n:number}).n).toBe(before);
 });

@@ -5,7 +5,8 @@
 // работающему коллеге — в inProcessRun.test.ts, правило R132 (короткая реплика
 // по ходу) — в agentMessagingLiveReply.test.ts, отказ на конверт-отчёт — в
 // agentMessagingEnvelopeGuard.test.ts.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+vi.mock("../src/runtime/chatLiveTurn.js",async original=>({...await original<any>(),injectLiveStatus:vi.fn(()=>false)}));
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/index.js";
 import db, { withOwnerChatCreation } from "../src/db.js";
@@ -29,15 +30,17 @@ const invoke = async (role: string, name: string, params: any, context: any = {c
   const result = await found.execute("test", params);
   return JSON.parse((result as any).content[0].text);
 };
-const send = (role: string, params: any, context?: any) => invoke(role, "taskflow_thread_send", params, context);
+let ordinaryExchange:string;
+const send = (role: string, params: any, context?: any) => invoke(role,"taskflow_thread_send",{chat_id:ordinaryExchange,...params},context);
 const reject = (role: string, params: any, pattern: RegExp, context: any = {}) =>
-  expect(tool(role, context).execute("test", params)).rejects.toThrow(pattern);
+  expect(tool(role, context).execute("test", {chat_id:ordinaryExchange,...params})).rejects.toThrow(pattern);
 
 beforeAll(async () => {
   app = await buildApp();
   seedRoleAccounts(db);
   const owner = (db.prepare("SELECT id FROM users WHERE role='owner' ORDER BY id LIMIT 1").get() as { id: string }).id;
   for (const role of ["role_architect", "role_qa", "role_researcher"]) testRoleThread(role, owner);
+  ordinaryExchange=(await app.inject({method:"POST",url:"/api/threads",headers:ownerAuth(),payload:{member_ids:["role_architect","role_qa","role_researcher"]}})).json().chat.id;
 });
 afterAll(async () => { await app.close(); });
 
@@ -56,19 +59,19 @@ describe("один инструмент вместо двух", () => {
 });
 
 describe("письмо коллеге: to", () => {
-  it("создаёт дочерний тред и пишет от отправителя", async () => {
+  it("пишет в явно выбранный тред от отправителя", async () => {
     const sent = await send("architect", { to: "Researcher", text: "Проверь формат JSON" });
     expect(sent.chat_id).toEqual(expect.any(String));
     expect(sent.id).toEqual(expect.any(String));
     const row = db.prepare("SELECT from_user_id,chat_id,text FROM chat_messages WHERE id=?").get(sent.id) as any;
-    expect(row).toMatchObject({ from_user_id: "role_architect", chat_id: sent.chat_id, text: "Проверь формат JSON" });
-    expect(db.prepare("SELECT call_role_id FROM chats WHERE id=?").get(sent.chat_id)).toMatchObject({ call_role_id: "role_researcher" });
+    expect(row).toMatchObject({ from_user_id: "role_architect", chat_id: sent.chat_id, text: expect.stringContaining("Проверь формат JSON") });
+    expect(db.prepare("SELECT call_role_id FROM chats WHERE id=?").get(sent.chat_id)).toMatchObject({ call_role_id: null });
   });
 
-  it("повторное письмо без chat_id создаёт отдельный дочерний тред", async () => {
+  it("повторное письмо в указанный ID сохраняет тот же тред", async () => {
     const first = await send("architect", { to: "Researcher", text: "Первое" });
     const second = await send("architect", { to: "Researcher", text: "Второе" });
-    expect(second.chat_id).not.toBe(first.chat_id);
+    expect(second.chat_id).toBe(first.chat_id);
   });
 
   it("в чужой чат письмо не доставляется", async () => {

@@ -1,6 +1,5 @@
-import crypto from "node:crypto";
 import {coordinationCardData} from "../runtime/chatCoordination.js";
-import db, { withOwnerChatCreation } from "../db.js";
+import db from "../db.js";
 
 /** Тред определяется ID; участники могут работать в нескольких тредах. */
 const SECRETARY_ID = "u-secretary";
@@ -26,24 +25,6 @@ export function autoTitleChat(chatId: string, text: string): void {
       AND task_id IS NULL AND project_id IS NULL AND parent_chat_id IS NULL AND branch_of_chat_id IS NULL
       AND (SELECT COUNT(*) FROM chat_messages m JOIN users u ON u.id=m.from_user_id
            WHERE m.chat_id=chats.id AND u.type!='ai' AND COALESCE(m.is_session_marker,0)=0)=1`).run(title, chatId);
-}
-
-/** Новый обычный тред, без поиска постоянной комнаты пары. */
-export function createRoleThread(a: string, b: string, parentChatId?: string): string {
-  return db.transaction(() => {
-    const owner = (db.prepare("SELECT id FROM users WHERE role='owner' ORDER BY created_at LIMIT 1").get() as {id:string}|undefined)?.id;
-    if (!owner) throw new Error("Нет владельца для создания треда");
-    if (parentChatId && !db.prepare("SELECT 1 FROM chat_members WHERE chat_id=? AND member_id=?").get(parentChatId,a))
-      throw new Error("Отправитель не участвует в исходном треде");
-    const id = crypto.randomUUID();
-    withOwnerChatCreation(owner, () => {
-      db.prepare("INSERT INTO chats(id,kind,created_by,parent_chat_id,branch_of_chat_id,call_role_id,call_state) VALUES(?,'direct',?,?,?,?,?)")
-        .run(id,owner,parentChatId??null,parentChatId??null,parentChatId?b:null,parentChatId?"open":null);
-      const add=db.prepare("INSERT INTO chat_members(chat_id,member_id) VALUES(?,?)");
-      add.run(id,a); if (a!==b) add.run(id,b);
-    });
-    return id;
-  })();
 }
 
 /** Владелец сохраняет чтение обмена ролей; остальные — только участники. */

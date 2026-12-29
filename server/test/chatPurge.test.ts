@@ -4,8 +4,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/index.js";
 import db, { withOwnerChatCreation } from "../src/db.js";
-import { testRoleThread } from "./helpers/ordinaryThread.js";
-import { createRoleThread } from "../src/lib/chatRooms.js";
+import { testRoleThread, testRolePairThread } from "./helpers/ordinaryThread.js";
+
 import { demoteSeededOwner, seedRoleAccounts } from "./helpers/seedOwner.js";
 
 vi.mock("../src/lib/embeddingClient.js", () => ({
@@ -169,8 +169,8 @@ describe("Удаление чата насовсем", () => {
   });
 
   it("удаляет личку двух ролей даже без членства владельца; другая личка остаётся", async () => {
-    const dm = createRoleThread("role_builder", "role_qa");
-    const other = createRoleThread("role_builder", "role_designer");
+    const dm = testRolePairThread("role_builder", "role_qa");
+    const other = testRolePairThread("role_builder", "role_designer");
     expect(db.prepare("SELECT 1 FROM chat_members WHERE chat_id=? AND member_id=?").get(dm, ownerId)).toBeUndefined();
     expect((await post(`/api/threads/${dm}/purge`, otherAuth)).statusCode).toBe(404);
     expect((await post(`/api/threads/${dm}/purge`, ownerAuth)).statusCode).toBe(200);

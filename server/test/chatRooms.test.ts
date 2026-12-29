@@ -4,8 +4,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/index.js";
 import db, { withOwnerChatCreation } from "../src/db.js";
-import { testRoleThread } from "./helpers/ordinaryThread.js";
-import { createRoleThread, roomsSnapshot } from "../src/lib/chatRooms.js";
+import { testRoleThread, testRolePairThread } from "./helpers/ordinaryThread.js";
+import { roomsSnapshot } from "../src/lib/chatRooms.js";
 import { readChatWorkPlan, saveChatWorkPlan, submitChatWorkItem, validateWorkPlan } from "../src/lib/subtaskWorkPlan.js";
 import crypto from "node:crypto";
 import { demoteSeededOwner } from "./helpers/seedOwner.js";
@@ -108,13 +108,13 @@ describe("обычные треды и участники", () => {
       db.prepare("INSERT OR IGNORE INTO chats(id,title,kind,created_by,room_kind) VALUES ('integration:role_code_orchestrator','Передача принятых изменений','direct',?,'handoff')").run(ownerId),
     );
     for (const m of ["role_builder", "role_code_orchestrator"]) db.prepare("INSERT OR IGNORE INTO chat_members(chat_id,member_id) VALUES ('integration:role_code_orchestrator',?)").run(m);
-    const dm = createRoleThread("role_builder", "role_code_orchestrator");
+    const dm = testRolePairThread("role_builder", "role_code_orchestrator");
     expect(dm).not.toBe("integration:role_code_orchestrator");
-    expect(createRoleThread("role_code_orchestrator", "role_builder")).not.toBe(dm);
+    expect(testRolePairThread("role_code_orchestrator", "role_builder")).not.toBe(dm);
   });
 
   it("каталог ролей не назначает тред роли по умолчанию", () => {
-    createRoleThread("role_builder", "role_code_orchestrator");
+    testRolePairThread("role_builder", "role_code_orchestrator");
     const snap=roomsSnapshot();
     for (const id of ["role_builder","role_code_orchestrator"]) {
       const role=snap.roles.find(r=>r.id===id);
@@ -125,7 +125,7 @@ describe("обычные треды и участники", () => {
   });
 
   it("владелец читает личку ролей, но не пишет в неё; чужой не видит комнат", async () => {
-    const dm = createRoleThread("role_builder", "role_code_orchestrator");
+    const dm = testRolePairThread("role_builder", "role_code_orchestrator");
     expect((await app.inject({ method: "GET", url: `/api/threads/${dm}/messages`, headers: ownerAuth })).statusCode).toBe(200);
     const write = await app.inject({ method: "POST", url: `/api/threads/${dm}/messages`, headers: ownerAuth, payload: { text: "привет" } });
     expect(write.statusCode).toBe(403);
@@ -205,15 +205,15 @@ describe("обычные треды и участники", () => {
     expect(readChatWorkPlan(room, "role_builder")).toBeNull();
   });
   it("новый тред не открывает ранее закрытый обмен ролей", () => {
-    const id=createRoleThread("role_builder","role_code_orchestrator");
+    const id=testRolePairThread("role_builder","role_code_orchestrator");
     db.prepare("UPDATE chats SET closed_at='2026-01-03' WHERE id=?").run(id);
-    expect(createRoleThread("role_builder","role_code_orchestrator")).not.toBe(id);
+    expect(testRolePairThread("role_builder","role_code_orchestrator")).not.toBe(id);
     expect(db.prepare("SELECT closed_at FROM chats WHERE id=?").get(id)).toEqual({closed_at:'2026-01-03'});
   });
 
   it("новый обмен ролей хранит собственный ID и историю", () => {
-    const a=createRoleThread("role_builder","role_code_orchestrator");
-    const b=createRoleThread("role_builder","role_code_orchestrator");
+    const a=testRolePairThread("role_builder","role_code_orchestrator");
+    const b=testRolePairThread("role_builder","role_code_orchestrator");
     db.prepare("INSERT INTO chat_messages(id,chat_id,from_user_id,text) VALUES('isolated-role-message',?,'role_builder','Synthetic')").run(a);
     expect(a).not.toBe(b);
     expect(db.prepare("SELECT 1 FROM chat_messages WHERE chat_id=?").get(b)).toBeUndefined();

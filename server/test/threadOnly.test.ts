@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { buildApp } from "../src/index.js";
 import db, { withOwnerChatCreation } from "../src/db.js";
 import { runMigrations } from "../src/migrations.js";
-import { createRoleThread, roomsSnapshot } from "../src/lib/chatRooms.js";
+import { roomsSnapshot } from "../src/lib/chatRooms.js";
 import { postMemoryUpdateChip } from "../src/runtime/memoryObserverChatChip.js";
 import { demoteSeededOwner, seedRoleAccounts } from "./helpers/seedOwner.js";
 let app: Awaited<ReturnType<typeof buildApp>>, owner: string, token: string;
@@ -47,15 +47,4 @@ it("snapshot has no personal destination and memory update without source never 
   expect((db.prepare("SELECT count(*) n FROM chats").get() as any).n).toBe(before);
   expect(db.prepare("SELECT 1 FROM chat_messages WHERE text='Память обновлена · Synthetic'").get()).toBeUndefined();
   for(const role of roomsSnapshot().roles) expect(role).toMatchObject({personal_chat_id:null,personal_turn:null,working:false,last_message:null,dms:[]});
-});
-
-it("a child requires source membership and a distinct ID for each call",async()=>{
-  const source=(await request("POST","/api/threads",{member_ids:["role_builder"]})).json().chat.id;
-  const before=(db.prepare("SELECT count(*) n FROM chats").get() as any).n;
-  expect(()=>createRoleThread("role_qa","role_researcher",source)).toThrow("Отправитель не участвует");
-  expect((db.prepare("SELECT count(*) n FROM chats").get() as any).n).toBe(before);
-  const first=createRoleThread("role_builder","role_qa",source),second=createRoleThread("role_builder","role_qa",source);
-  expect(first).not.toBe(second);
-  expect(db.prepare("SELECT room_kind,parent_chat_id,call_role_id,call_state FROM chats WHERE id=?").get(first)).toEqual({room_kind:null,parent_chat_id:source,call_role_id:"role_qa",call_state:"open"});
-  expect((db.prepare("SELECT member_id FROM chat_members WHERE chat_id=? ORDER BY member_id").all(first) as any[]).map(r=>r.member_id)).toEqual(["role_builder","role_qa"]);
 });

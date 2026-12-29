@@ -13,3 +13,13 @@ export function testRoleThread(roleId: string, requestedBy?: string): string {
   });
   return id;
 }
+
+/** Explicit synthetic construction for ACL/history tests, never a production helper. */
+export function testRolePairThread(a:string,b:string): string {
+ const owner=(db.prepare("SELECT id FROM users WHERE role='owner' ORDER BY id LIMIT 1").get() as {id:string}).id;
+ const id=crypto.randomUUID();
+ withOwnerChatCreation(owner,()=>{
+  db.prepare("INSERT INTO chats(id,kind,created_by) VALUES(?,'direct',?)").run(id,owner);
+  for(const member of new Set([a,b])) db.prepare("INSERT INTO chat_members(chat_id,member_id) VALUES(?,?)").run(id,member);
+ });return id;
+}

@@ -2,7 +2,7 @@ import { beforeAll, afterAll, describe, it, expect, vi } from "vitest";
 import Fastify from "fastify";
 import db, { migrate, withOwnerChatCreation } from "../src/db.js";
 import { runMigrations } from "../src/migrations.js";
-import { testRoleThread } from "./helpers/ordinaryThread.js";
+import { testRoleThread, testRolePairThread } from "./helpers/ordinaryThread.js";
 import { createRoleThread, roomsSnapshot } from "../src/lib/chatRooms.js";
 import { registerRoleRoutes } from "../src/routes/roles.js";
 import { registerChatsRoutes, recoverAgentDelivery } from "../src/routes/chats.js";
@@ -55,20 +55,16 @@ describe("owner-only chat creation",()=>{
     const before=count(); roomsSnapshot(); expect(count()).toBe(before);
   });
 
-  it("creates a new delegated session per call without using recipient personal chat",()=>{
-    const sender=withOwnerChatCreation("u1",()=>testRoleThread("role_builder"))!;
-    const recipient=withOwnerChatCreation("u1",()=>testRoleThread("role_researcher"))!;
-    expect(sender).toBeTruthy();expect(recipient).toBeTruthy();
+  it("explicit delivery reuses only the supplied existing thread without creating chats",()=>{
+    const sender=testRoleThread("role_builder");
+    const destination=testRolePairThread("role_builder","role_researcher");
     const before=count();
-    const result=postToRoleSession({senderId:"role_builder",senderChatId:sender,recipientId:"role_researcher",text:"Question"});
-    expect(result).toBeTruthy();expect(count()).toBe(before+1);
-    expect(result.roomId).not.toBe(recipient);
-    expect(db.prepare("SELECT 1 FROM chat_messages WHERE chat_id=? AND text='Question'").get(result.roomId)).toBeTruthy();
-    db.prepare("UPDATE chats SET archived_at=datetime('now'),closed_at=datetime('now') WHERE id=?").run(recipient);
-    expect(db.prepare("SELECT archived_at FROM chats WHERE id=?").get(recipient)).toEqual({archived_at:expect.any(String)});
-    const second=postToRoleSession({senderId:"role_builder",senderChatId:sender,recipientId:"role_researcher",text:"Independent invocation"});
-    expect(second.roomId).not.toBe(result.roomId);expect(second.roomId).not.toBe(recipient);
-    expect(count()).toBe(before+2);
+    expect(()=>postToRoleSession({senderId:"role_builder",senderChatId:sender,recipientId:"role_researcher",text:"No ID"} as any)).toThrow(/chat_id/);
+    const result=postToRoleSession({chatId:destination,senderId:"role_builder",senderChatId:sender,recipientId:"role_researcher",text:"Question"});
+    expect(result.roomId).toBe(destination);expect(count()).toBe(before);
+    const second=postToRoleSession({chatId:destination,senderId:"role_builder",senderChatId:sender,recipientId:"role_researcher",text:"Same destination"});
+    expect(second.roomId).toBe(destination);expect(count()).toBe(before);
+    expect(db.prepare("SELECT count(*) n FROM chat_messages WHERE chat_id=? AND message_type IS NULL").get(destination)).toEqual({n:2});
   });
   it("does not treat Secretary delegated powers as owner creation authority",async()=>{
     const response=await app.inject({method:"POST",url:"/api/threads",headers:{"x-test-user":"u-secretary"},payload:{kind:"group",member_ids:["role_builder"]}});
@@ -124,7 +120,8 @@ it("результат отдельного исполнителя возвра�
  }
  const wakes:Array<{chatId:string;roleId:string;queueRowId:string}>=[];
  setCrossSessionWakeLauncher(input=>{wakes.push(input);});
- const result=postToRoleSession({senderId:"u-secretary",senderChatId:origin,recipientId:"role_researcher",text:"Делегированное поручение"});
+ const destination=testRolePairThread("u-secretary","role_researcher");
+ const result=postToRoleSession({chatId:destination,senderId:"u-secretary",senderChatId:origin,recipientId:"role_researcher",text:"Делегированное поручение"});
  expect(result.roomId).not.toBe(origin);expect(result.roomId).not.toBe(other);
  db.prepare("INSERT INTO chat_messages(id,chat_id,from_user_id,text,reply_to_message_id) VALUES(?,?,?,?,?)").run("delegation-return-answer",result.roomId,"role_researcher","Готово",result.questionId);
  expect(claimMessageDelivery(result.queueRowId)).toBe(true);
@@ -139,13 +136,14 @@ it("результат отдельного исполнителя возвра�
  } finally {launch.mockRestore();}
 });
 
-it.each([["role_builder","role_researcher"],["role_researcher","u-secretary"],["u-secretary","role_builder"]])("любая роль %s вызывает %s в новой сессии",async(sender,recipient)=>{
+it.each([["role_builder","role_researcher"],["role_researcher","u-secretary"],["u-secretary","role_builder"]])("любая роль %s пишет %s в явно выбранный тред",async(sender,recipient)=>{
  const origin="generic-origin-"+sender;
  withOwnerChatCreation("u1",()=>insert(origin));
  for(const member of ["u1",sender])db.prepare("INSERT INTO chat_members(chat_id,member_id) VALUES(?,?)").run(origin,member);
- const a=postToRoleSession({senderId:sender,senderChatId:origin,recipientId:recipient,text:"Первое поручение"});
- const b=postToRoleSession({senderId:sender,senderChatId:origin,recipientId:recipient,text:"Второе поручение"});
- expect(new Set([origin,a.roomId,b.roomId]).size).toBe(3);
+ const destination=testRolePairThread(sender,recipient);const before=count();
+ const a=postToRoleSession({chatId:destination,senderId:sender,senderChatId:origin,recipientId:recipient,text:"Первое поручение"});
+ const b=postToRoleSession({chatId:destination,senderId:sender,senderChatId:origin,recipientId:recipient,text:"Второе поручение"});
+ expect(a.roomId).toBe(destination);expect(b.roomId).toBe(destination);expect(count()).toBe(before);
  const launch=vi.spyOn(chatSession,"enqueueChatReply").mockResolvedValue("generic-result");
  try{
   expect((await recoverAgentDelivery({chatId:a.roomId,roleId:recipient,queueRowId:a.queueRowId})).status).toBe("done");

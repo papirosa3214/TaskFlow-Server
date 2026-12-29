@@ -4,10 +4,6 @@ vi.mock("../src/runtime/PiRuntimeAdapter.js", async (orig) => ({
   ...(await orig<typeof import("../src/runtime/PiRuntimeAdapter.js")>()),
   startChatRun: vi.fn(async () => ({text:"Проверка маршрута без вызова модели.",sessionId:null})),
 }));
-vi.mock("../src/lib/goalPlanDraft.js",async original=>{
-  const real=await original<typeof import("../src/lib/goalPlanDraft.js")>();
-  return {...real,draftGoalIntake:async()=>({fields:{outcome:"Тестовый результат",scope:"Текущий тест",verification:"Контрольная проверка"},steps:["Проверить контрольный пример"],research:null})};
-});
 import db,{migrate,withOwnerChatCreation} from "../src/db.js";
 import {runMigrations} from "../src/migrations.js";
 import {seedRoleAccounts} from "./helpers/seedOwner.js";
@@ -65,50 +61,89 @@ it("waits for the actual question and resumes the same goal",()=>{
   expect(goalAttempt(chat,role,first,follow,5)?.begin()).toBe(true);
   expect(latestChatGoal(chat)).toMatchObject({id:first,status:"active",turns:2});
 });
-it("does not accept a ticked checklist alone, requires explicit verification and evidence",async()=>{
+it("requires a real criterion and evidence but finishes without any checklist",async()=>{
   const {chat,first}=setup("verify");
   const a=goalAttempt(chat,role,first,first,6)!;
   expect(a.begin()).toBe(true);
-  const result={status:"completed", criterion:"Сохранить проверенный файл",detail:"Тестовый блокнот удалён, соседний на месте.",verification:"Тест удаления в тестовом наборе."};
-  expect((await a.tool.execute("no-plan",result)).isError).toBe(true);
-  db.prepare("INSERT INTO chat_work_plans(chat_id,role_id,revision,items_json,source_message_id,updated_at) VALUES(?,?,1,?,?,datetime('now'))").run(chat,role,JSON.stringify([{id:"s1",title:"Проверить",state:"done"}]),first);
-  expect((await a.tool.execute("no-evidence",{status:"completed",detail:"Готово"})).isError).toBe(true);
-  expect((await a.tool.execute("result",result)).isError).toBeUndefined();
-  expect(latestChatGoal(chat)?.status).toBe("active");
-  expect(a.finish("Результат сохранён и проверен.")).toBe(false);
-  expect(latestChatGoal(chat)).toMatchObject({status:"completed",criterion:result.criterion,detail:expect.stringContaining(result.verification)});
+  expect((await a.tool.execute("no-criterion",{status:"completed",detail:"Тестовый артефакт проверен.",verification:"Тест контрольного примера прошёл."})).isError).toBe(true);
+  expect((await a.tool.execute("no-evidence",{status:"completed",criterion:"Проверенный артефакт",detail:"Тестовый артефакт проверен."})).isError).toBe(true);
+  const criterion="Контрольный пример проходит проверку";
+  expect((await a.tool.execute("criterion",{status:"progress",criterion,detail:"Критерий определён."})).isError).toBeUndefined();
+  expect(latestChatGoal(chat)?.criterion).toBe(criterion);
+  expect((await a.tool.execute("result",{status:"completed",detail:"Тестовый артефакт проверен.",verification:"Тест контрольного примера прошёл."})).isError).toBeUndefined();
+  expect(a.finish("Проверка пройдена.")).toBe(false);
+  expect(latestChatGoal(chat)).toMatchObject({status:"completed",criterion,detail:expect.stringContaining("Тест контрольного примера")});
+  expect(db.prepare("SELECT COUNT(*) n FROM chat_work_plans WHERE chat_id=?").get(chat)).toEqual({n:0});
 });
 
-it.each([false,true])("keeps earlier goal proof only for the same accepted plan (changed=%s)",async changed=>{
-  const {chat,first}=setup("evidence-"+changed);
+it.each(["unrelated","linked"])("does not adopt or require an unfinished optional checklist (%s)",async association=>{
+  const {chat,first,follow}=setup("optional-"+association);
+  db.prepare("INSERT INTO chat_work_plans(chat_id,role_id,revision,items_json,source_message_id,updated_at) VALUES(?,?,1,?,?,datetime('now'))")
+    .run(chat,role,JSON.stringify([{id:"s1",title:"Необязательный шаг",state:"pending"}]),association==="linked"?first:follow);
+  const before=db.prepare("SELECT * FROM chat_work_plans WHERE chat_id=?").get(chat);
   const a=goalAttempt(chat,role,first,first,6)!;
   expect(a.begin()).toBe(true);
-  db.prepare("INSERT INTO chat_work_plans(chat_id,role_id,revision,items_json,source_message_id,updated_at) VALUES(?,?,1,?,?,datetime('now'))")
-    .run(chat,role,JSON.stringify([{id:"s1",title:"Проверить",state:"done"}]),first);
-  await a.tool.execute("seen-a",{status:"progress",detail:"Первый факт проверен.",verification:"Первый фрагмент: контрольная сумма."});
+  expect(db.prepare("SELECT * FROM chat_work_plans WHERE chat_id=?").get(chat)).toEqual(before);
+  const criterion="Проверить итоговый результат";
+  expect((await a.tool.execute("seen-a",{status:"progress",criterion,detail:"Первый факт проверен.",verification:"Первый фрагмент: контрольная сумма."})).isError).toBeUndefined();
   expect(a.finish("Первый фрагмент проверен.")).toBe(true);
   expect(a.begin()).toBe(true);
-  if(changed) db.prepare("UPDATE chat_work_plans SET revision=2 WHERE chat_id=?").run(chat);
-  const completed=await a.tool.execute("seen-b",{status:"completed",detail:"Условия выполнения выполнены.",verification:"Второй фрагмент: фактический вывод."});
-  expect(completed.isError).toBeUndefined();
+  db.prepare("UPDATE chat_work_plans SET revision=2 WHERE chat_id=?").run(chat);
+  expect((await a.tool.execute("wrong-criterion",{status:"completed",criterion:"Выполнить другую цель",detail:"Другой результат проверен.",verification:"Проверена другая задача."})).isError).toBe(true);
+  expect((await a.tool.execute("seen-b",{status:"completed",detail:"Критерий результата выполнен.",verification:"Второй фрагмент: фактический вывод."})).isError).toBeUndefined();
   expect(a.finish("Результат готов.")).toBe(false);
-  const row=latestChatGoal(chat)!;
-  expect(row.status).toBe("completed");
-  expect(row.detail).toContain("Второй фрагмент");
-  if(changed)expect(row.detail).not.toContain("Первый фрагмент");
-  else expect(row.detail).toContain("Первый фрагмент");
+  expect(latestChatGoal(chat)).toMatchObject({status:"completed",criterion,detail:expect.stringContaining("Второй фрагмент")});
+  expect(latestChatGoal(chat)?.detail).toContain("Первый фрагмент");
+  expect(db.prepare("SELECT revision,source_message_id,status FROM chat_work_plans WHERE chat_id=?").get(chat)).toEqual({revision:2,source_message_id:association==="linked"?first:follow,status:"active"});
 });
 
-it("does not close a goal when the plan changes after the completion report",async()=>{
-  const {chat,first}=setup("stale-report");
+it("does not close a goal after its criterion changes or it is replaced",async()=>{
+  const {chat,first,follow}=setup("stale-report");
   const a=goalAttempt(chat,role,first,first,6)!;
   expect(a.begin()).toBe(true);
-  db.prepare("INSERT INTO chat_work_plans(chat_id,role_id,revision,items_json,source_message_id,updated_at) VALUES(?,?,1,?,?,datetime('now'))")
-    .run(chat,role,JSON.stringify([{id:"s1",title:"Проверить",state:"done"}]),first);
-  expect((await a.tool.execute("report",{status:"completed",detail:"Файл проверен и готов.",verification:"Проверен текущий файл."})).isError).toBeUndefined();
-  db.prepare("UPDATE chat_work_plans SET revision=2 WHERE chat_id=?").run(chat);
+  expect((await a.tool.execute("report",{status:"completed",criterion:"Проверить файл",detail:"Файл проверен и готов.",verification:"Проверен текущий файл."})).isError).toBeUndefined();
+  db.prepare("UPDATE chat_goals SET criterion=? WHERE id=?").run("Проверить ещё один файл",first);
   expect(a.finish("Ответ готов.")).toBe(true);
   expect(latestChatGoal(chat)?.status).toBe("active");
+  createChatGoal({id:follow,chatId:chat,roleId:role,text:"Новая цель",replaces:first});
+  expect((await a.tool.execute("stale",{status:"blocked",detail:"Старая цель"})).isError).toBe(true);
+  expect(a.finish("Ответ готов.")).toBe(false);
+  expect(latestChatGoal(chat)).toMatchObject({id:follow,status:"active"});
+});
+
+it("resuming a legacy paused goal preserves its history without recreating the old plan",()=>{
+  const {chat,first,follow}=setup("legacy-paused");
+  db.prepare("UPDATE chat_goal_preparation SET phase='plan',research=? WHERE goal_id=?").run("Старое исследование",first);
+  db.prepare("UPDATE chat_goals SET status='paused',turns=2 WHERE id=?").run(first);
+  expect(goalAttempt(chat,role,first,first,5)).toBeNull();
+  resumeChatGoal({chatId:chat,roleId:role,goalId:first,messageId:follow});
+  const a=goalAttempt(chat,role,first,follow,5)!;
+  expect(a.begin()).toBe(true);
+  expect(db.prepare("SELECT phase,research FROM chat_goal_preparation WHERE goal_id=?").get(first)).toEqual({phase:"work",research:"Старое исследование"});
+  expect(latestChatGoal(chat)).toMatchObject({id:first,turns:3});
+  expect(db.prepare("SELECT COUNT(*) n FROM chat_work_plans WHERE chat_id=?").get(chat)).toEqual({n:0});
+});
+
+it("honors existing answered legacy goal criteria without creating its old steps",async()=>{
+  const {chat,first,follow}=setup("legacy-approval");
+  const {storeChatClarification}=await import("../src/lib/chatGeoClarification.js");
+  const {questionByMessageId}=await import("../src/lib/chatQuestions.js");
+  const draft={fields:{outcome:"Проверенный отчёт",scope:"Два тестовых примера",verification:"Сравнить оба результата"},steps:["Собрать отчёт","Сравнить итог"],research:null};
+  db.prepare("UPDATE chat_goal_preparation SET phase='plan' WHERE goal_id=?").run(first);
+  const old=storeChatClarification(chat,role,first,"goal-approval",false,first,{draft});
+  const question=questionByMessageId(old.messageId)!;
+  db.prepare("UPDATE chat_goals SET status='waiting',question_id=? WHERE id=?").run(question.id,first);
+  expect(goalAttempt(chat,role,first,follow,5)).toBeNull();
+  answerQuestionRow(question.id,{answers:[{questionIndex:0,selected:["Утвердить план"]}]});
+  goalQuestionAnswered(chat,question.id);
+  const a=goalAttempt(chat,role,first,follow,5)!;
+  expect(a.begin()).toBe(true);
+  expect(latestChatGoal(chat)?.criterion).toBe(draft.fields.verification);
+  expect(a.prompt()).toContain(draft.fields.outcome);
+  expect(a.prompt()).toContain(draft.fields.scope);
+  expect(a.prompt()).toContain(draft.fields.verification);
+  expect(a.prompt()).not.toContain("Собрать отчёт");
+  expect(db.prepare("SELECT COUNT(*) n FROM chat_work_plans WHERE chat_id=?").get(chat)).toEqual({n:0});
 });
 
 it("POST returns the saved goal to the client and rejects implicit replacement",async()=>{
@@ -309,19 +344,11 @@ it.each([true,false])("starts only the replacement goal from the live FIFO (jour
     previousRun.close();
     expect(steer).not.toHaveBeenCalled();
     release();
-    let approval:any;
-    await vi.waitFor(async()=>{
-      approval=(await app.inject({url:"/api/threads/"+chat+"/composer-status",headers})).json().question_state.pending?.question;
-      expect(approval?.questions[0]?.header).toBe("План цели");
-    });
-    expect(run).not.toHaveBeenCalled();
-    const approved=await app.inject({method:"POST",url:"/api/threads/"+chat+"/questions/"+approval.id+"/answer",headers,
-      payload:{answers:[{questionIndex:0,selected:["Утвердить план"]}]}});
-    expect(approved.statusCode).toBe(200);
     await vi.waitFor(()=>expect(run.mock.calls.some(([call])=>call.goalId===secondId)).toBe(true));
     await enqueueChatReply(chat,role,async()=>null);
     expect(run).toHaveBeenCalledTimes(1);
-    expect(run.mock.calls[0][0]).toMatchObject({mode:"goal",messageId:approved.json().message.id,goalId:secondId});
+    expect(run.mock.calls[0][0]).toMatchObject({mode:"goal",messageId:secondId,goalId:secondId});
+    expect(db.prepare("SELECT COUNT(*) n FROM chat_work_plans WHERE chat_id=?").get(chat)).toEqual({n:0});
     expect(db.prepare("SELECT status FROM chat_message_queue WHERE message_id=?").get(firstId)).toEqual(journal ? {status:"superseded"} : undefined);
   } finally { previousRun.close(); release(); await blocker; await app.close(); setSetting("chat_delivery_journal_enabled",true,null); }
 });

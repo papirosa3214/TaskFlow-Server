@@ -112,7 +112,9 @@ export async function steerT3Delegation(ctx:Context,delegationId:string,text:str
  const thread=record(record(snapshot.projection).thread);
  if(thread.id!==previous.threadId||thread.archivedAt!=null||thread.deletedAt!=null)throw Error("Исходный тред T3 недоступен.");
  const {messageId}=api.messageIdentity(previous.threadId,id);
- const link:DelegationLink={...previous,rootDelegationId:root,delegationId:id,userMessageId:messageId};
+ const link:DelegationLink={parentChatId:ctx.chatId,childThreadId:previous.threadId,rootDelegationId:root,
+  delegationId:id,hostId:previous.hostId,hostLabel:previous.hostLabel,threadId:previous.threadId,
+  userMessageId:messageId,providerInstanceId:previous.providerInstanceId,model:previous.model,title:previous.title};
  // If the original T3 thread changed provider/model in its own UI, present
  // the current selection rather than silently reverting or choosing one.
  const selection=record(thread.modelSelection);

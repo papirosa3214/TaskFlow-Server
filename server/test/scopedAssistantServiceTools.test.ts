@@ -194,6 +194,12 @@ it("T3 delegation is scoped to the owner's Assistant thread, idempotent and uses
   const continued=out(await steer.execute("steer-a",clarification));
   expect(continued).toMatchObject({rootDelegationId:result.delegationId,threadId:result.threadId,childThreadId:result.threadId,status:"queued",applied:true});
   expect(continued.delegationId).not.toBe(result.delegationId);
+  // A continuation must not inherit the previous turn's run ID or final answer.
+  expect(result.runId).toBe("run");
+  expect(continued.runId).toBeUndefined();
+  expect(continued.result).toBeUndefined();
+  const {t3ActionLink}=await import("../src/lib/chatV1/t3ActionLink.js");
+  expect(t3ActionLink(continued)?.runId).toBeUndefined();
   expect(send).toHaveBeenCalledTimes(1);
   expect(send.mock.calls[0][0]).toBe(result.threadId);
   expect(send.mock.calls[0][2]).toBe(clarification.text);
@@ -201,6 +207,15 @@ it("T3 delegation is scoped to the owner's Assistant thread, idempotent and uses
   expect(out(await steer.execute("steer-retry",clarification))).toEqual(continued);
   expect(send).toHaveBeenCalledTimes(1);
   expect(out(await status.execute("followup-status",{delegationId:continued.delegationId})).status).toBe("queued");
+  const priorProjection=(await snapshot(result.threadId)).projection as any;
+  snapshot.mockResolvedValueOnce({snapshotSequence:2,projection:{...priorProjection,
+   runs:[...priorProjection.runs,
+    {id:"continuation-run",threadId:result.threadId,userMessageId:continued.userMessageId,status:"running"},
+    {id:"unrelated-run",threadId:result.threadId,userMessageId:"unrelated",status:"completed"}]}} as any);
+  const current=out(await status.execute("followup-exact-run",{delegationId:continued.delegationId}));
+  expect(current).toMatchObject({runId:"continuation-run",status:"running"});
+  expect(current.result).toBeUndefined();
+  expect(t3ActionLink(current)?.runId).toBe("continuation-run");
   await expect(steer.execute("foreign",{...clarification,question_id:"t3:foreign"})).rejects.toThrow("не найдена");
   expect(launch).toHaveBeenCalledTimes(1);expect(send).toHaveBeenCalledTimes(1);
   const savedReceipt=JSON.parse((db.prepare("SELECT result FROM role_tool_requests WHERE actor='u-secretary' AND id=?").get(result.delegationId) as {result:string}).result);

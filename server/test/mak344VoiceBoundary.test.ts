@@ -2,16 +2,16 @@ import { expect, it, vi } from "vitest";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { readRoleFilePrompt, requireRoleFilePrompt } from "../src/runtime/roleFilePrompt.js";
+import { readRoleFilePrompt, readVoiceFilePrompt, requireRoleFilePrompt } from "../src/runtime/roleFilePrompt.js";
 
-it("preserves both existing voice suffixes while projecting goal context for Pi", () => {
+it("keeps independent voice prompt unchanged while projecting goal context for Pi", () => {
   const d=mkdtempSync(join(tmpdir(),"tf-goal-voice-"));
   vi.stubEnv("TASKFLOW_ROLES_DIR",d);
   try{
     const role=join(d,"secretary");mkdirSync(role);
     writeFileSync(join(role,"ROLE.md"),"R");
     writeFileSync(join(role,"AGENTS.md"),"A");
-    const voice="\n\n<!-- taskflow:voice-only -->\nМост\n<!-- taskflow:voice-worker -->\nВоркер\n<!-- /taskflow:voice-only -->\n";
+    writeFileSync(join(role,"VOICE.md"),"Voice instructions");
     const baseline="Система\n";
     const goal=[
       "## Активная цель",
@@ -22,12 +22,12 @@ it("preserves both existing voice suffixes while projecting goal context for Pi"
       "В режиме цели не повторяй уже выполненные действия. План не заменяет проверку результата.",
       "Продолжай активную цель с текущего пункта. Если есть итог, приложи результат проверки.",
     ].join("\n");
-    writeFileSync(join(role,"SYSTEM.md"),baseline+voice);
+    writeFileSync(join(role,"SYSTEM.md"),baseline);
     const before=readRoleFilePrompt("secretary")!;
-    writeFileSync(join(role,"SYSTEM.md"),baseline+"\n\n<!-- taskflow:goal-only -->\n"+goal+"\n<!-- /taskflow:goal-only -->"+voice);
+    const voiceBefore=readVoiceFilePrompt("secretary").text;
+    writeFileSync(join(role,"SYSTEM.md"),baseline+"\n\n<!-- taskflow:goal-only -->\n"+goal+"\n<!-- /taskflow:goal-only -->");
     const after=readRoleFilePrompt("secretary")!;
-    expect(after.voiceOnly).toBe(before.voiceOnly);
-    expect(after.voiceWorkerSuffix).toBe(before.voiceWorkerSuffix);
+    expect(readVoiceFilePrompt("secretary").text).toBe(voiceBefore);
     expect(after.sections.preamble).toBe(before.sections.preamble);
     expect(after.text).toBe(before.text);
     expect(requireRoleFilePrompt("secretary",true).sections.preamble).toContain(goal);

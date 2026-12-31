@@ -8,12 +8,10 @@ export type RoleFilePrompt = {
   sections: {preamble:string;role_file:string;agents_file:string};
   text: string;
   goalOnly?: string;
-  voiceOnly?: string;
-  voiceWorkerSuffix?: string;
 };
 
 const ROLE_FILE_MAX=512*1024;
-export const ROLE_INSTRUCTION_NAMES=["ROLE.md","AGENTS.md","SYSTEM.md"] as const;
+export const ROLE_INSTRUCTION_NAMES=["ROLE.md","AGENTS.md","SYSTEM.md","VOICE.md"] as const;
 export type RoleInstructionName=typeof ROLE_INSTRUCTION_NAMES[number];
 export function isRoleInstructionName(name:string):name is RoleInstructionName {
   return (ROLE_INSTRUCTION_NAMES as readonly string[]).includes(name);
@@ -48,9 +46,11 @@ function document(file:string,name:RoleInstructionName):RoleInstructionDocument 
 }
 
 export function readRoleInstructionDocument(role:string,name:RoleInstructionName):RoleInstructionDocument|null {
-  if(!isRoleInstructionName(name) || !hasRoleInstructionFiles(role))return null;
+  if(!isRoleInstructionName(name) || !hasRoleInstructionFiles(role) || (name==="VOICE.md" && role!=="secretary"))return null;
   const home=roleHome(role);
-  const value=document(name==="AGENTS.md"?home.agents:path.join(home.dir,name),name);
+  const file=name==="AGENTS.md"?home.agents:path.join(home.dir,name);
+  if(!fs.existsSync(file))return null;
+  const value=document(file,name);
   return name==="AGENTS.md"&&home.usesSharedAgents?{...value,shared:true}:value;
 }
 
@@ -66,25 +66,6 @@ function replaceRoleInstruction(file:string,text:string,beforeWrite:()=>void=()=
 
 export class RoleInstructionConflict extends Error {}
 export class RoleInstructionInvalid extends Error {}
-const voiceOpen="<!-- taskflow:voice-only -->";
-const voiceClose="<!-- /taskflow:voice-only -->";
-const workerSeparator="<!-- taskflow:voice-worker -->";
-function projectSecretarySystem(system:string):{preamble:string;voiceOnly?:string;voiceWorkerSuffix?:string} {
-  const opening=system.indexOf(voiceOpen), closing=system.indexOf(voiceClose);
-  if(opening===-1 && closing===-1) {
-    if(system.includes(workerSeparator)) throw new RoleInstructionInvalid("Секция воркера допустима только внутри голосовой секции.");
-    return {preamble:system};
-  }
-  const match=/\r?\n<!-- taskflow:voice-only -->\r?\n([\s\S]+?)\r?\n<!-- \/taskflow:voice-only -->(?:\r?\n)?$/.exec(system);
-  if(!match || !match[1].trim() || opening!==system.lastIndexOf(voiceOpen) || closing!==system.lastIndexOf(voiceClose))
-    throw new RoleInstructionInvalid("В SYSTEM.md нужна одна непустая голосовая секция в самом конце, с обеими метками на отдельных строках.");
-  const preamble=system.slice(0,match.index);
-  if(!system.includes(workerSeparator)) return {preamble,voiceOnly:match[1]};
-  const parts=/^([\s\S]+?)\r?\n<!-- taskflow:voice-worker -->\r?\n([\s\S]+)$/.exec(match[1]);
-  if(!parts || !parts[1].trim() || !parts[2].trim() || system.indexOf(workerSeparator)!==system.lastIndexOf(workerSeparator))
-    throw new RoleInstructionInvalid("Метка воркера должна стоять на отдельной строке между двумя непустыми голосовыми секциями.");
-  return {preamble,voiceOnly:parts[1],voiceWorkerSuffix:parts[2]};
-}
 const goalOpen="<!-- taskflow:goal-only -->";
 const goalClose="<!-- /taskflow:goal-only -->";
 
@@ -95,15 +76,22 @@ function projectGoalSection(system:string,goal:boolean,source:RoleInstructionNam
   if(opening===-1&&closing===-1)return {preamble:system};
   const match=/(?:^|(\r?\n\r?\n))<!-- taskflow:goal-only -->\r?\n([\s\S]+?)\r?\n<!-- \/taskflow:goal-only -->((?:\r?\n)*)$/.exec(system);
   if(!match||!match[2].trim()||opening!==system.lastIndexOf(goalOpen)||closing!==system.lastIndexOf(goalClose))
-    throw new RoleInstructionInvalid("В "+source+" нужна одна непустая секция цели в конце (в SYSTEM.md перед голосовой секцией), с обеими метками на отдельных строках.");
+    throw new RoleInstructionInvalid("В "+source+" нужна одна непустая секция цели в конце, с обеими метками на отдельных строках.");
   const base=system.slice(0,match.index),goalOnly=match[2],trailing=match[3];
   return {preamble:base+(goal?(match[1]??"")+goalOnly:"")+trailing,goalOnly};
 }
-function projectRoleSystem(role:string,system:string,goal:boolean){
-  const voice=role==="secretary"?projectSecretarySystem(system):{preamble:system};
-  if([voice.voiceOnly,voice.voiceWorkerSuffix].some(value=>value?.includes(goalOpen)||value?.includes(goalClose)))
-    throw new RoleInstructionInvalid("Секция цели не может находиться внутри голосовой секции.");
-  return {...voice,...projectGoalSection(voice.preamble,goal)};
+function projectRoleSystem(_role:string,system:string,goal:boolean){
+  if(/<!-- \/?taskflow:voice-(?:only|worker) -->/.test(system))
+    throw new RoleInstructionInvalid("Перенеси голосовые секции в VOICE.md.");
+  return projectGoalSection(system,goal);
+}
+/** Voice is a separate instruction context: shared role identity + voice only. */
+export function readVoiceFilePrompt(role:string){
+  if(role!=="secretary")throw new RoleInstructionInvalid("VOICE.md доступен только Помощнику.");
+  const identity=readRoleInstructionDocument(role,"ROLE.md"),voice=readRoleInstructionDocument(role,"VOICE.md");
+  if(!identity||!voice?.text.trim())throw new RoleInstructionInvalid("Не заполнен ROLE.md или VOICE.md.");
+  commitRoleInstructions([role+"/ROLE.md",role+"/VOICE.md"],"авто: правка голосовых инструкций");
+  return {role:identity,voice,text:[identity.text,voice.text].filter(Boolean).join("\n\n")};
 }
 
 export function writeRoleInstructionDocument(role:string,name:RoleInstructionName,text:string,revision:string):RoleInstructionDocument|null {
@@ -114,6 +102,7 @@ export function writeRoleInstructionDocument(role:string,name:RoleInstructionNam
     throw new RoleInstructionInvalid("Нужен текст UTF-8 размером до 512 КБ.");
   if(name==="SYSTEM.md") projectRoleSystem(role,text,false);
   if(name==="AGENTS.md") projectGoalSection(text,false,name);
+  if(name==="VOICE.md"&&!text.trim())throw new RoleInstructionInvalid("VOICE.md не может быть пустым.");
   if(text===before.text)return before;
   const home=roleHome(role);
   if (name==="AGENTS.md" && Boolean(before.shared)!==home.usesSharedAgents) throw new RoleInstructionConflict("Источник AGENTS.md изменился. Открой файл заново.");
@@ -139,13 +128,13 @@ export function readRoleFilePrompt(role:string,goal=false):RoleFilePrompt {
   const system=read("SYSTEM.md",home.system);
   const roleFile=read("ROLE.md",path.join(home.dir,"ROLE.md"));
   const agentsFile=home.usesSharedAgents?document(home.agents,"AGENTS.md").text:read("AGENTS.md",home.agents);
-  const {preamble,goalOnly:systemGoal,voiceOnly,voiceWorkerSuffix}=projectRoleSystem(role,system,goal);
+  const {preamble,goalOnly:systemGoal}=projectRoleSystem(role,system,goal);
   const {preamble:agents,goalOnly:agentsGoal}=projectGoalSection(agentsFile,goal,"AGENTS.md");
   if(systemGoal!==undefined&&agentsGoal!==undefined)throw new RoleInstructionInvalid("Секция цели должна находиться только в одном файле: SYSTEM.md или AGENTS.md.");
   const goalOnly=systemGoal??agentsGoal;
   const sections={preamble,role_file:roleFile,agents_file:agents};
   const text=[sections.preamble,sections.role_file,sections.agents_file].filter(Boolean).join("\n\n");
-  return {sections,text,...(goalOnly===undefined?{}:{goalOnly}),...(voiceOnly===undefined?{}:{voiceOnly}),...(voiceWorkerSuffix===undefined?{}:{voiceWorkerSuffix})};
+  return {sections,text,...(goalOnly===undefined?{}:{goalOnly})};
 }
 
 export function requireRoleFilePrompt(role:string,goal=false):RoleFilePrompt {

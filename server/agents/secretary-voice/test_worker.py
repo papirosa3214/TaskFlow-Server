@@ -1,3 +1,4 @@
+import json
 """Запуск: python3 -m unittest test_worker (из server/agents/secretary-voice)."""
 import os
 import unittest
@@ -45,27 +46,13 @@ class AssistantInstructionSourceTests(unittest.TestCase):
         self.assertEqual(agent.greeting, "fixture greeting")
 
 
-class WorkerSuffixTests(unittest.TestCase):
-    def test_missing_explicit_suffix_is_rejected(self):
-        for voice in sorted(worker.SECRETARY_VOICES):
-            with self.subTest(voice=voice), self.assertRaisesRegex(RuntimeError, "голосового воркера"):
-                worker.compose_worker_suffix(voice, {})
-
-    def test_new_bridge_replaces_only_the_static_paragraph_for_every_voice(self):
-        custom = "Первое правило.\nВторое правило."
+class VoiceConfigurationTests(unittest.TestCase):
+    def test_only_voice_configuration_data_is_appended(self):
         for voice in sorted(worker.SECRETARY_VOICES):
             with self.subTest(voice=voice):
-                suffix = worker.compose_worker_suffix(voice, {"worker_suffix": custom})
-                agent = worker.Assistant(owner_id="u1", instructions="snapshot", greeting="greeting",
-                                         instructions_suffix=suffix)
-                self.assertEqual(agent.instructions, "snapshot\n\n" +
-                                 worker.gender_instruction(voice) + "\n" + custom)
-                self.assertEqual(agent.greeting, "greeting")
-
-    def test_rejects_an_explicit_invalid_suffix(self):
-        for value in (None, {}, "", " \n "):
-            with self.subTest(value=value), self.assertRaisesRegex(RuntimeError, "голосового воркера"):
-                worker.compose_worker_suffix("Puck", {"worker_suffix": value})
+                context=worker.voice_configuration(voice)
+                self.assertEqual(json.loads(context)["voice"],voice)
+                self.assertEqual(json.loads(context)["event"],"voice_configuration")
 
 
 class PickVoiceTests(unittest.TestCase):

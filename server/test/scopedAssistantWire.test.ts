@@ -67,7 +67,7 @@ it.skipIf(process.platform!=="linux")("real ordinary chat sends scoped Pi tools 
   const library=Number(db.prepare("INSERT INTO journal_folders(parent_id,name,position,is_kb_root) VALUES(NULL,'TaskFlow Library',0,1)").run().lastInsertRowid);
   db.prepare("INSERT INTO journal_folders(parent_id,name,position) VALUES(?,'Knowledge Base',0)").run(library);
   const headers={authorization:"Bearer "+app.jwt.sign({id:"u1"})};
-  const created=await app.inject({method:"POST",url:"/api/threads/with-role",headers,payload:{role_id:"u-secretary"}});
+  const created=await app.inject({method:"POST",url:"/api/threads",headers,payload:{member_ids:["u-secretary"]}});
   expect(created.statusCode,created.body).toBe(200);
   const chat=created.json().chat.id;
   const settingsUrl="/api/threads/"+chat+"/operation-confirmation";

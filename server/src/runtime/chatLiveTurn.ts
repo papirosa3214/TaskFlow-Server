@@ -437,6 +437,7 @@ const MCP_TOOL_TITLES: Record<string, string> = {
   memory: "память",
   inspect: "осмотр состояния",
   call_role: "вызов роли",
+  delegate: "вызов роли",
   ask_user_question: "вопрос владельцу",
   plans: "планы",
   plan_read: "чтение плана",

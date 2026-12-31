@@ -3,7 +3,7 @@
 // passes the verified owner request, selected machine and canonical root.
 import {randomUUID} from "node:crypto";
 import db from "../db.js";
-import {ordinaryRoleThread} from "../lib/threadRoleAccess.js";
+import {assistantExecutionThread} from "../lib/threadRoleAccess.js";
 import {createQuestionRow,questionById,cancelQuestionRowIfOpen} from "../lib/chatQuestions.js";
 import {approveScope,createScopeProposal,scopeQuestion,type ScopeContext,type TreeSnapshot,type FileRule,type ScopeProposal} from "./changeScopePolicy.js";
 
@@ -24,7 +24,7 @@ export function assertScopeOwnerRequest(ctx:ScopeContext){
  // arbitrary message id. The original owner request must belong to this chat.
  const found=db.prepare(`SELECT u.id FROM chat_messages m JOIN users u ON u.id=m.from_user_id
  WHERE m.id=? AND m.chat_id=? AND u.type='human' AND u.role='owner'`).get(ctx.requestId,ctx.chatId) as {id:string}|undefined;
- if(!found || ctx.roleId!=="u-secretary" || !ordinaryRoleThread(ctx.chatId,ctx.roleId,found.id))
+ if(!found || ctx.roleId!=="u-secretary" || !assistantExecutionThread(ctx.chatId,ctx.roleId,found.id))
   throw Error("Согласование доступно только по исходному поручению владельца в треде Помощника.");
 }
 export function requestScopeApproval(ctx:ScopeContext,goal:string,rules:FileRule[],snapshot:TreeSnapshot,related:boolean,stageDir?:string){

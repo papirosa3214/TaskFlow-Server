@@ -100,7 +100,7 @@ const WRITE_TOOLS = new Set([
   "taskflow_plan_edit", "taskflow_plan_propose", "taskflow_plan_approve", "taskflow_plan_proposal_decide",
   "taskflow_plan_ops", "taskflow_plan_request", "taskflow_plan_from_subtasks", "taskflow_subtask_add",
   "taskflow_subtask_work", "taskflow_subtask_done", "taskflow_work_plan", "taskflow_restart_own_slot",
-  "taskflow_chat_send", "taskflow_chat_reply", "taskflow_chat_open_branch", "taskflow_chat_close",
+  "taskflow_chat_send", "taskflow_chat_reply", "taskflow_chat_close",
   "taskflow_notify", "taskflow_notify_owner", "taskflow_notify_owner_urgent", "taskflow_ask_owner",
   "taskflow_ask_user_question", "taskflow_delegate", "taskflow_consult", "taskflow_review_result",
   "taskflow_review_code", "taskflow_integration_call", "taskflow_project_run", "taskflow_archive",

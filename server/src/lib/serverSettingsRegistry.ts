@@ -316,7 +316,7 @@ export const SERVER_SETTINGS: readonly ServerSetting[] = [
 
   { key: "delegation_arbiter_enabled", label: "Арбитр подготовки делегирования", group: "чаты", kind: "bool", default: DEFAULTS.delegation_arbiter_enabled,
     description: "Проверяет смысл поручения и согласованность плана перед вызовом роли или ветки. Выключено — отдельная смысловая проверка и требование плана не выполняются. Права инструментов, ограничения вызовов и подтверждения защищённых операций остаются.",
-    applies_to: ["runtime/delegationGuard.ts", "runtime/roleCallTool.ts", "runtime/secretaryVoiceBranch.ts"] },
+    applies_to: ["runtime/delegationGuard.ts", "runtime/roleCallTool.ts"] },
   { key: "voice_delegate_only", label: "Голос: поручения текстовому Помощнику", group: "чаты", kind: "bool", default: DEFAULTS.voice_delegate_only,
     description: "Голосовой собеседник передаёт поручения текстовому Помощнику в отдельную ветку, оставляя только передачу поручения, служебный список и чтение локальной сводки зрения. Исходный текстовый каталог и права не меняются.",
     applies_to: ["lib/secretaryVoiceTools.ts"] },

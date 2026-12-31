@@ -1,13 +1,15 @@
 // Only the authenticated owner route changes this preference. Default on;
 // lack of a record or a DB error is never a grant of unattended execution.
 import db from "../db.js";
+import {assistantVoiceBranchParent} from "../lib/threadRoleAccess.js";
 import {cancelQuestionRowIfOpen} from "../lib/chatQuestions.js";
 import {cancelQuestionWait} from "../lib/questionWait.js";
 
 export function operationConfirmation(chatId:string):boolean{
  try{
   if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_operation_confirmation'").get())return true;
-  const row=db.prepare("SELECT enabled FROM chat_operation_confirmation WHERE chat_id=?").get(chatId) as {enabled:number}|undefined;
+  const source=assistantVoiceBranchParent(chatId,"u-secretary")??chatId;
+  const row=db.prepare("SELECT enabled FROM chat_operation_confirmation WHERE chat_id=?").get(source) as {enabled:number}|undefined;
   return row?.enabled!==0;
  }catch{return true;}
 }

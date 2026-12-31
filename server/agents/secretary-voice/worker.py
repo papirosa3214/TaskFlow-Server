@@ -144,8 +144,8 @@ async def lookup_via_api(path: str, socket_path: str, owner_id: str, text: str =
 # по готовности сам подаётся в разговор отдельной репликой.
 QUICK_ANSWER_SECONDS = 3.0
 BACKGROUND_ACK = (
-    "Запрос «{label}» принят и выполняется в фоне. Прямо сейчас одной короткой фразой "
-    "скажи владельцу (в своём роде), что запрос принят и запущен, и спроси, есть ли что-то ещё. "
+    "Запрос «{label}» ожидает квитанцию сервера. Прямо сейчас одной короткой фразой "
+    "скажи владельцу, что запрос ещё подтверждается; не утверждай, что работа запущена. "
     "Итог придёт сам отдельным сообщением — повторно этот инструмент не вызывай."
 )
 BACKGROUND_RESULT = (
@@ -165,6 +165,8 @@ class BackgroundRunner:
         self._delivery: asyncio.Task | None = None
         self._closed = False
         self.socket_path: str | None = None
+        self.owner_id: str | None = None
+        self.chat_id: str | None = None
         self.watch_interval = 0.4
         self._watching: set[str] = set()
         self._watch_tasks: set[asyncio.Task] = set()
@@ -257,12 +259,12 @@ class BackgroundRunner:
         task.add_done_callback(finished)
 
     async def _fetch_job(self, question_id: str) -> dict:
-        if not self.socket_path:
+        if not self.socket_path or not self.owner_id or not self.chat_id:
             return {"terminal": False, "status": "unknown", "spoken_text": ""}
         connector = aiohttp.UnixConnector(path=self.socket_path)
         try:
             async with aiohttp.ClientSession(connector=connector, timeout=aiohttp.ClientTimeout(total=10)) as http:
-                async with http.get("http://localhost/secretary/voice-job", params={"question_id": question_id}) as resp:
+                async with http.get("http://localhost/secretary/voice-job", params={"question_id": question_id,"owner_id":self.owner_id,"chat_id":self.chat_id}) as resp:
                     if resp.status != 200:
                         return {"terminal": False, "status": "error", "spoken_text": ""}
                     body = await resp.json()
@@ -272,11 +274,20 @@ class BackgroundRunner:
 
     async def _watch_loop(self, label: str, question_id: str) -> None:
         delivered = False
+        asked: set[str] = set()
         try:
             while not self._closed:
                 job = self.fetch_job(question_id)
                 if asyncio.iscoroutine(job):
                     job = await job
+                if isinstance(job, dict) and not job.get("terminal") and job.get("status") in {"awaiting_input", "awaiting_approval"}:
+                    clarification_id = str(job.get("clarification_id") or "")
+                    if clarification_id and clarification_id not in asked:
+                        asked.add(clarification_id)
+                        detail = str(job.get("spoken_text") or "")
+                        self.pending.append(("Поручение ждёт уточнения", f"Поручение не завершено. question_id={question_id}; {detail}"))
+                        if not self._closed and self.session is not None and (self._delivery is None or self._delivery.done()):
+                            self._delivery = asyncio.create_task(self._deliver())
                 if isinstance(job, dict) and job.get("terminal"):
                     if not delivered:
                         spoken = job.get("spoken_text")
@@ -309,7 +320,12 @@ async def conversation_via_api(socket_path: str, owner_id: str, chat_id: str) ->
         async with http.post("http://localhost/secretary/conversation", json={"owner_id": owner_id, "chat_id": chat_id}) as response:
             if response.status != 200:
                 raise RuntimeError("Не удалось загрузить исходный чат")
-            return (await response.json())["messages"]
+            data=await response.json()
+            messages=data["messages"]
+            delegates=data.get("delegations",[])
+            if delegates:
+                messages=[*messages,{"role":"assistant","text":json.dumps({"event":"delegations_restored","jobs":delegates},ensure_ascii=False),"delegations":delegates}]
+            return messages
 
 
 async def transcript_via_api(socket_path: str, owner_id: str, chat_id: str, room: str, item_id: str, role: str, text: str, occurred_at_ms: int | None = None) -> None:
@@ -485,7 +501,7 @@ async def shared_tools_via_api(socket_path: str, owner_id: str, runner: Backgrou
                     await agent.update_tools([build(item) for item in body["tools"]])
                 text = body.get("result", "")
                 qid = question_id_of(text if isinstance(text, str) else "")
-                if qid and runner is not None:
+                if qid and runner is not None and spec["name"] == "taskflow_delegate":
                     runner.watch_job(spec["name"], qid)
                 return text
             return f"Инструмент отказал: {body.get('error', 'неизвестная ошибка')}"
@@ -665,6 +681,8 @@ async def entrypoint(ctx: JobContext) -> None:
     runner = BackgroundRunner()
     runner.session = session
     runner.socket_path = cfg.taskflow_socket_path
+    runner.owner_id = owner.identity
+    runner.chat_id = chat_id
     ctx.add_shutdown_callback(runner.close)
     initial_context = context_from_messages(history)
     initial_ids.update(item.id for item in initial_context.items)
@@ -683,6 +701,10 @@ async def entrypoint(ctx: JobContext) -> None:
     logger.info("Голосовой каталог: %s", ", ".join(tool.id for tool in shared))
     await session.start(agent=agent, room=ctx.room,
                         room_options=room_io.RoomOptions(video_input=True, participant_identity=owner.identity))
+    for message in history:
+        for delegation in message.get("delegations",[]):
+            if not delegation.get("terminal") and delegation.get("question_id"):
+                runner.watch_job(delegation.get("recipient_name","Поручение"),delegation["question_id"])
 
     # Separate local machine-vision context. The camera is owner-controlled;
     # neither the voice model nor this watcher starts or reads its media.

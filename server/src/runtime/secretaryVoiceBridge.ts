@@ -18,7 +18,7 @@ import { submitOwnerTaskText } from "../lib/ownerDraft.js";
 import { lookupTaskDetails, roleLoadNow, voiceToolManifest, runVoiceTool, closeVoiceTools, closeAllVoiceTools } from "../lib/secretaryVoiceTools.js";
 import { sendSummaryToSecretaryChat } from "../lib/secretaryTaskSummary.js";
 import { registerVoiceCall, clearVoiceCall } from "../lib/voiceCallRegistry.js";
-import { readVoiceJob } from "./secretaryVoiceBranch.js";
+import { readRoleCallStatus,listRoleCallStatuses } from "./roleCallStatus.js";
 import {readVisionSnapshot} from "./visionSnapshotTool.js";
 
 function voiceInstructionEntry(blockId: string, scope: string, source: string, text: string) {
@@ -86,9 +86,11 @@ export async function startSecretaryVoiceBridge(app: FastifyInstance, socketPath
       send(200, { instructions, greeting, manifest, worker_suffix:workerSuffix }); return;
     }
     if (req.method === "GET" && new URL(req.url || "/", "http://localhost").pathname === "/secretary/voice-job") {
-      const questionId = new URL(req.url!, "http://localhost").searchParams.get("question_id");
+      const query = new URL(req.url!, "http://localhost").searchParams;
+      const questionId=query.get("question_id"),ownerId=query.get("owner_id")||"",chatId=query.get("chat_id")||"";
       if (!questionId) { send(400, { error: "нужен question_id" }); return; }
-      send(200, readVoiceJob(questionId));
+      try { assertVoiceChat(ownerId,chatId);send(200,readRoleCallStatus(chatId,questionId)); }
+      catch {send(403,{error:"поручение не доступно в текущем чате"});}
       return;
     }
     if (req.method === "GET" && new URL(req.url || "/", "http://localhost").pathname === "/secretary/tools") {
@@ -131,7 +133,7 @@ export async function startSecretaryVoiceBridge(app: FastifyInstance, socketPath
           catch { send(403,{error:"нет доступа к исходному чату"}); return; }
         }
       }
-      if (req.url === "/secretary/conversation") { send(200,{messages:voiceChatContext(owner.id,chatId!),execution_mode:chatExecutionMode(chatId)}); return; }
+      if (req.url === "/secretary/conversation") { send(200,{messages:voiceChatContext(owner.id,chatId!),delegations:listRoleCallStatuses(chatId!),execution_mode:chatExecutionMode(chatId)}); return; }
       if (req.url === "/secretary/transcript") {
         if (!["user","assistant"].includes(body.role) || typeof body.event_id!=="string" || !body.event_id || typeof body.text!=="string" || !body.text.trim() || body.text.length>100000) {
           send(400,{error:"неверная расшифровка"}); return;

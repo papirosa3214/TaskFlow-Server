@@ -8,6 +8,8 @@ import db from "../db.js";
 import { isOwner } from "../access.js";
 import {getSetting} from "./serverSettings.js";
 import {assertVoiceChat} from "./secretaryVoiceConversation.js";
+import type {RoleCallRunner} from "../runtime/roleCallTool.js";
+import { roleCallTargets } from "../roleRouting.js";
 import { roleTitle } from "../roleRouting.js";
 import { buildRoleToolCatalog, installNativeToolCore } from "../runtime/roleToolCatalog.js";
 import { secretaryThings3Tools } from "../runtime/secretaryThings3Tools.js";
@@ -140,8 +142,8 @@ export async function closeAllVoiceTools() {
   await Promise.allSettled(pending.map(async value => (await value).close()));
 }
 
-const VOICE_DELEGATION_TOOLS = new Set(["taskflow_chat_open_branch","taskflow_tools","taskflow_vision_snapshot"]);
-async function voiceCatalog(ownerId: string, context: VoiceContext = {}) {
+const VOICE_DELEGATION_TOOLS = new Set(["taskflow_delegate","taskflow_delegate_steer","taskflow_delegate_status","taskflow_tools","taskflow_vision_snapshot"]);
+async function voiceCatalog(ownerId: string, context: VoiceContext = {},runner?:RoleCallRunner) {
   const delegateOnly=getSetting("voice_delegate_only");
   const adapters = delegateOnly
     ? {tools:[] as any[],active:[] as string[],close:async()=>{}}
@@ -149,7 +151,7 @@ async function voiceCatalog(ownerId: string, context: VoiceContext = {}) {
   const catalog = buildRoleToolCatalog(
     {role: "secretary", mode: "work", runId: keyFor(ownerId, context),
       executionMode: chatExecutionMode(context.chatId, context.messageId),
-      chatId: context.chatId, messageId: context.messageId},
+      chatId: context.chatId, messageId: context.messageId,roleCallActor:ownerId,roleCallRunner:runner},
     delegateOnly ? [] : [...adapters.tools, ...secretaryThings3Tools({role: "secretary", chatId: context.chatId, messageId: context.messageId})],
   );
   let active: string[] = [];
@@ -157,7 +159,7 @@ async function voiceCatalog(ownerId: string, context: VoiceContext = {}) {
     getActiveToolNames: () => active,
     setActiveToolsByName: (names: string[]) => { active = [...new Set([...names, ...adapters.active])]; adapters.active = active; },
   }, catalog);
-  return {catalog, active: () => active,delegateOnly};
+  return {catalog,active: () => active,delegateOnly};
 }
 
 // Gemini Live не поддерживает произвольные JSON-объекты: только такие поля
@@ -207,10 +209,14 @@ function manifestFor(session: Awaited<ReturnType<typeof voiceCatalog>>) {
   return session.catalog.customTools.filter(tool => session.delegateOnly ? VOICE_DELEGATION_TOOLS.has(tool.name) : active.has(tool.name) && tool.name !== "taskflow")
     .map(tool => {
       const parameters=plainVoiceSchema(tool.parameters);
-      if(session.delegateOnly&&tool.name==="taskflow_chat_open_branch"){
+      if(tool.name==="taskflow_delegate"){
         // The text Assistant inherits its configured model, not a model chosen by voice.
         delete parameters.properties?.model;
-        return {name:tool.name,description:"Передать поручение владельца текстовому Помощнику в отдельную ветку и получить подтверждение принятия. "+tool.description,parameters};
+        delete parameters.properties?.thinkingLevel;
+        delete parameters.properties?.external;
+        parameters.required=[...new Set([...(parameters.required??[]),"role"])];
+        parameters.properties.role.enum=roleCallTargets("").map(r=>r.role_key);
+        return {name:tool.name,description:"Передать поручение владельца выбранной доступной роли. Названную роль не подменять; без явного выбора — secretary. "+tool.description,parameters};
       }
       if(session.delegateOnly&&tool.name==="taskflow_tools")
         return {name:tool.name,description:"Список доступных инструментов голосового режима. Новые инструменты не подключает.",parameters:{type:"object",properties:{}}};
@@ -221,21 +227,19 @@ export async function voiceToolManifest(ownerId = "u-secretary", context: VoiceC
   if (!isOwner(ownerId)) throw new Error("только владелец");
   return manifestFor(await voiceCatalog(ownerId, context));
 }
-export async function runVoiceTool(ownerId: string, name: string, args: unknown, context: VoiceContext = {}) {
+export async function runVoiceTool(ownerId: string, name: string, args: unknown, context: VoiceContext = {},runner?:RoleCallRunner) {
   if (!isOwner(ownerId)) throw new Error("только владелец");
-  if(getSetting("voice_delegate_only")){
-    if(!VOICE_DELEGATION_TOOLS.has(name))throw new Error("Передай поручение текстовому Помощнику через taskflow_chat_open_branch.");
-    if(name==="taskflow_chat_open_branch"){
-      assertVoiceChat(ownerId,context.chatId);
-      if(args&&typeof args==="object"&&Object.hasOwn(args,"model"))throw new Error("Голосовой режим использует модель текстового Помощника; model не передавай.");
-    }
+  if(getSetting("voice_delegate_only")&&!VOICE_DELEGATION_TOOLS.has(name))throw new Error("Передай поручение через taskflow_delegate.");
+  if(name==="taskflow_delegate"||name==="taskflow_delegate_steer"||name==="taskflow_delegate_status"){
+    assertVoiceChat(ownerId,context.chatId);
+    if(args&&typeof args==="object"&&(Object.hasOwn(args,"model")||Object.hasOwn(args,"thinkingLevel")||Object.hasOwn(args,"external")))throw new Error("Голос не меняет параметры моделей.");
   }
   // Voice transcripts are archived separately, so a preceding text-message ID
   // is not the source of the new spoken request. The branch creates its own
   // visible brief in the parent and preserves the selected text model.
-  const sourceContext=getSetting("voice_delegate_only")&&name==="taskflow_chat_open_branch"
+  const sourceContext=name==="taskflow_delegate"
     ? {...context,messageId:undefined} : context;
-  const session = await voiceCatalog(ownerId, sourceContext);
+  const session = await voiceCatalog(ownerId, sourceContext,runner);
   if(session.delegateOnly&&name==="taskflow_tools"){
     const tools=manifestFor(session);
     return {ok:true,result:JSON.stringify({activated:tools.map(t=>t.name)}),tools};
@@ -244,5 +248,6 @@ export async function runVoiceTool(ownerId: string, name: string, args: unknown,
   if (!tool) throw new Error("Неизвестный инструмент. Используй отдельные инструменты и taskflow_tools.");
   const result = await tool.execute(context.callId ?? randomUUID(), decodeVoiceArguments(tool.parameters, args));
   const text = (result?.content ?? []).map((part: any) => part?.text ?? "").join("\n");
-  return {ok: true, result: text, ...(name === "taskflow_tools" ? {tools: manifestFor(session)} : {})};
+  const resultText=name==="taskflow_delegate"&&result?.details?.started?JSON.stringify({...result.details,accepted:true,spoken_text:text}):name==="taskflow_delegate_status"&&(result?.details?.question_id||Array.isArray(result?.details?.jobs))?JSON.stringify(result.details):text;
+  return {ok: true, result: resultText, ...(name === "taskflow_tools" ? {tools: manifestFor(session)} : {})};
 }

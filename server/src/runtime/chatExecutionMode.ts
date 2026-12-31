@@ -50,7 +50,7 @@ const CARD_CATALOG_OPERATIONS = new Set([
 ]);
 const CHAT_ONLY_OPERATIONS = new Set([
  "taskflow_work_item_submit","taskflow_checklist_state","taskflow_ask_user_question",
- "taskflow_delegate","taskflow_delegate_steer","taskflow_task_proposal",
+ "taskflow_delegate","taskflow_delegate_steer","taskflow_delegate_status","taskflow_task_proposal",
  "taskflow_work_start","taskflow_review_result","taskflow_review_code","taskflow_restart_own_slot",
 ]);
 /**
@@ -67,7 +67,7 @@ const CHAT_ONLY_OPERATIONS = new Set([
  */
 export const CARD_FORBIDDEN_OPERATIONS = new Set([
  "taskflow_thread_send","taskflow_chat_read",
- "taskflow_delegate","taskflow_delegate_steer",
+ "taskflow_delegate","taskflow_delegate_steer","taskflow_delegate_status",
  "taskflow_ask_user_question",
 ]);
 export function contextToolAllowed(name:string,context:{role:string;taskId?:string;subtaskId?:string;executionMode?:ChatExecutionMode}):boolean {

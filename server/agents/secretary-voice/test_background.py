@@ -47,7 +47,7 @@ class BackgroundRunnerTest(unittest.IsolatedAsyncioTestCase):
             return "задача заведена"
 
         answer = await runner.run("постановка задачи", work)
-        self.assertIn("принят и выполняется в фоне", answer)
+        self.assertIn("ожидает квитанцию сервера", answer)
         runner.session.generate_reply.assert_not_called()
         await asyncio.sleep(0.3)
         runner.session.generate_reply.assert_called_once()
@@ -81,6 +81,20 @@ class BackgroundRunnerTest(unittest.IsolatedAsyncioTestCase):
         runner.watch_job("ветка", "q1")
         await asyncio.sleep(0.05)
         self.assertEqual(list(runner.pending), [("ветка", "План: встреча в 12.")])
+
+    async def test_watch_job_reports_clarification_once_and_waits_for_terminal(self):
+        runner = BackgroundRunner()
+        runner.session = FakeIdleSession()
+        runner.watch_interval = 0
+        question = {"terminal": False, "status": "awaiting_input", "clarification_id": "c1", "spoken_text": "Какая база?"}
+        reads = iter([question, question, {"terminal": False, "status": "working"}, {"terminal": True, "status": "answered", "spoken_text": "Итог готов"}])
+        runner.fetch_job = lambda _id: next(reads)
+        runner.watch_job("Поручение", "q1")
+        await asyncio.sleep(0.05)
+        self.assertEqual(len(runner.pending), 2)
+        self.assertIn("q1", runner.pending[0][1])
+        self.assertIn("Какая база?", runner.pending[0][1])
+        self.assertEqual(runner.pending[1], ("Поручение", "Итог готов"))
 
     async def test_close_releases_watchers_but_keeps_started_work(self):
         runner = BackgroundRunner(quick_seconds=0.001)

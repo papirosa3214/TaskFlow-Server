@@ -1,11 +1,10 @@
 import {saveVoiceTranscript,endVoiceCall,VoiceCallAccessError} from "../lib/secretaryVoiceCalls.js";
-import { readRoleFilePrompt, RoleInstructionInvalid } from "./roleFilePrompt.js";
+import { readVoiceFilePrompt, RoleInstructionInvalid } from "./roleFilePrompt.js";
 import {chatExecutionMode} from "./chatExecutionMode.js";
 import { assertVoiceChat, voiceChatContext, saveVoiceMessage, voiceSummaryText } from "../lib/secretaryVoiceConversation.js";
 import { createHash, randomUUID } from "node:crypto";
 import { createUtf8StreamDecoder } from "../lib/utf8Stream.js";
 import { NonTaskInputError } from "../lib/taskPreparation.js";
-import { composeLayer } from "../lib/roleContextResolver.js";
 // Закрытый канал Python-воркера к живому серверу. Никаких TCP-маршрутов
 // или постоянных api_token: только Unix socket владельца процесса (0600).
 import type { FastifyInstance } from "fastify";
@@ -56,34 +55,16 @@ export async function startSecretaryVoiceBridge(app: FastifyInstance, socketPath
       const chatId = query.get("chat_id"), ownerId=query.get("owner_id");
       if (chatId) {try {assertVoiceChat(ownerId || "",chatId);} catch {send(403,{error:"нет доступа к исходному чату"});return;}}
       const role = "secretary";
-      let files:ReturnType<typeof readRoleFilePrompt>;
-      try { files=readRoleFilePrompt(role); }
+      let files:ReturnType<typeof readVoiceFilePrompt>;
+      try { files=readVoiceFilePrompt(role); }
       catch(error) {
         if(error instanceof RoleInstructionInvalid){send(422,{error:error.message});return;}
         app.log.error({err:error},"не прочитаны инструкции голосового Помощника");
         send(500,{error:"не удалось прочитать инструкции"});return;
       }
-      const greetingBlock = composeLayer(role, "secretary.greeting");
-      const greeting = greetingBlock?.effective ?? "";
-      const voice=files.voiceOnly;
-      const workerSuffix=files.voiceWorkerSuffix;
-      if(!voice || !workerSuffix){send(422,{error:"В SYSTEM.md Помощника нужны обе явные голосовые секции: voice-only и voice-worker."});return;}
-      const instructions = files.text + "\n\n" + voice;
-      const manifest = [
-        ...([
-          ["SYSTEM.md", files.sections.preamble],
-          ["ROLE.md", files.sections.role_file],
-          ["AGENTS.md", files.sections.agents_file],
-        ] as const).filter(([, text]) => Boolean(text)).map(([name, text]) =>
-          voiceInstructionEntry(name, "role_file", `roles/${role}/${name}`, text)),
-        voiceInstructionEntry("SYSTEM.md#voice-only", "role_file", `roles/${role}/SYSTEM.md`, voice),
-        voiceInstructionEntry("SYSTEM.md#voice-worker", "role_file", `roles/${role}/SYSTEM.md`, workerSuffix),
-        ...(greetingBlock && greeting ? [{
-          ...voiceInstructionEntry("secretary.greeting", greetingBlock.source, greetingBlock.origin.ref, greeting),
-          version: greetingBlock.source === "command_default" ? greetingBlock.commandVersion : greetingBlock.version,
-        }] : []),
-      ];
-      send(200, { instructions, greeting, manifest, worker_suffix:workerSuffix }); return;
+      const manifest=[voiceInstructionEntry("ROLE.md","role_file","roles/secretary/ROLE.md",files.role.text),
+        voiceInstructionEntry("VOICE.md","role_file","roles/secretary/VOICE.md",files.voice.text)];
+      send(200,{instructions:files.text,manifest});return;
     }
     if (req.method === "GET" && new URL(req.url || "/", "http://localhost").pathname === "/secretary/voice-job") {
       const query = new URL(req.url!, "http://localhost").searchParams;

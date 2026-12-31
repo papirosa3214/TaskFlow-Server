@@ -12,8 +12,6 @@ export const INSTRUCTION_DEFAULTS: Record<string, string> = {
   "chat.followup": "",
   "secretary.chat": "",
   "secretary.summary": "",
-  "secretary.voice": "",
-  "secretary.greeting": "",
   "task.documentation": "Перед работой поищи похожее в документации (taskflow_kb_search).",
   "task.knowledge": "",
   "mcp.initialize": "",

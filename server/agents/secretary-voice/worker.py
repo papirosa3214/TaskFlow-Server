@@ -93,12 +93,8 @@ def pick_voice(attributes: dict[str, str]) -> str:
 MALE_VOICES = frozenset({"Puck", "Charon", "Fenrir", "Orus"})
 
 
-def gender_instruction(voice: str) -> str:
-    if voice in MALE_VOICES:
-        return ("Ты говоришь мужским голосом: о себе всегда в мужском роде "
-                "(«я понял», «я принял», «я запустил»), никогда в женском.")
-    return ("Ты говоришь женским голосом: о себе всегда в женском роде "
-            "(«я поняла», «я приняла», «я запустила»), никогда в мужском.")
+def voice_configuration(voice: str) -> str:
+    return json.dumps({"event":"voice_configuration","voice":voice,"gender":"male" if voice in MALE_VOICES else "female"},ensure_ascii=False)
 
 
 async def create_task_via_api(text: str, socket_path: str, owner_id: str, chat_id: str | None = None) -> dict:
@@ -143,15 +139,8 @@ async def lookup_via_api(path: str, socket_path: str, owner_id: str, text: str =
 # «принято, выполняется», говорит это владельцу и продолжает разговор, а итог
 # по готовности сам подаётся в разговор отдельной репликой.
 QUICK_ANSWER_SECONDS = 3.0
-BACKGROUND_ACK = (
-    "Запрос «{label}» ожидает квитанцию сервера. Прямо сейчас одной короткой фразой "
-    "скажи владельцу, что запрос ещё подтверждается; не утверждай, что работа запущена. "
-    "Итог придёт сам отдельным сообщением — повторно этот инструмент не вызывай."
-)
-BACKGROUND_RESULT = (
-    "Пришёл результат фонового запроса «{label}». Коротко и по делу сообщи владельцу итог; "
-    "если он сейчас говорит о другом, сначала одной фразой предупреди, что пришёл ответ. Данные: {result}"
-)
+def background_event(kind: str, label: str, result: str | None = None) -> str:
+    return json.dumps({"event":kind,"label":label,**({"result":result} if result is not None else {})},ensure_ascii=False)
 
 
 class BackgroundRunner:
@@ -184,7 +173,7 @@ class BackgroundRunner:
             raise
         self._track(label, job)
         logger.info("инструмент «%s» ушёл в фон", label)
-        return BACKGROUND_ACK.format(label=label)
+        return background_event("tool_pending",label)
 
     def _track(self, label: str, job: asyncio.Future) -> None:
         self.jobs.add(job)
@@ -224,7 +213,7 @@ class BackgroundRunner:
                 await asyncio.sleep(0.05)
                 continue
             label, result = self.pending[0]
-            instructions = BACKGROUND_RESULT.format(label=label, result=result)
+            instructions = background_event("tool_result",label,result)
             try:
                 speech = session.generate_reply(instructions=instructions)
                 await speech
@@ -285,7 +274,7 @@ class BackgroundRunner:
                     if clarification_id and clarification_id not in asked:
                         asked.add(clarification_id)
                         detail = str(job.get("spoken_text") or "")
-                        self.pending.append(("Поручение ждёт уточнения", f"Поручение не завершено. question_id={question_id}; {detail}"))
+                        self.pending.append(("clarification", json.dumps({"event":"clarification_pending","question_id":question_id,"status":job.get("status"),"text":detail},ensure_ascii=False)))
                         if not self._closed and self.session is not None and (self._delivery is None or self._delivery.done()):
                             self._delivery = asyncio.create_task(self._deliver())
                 if isinstance(job, dict) and job.get("terminal"):
@@ -510,15 +499,6 @@ async def shared_tools_via_api(socket_path: str, owner_id: str, runner: Backgrou
     return [build(spec) for spec in specs]
 
 
-def worker_suffix_from_snapshot(snapshot: dict) -> str:
-    suffix = snapshot.get("worker_suffix")
-    if not isinstance(suffix, str) or not suffix.strip():
-        raise RuntimeError("Неверный формат правил голосового воркера")
-    return suffix
-
-
-def compose_worker_suffix(voice: str, snapshot: dict) -> str:
-    return gender_instruction(voice) + "\n" + worker_suffix_from_snapshot(snapshot)
 
 
 async def instructions_via_api(socket_path: str, owner_id: str | None = None, chat_id: str | None = None) -> dict:
@@ -528,14 +508,13 @@ async def instructions_via_api(socket_path: str, owner_id: str | None = None, ch
             if response.status != 200:
                 raise RuntimeError("Не удалось получить инструкции Помощника владельца")
             body = await response.json()
-            if not isinstance(body.get("instructions"), str) or not isinstance(body.get("greeting"), str):
+            if not isinstance(body.get("instructions"), str) or not body["instructions"].strip():
                 raise RuntimeError("Неверный формат инструкций Помощника владельца")
-            worker_suffix_from_snapshot(body)
             return body
 
 
 class Assistant(Agent):
-    def __init__(self, owner_id: str, instructions: str, greeting: str = "поздоровайся коротко и спроси, чем помочь", tools: list | None = None, runner: BackgroundRunner | None = None, instructions_suffix: str = "", chat_ctx: llm.ChatContext | None = None, chat_id: str | None = None) -> None:
+    def __init__(self, owner_id: str, instructions: str, greeting: str = '{"event":"call_started","resumed":false}', tools: list | None = None, runner: BackgroundRunner | None = None, instructions_suffix: str = "", chat_ctx: llm.ChatContext | None = None, chat_id: str | None = None) -> None:
         super().__init__(instructions=instructions + ("\n\n" + instructions_suffix if instructions_suffix else ""), tools=tools or [], chat_ctx=chat_ctx)
         self.owner_id = owner_id
         self.chat_id = chat_id
@@ -686,7 +665,7 @@ async def entrypoint(ctx: JobContext) -> None:
     ctx.add_shutdown_callback(runner.close)
     initial_context = context_from_messages(history)
     initial_ids.update(item.id for item in initial_context.items)
-    agent = Assistant(owner_id=owner.identity, instructions=snapshot["instructions"], greeting=("Продолжи разговор из истории чата. Коротко скажи, что голос подключён; не повторяй прежние ответы." if history else snapshot["greeting"]), runner=runner, chat_ctx=initial_context, chat_id=chat_id, instructions_suffix=compose_worker_suffix(voice, snapshot))
+    agent = Assistant(owner_id=owner.identity, instructions=snapshot["instructions"], greeting=json.dumps({"event":"call_started","resumed":bool(history)}), runner=runner, chat_ctx=initial_context, chat_id=chat_id, instructions_suffix=voice_configuration(voice))
     async def close_tools():
         connector = aiohttp.UnixConnector(path=cfg.taskflow_socket_path)
         try:

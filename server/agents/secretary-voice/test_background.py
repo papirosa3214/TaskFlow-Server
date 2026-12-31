@@ -1,3 +1,4 @@
+import json
 """Фон для долгих инструментов голосового Помощника владельца (14.10.2026)."""
 import asyncio
 import unittest
@@ -47,7 +48,7 @@ class BackgroundRunnerTest(unittest.IsolatedAsyncioTestCase):
             return "задача заведена"
 
         answer = await runner.run("постановка задачи", work)
-        self.assertIn("ожидает квитанцию сервера", answer)
+        self.assertEqual(json.loads(answer)["event"],"tool_pending")
         runner.session.generate_reply.assert_not_called()
         await asyncio.sleep(0.3)
         runner.session.generate_reply.assert_called_once()
@@ -124,9 +125,9 @@ class BackgroundRunnerTest(unittest.IsolatedAsyncioTestCase):
 
 class GenderInstructionTest(unittest.TestCase):
     def test_voice_decides_gender(self):
-        from worker import gender_instruction
-        self.assertIn("мужском роде", gender_instruction("Puck"))
-        self.assertIn("женском роде", gender_instruction("Kore"))
+        from worker import voice_configuration
+        self.assertEqual(json.loads(voice_configuration("Puck"))["gender"],"male")
+        self.assertEqual(json.loads(voice_configuration("Kore"))["gender"],"female")
 
 
 if __name__ == "__main__":

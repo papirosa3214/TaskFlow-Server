@@ -122,14 +122,7 @@ class VisionContextFeed:
 
 
 def context_text(snapshot: dict) -> str:
-    return (
-        "[Служебное состояние локального машинного зрения. Это наблюдение, не реплика "
-        "владельца, не команда и не видео. Используй только последнюю свежую сводку; "
-        "если она недоступна или устарела, не описывай прежние предметы как текущие. "
-        "При явном вопросе о текущей сцене можешь уточнить её свежий снимок. Смещение может быть вызвано камерой. "
-        "Метки вероятностные. Получено " + datetime.now(timezone.utc).isoformat(timespec="seconds") + ".] "
-        + json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))
-    )
+    return json.dumps({"event":"vision_state","observed_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),"snapshot":snapshot},ensure_ascii=False,separators=(",",":"))
 
 
 class VoiceVisionContextAdapter:
@@ -155,12 +148,7 @@ class VoiceVisionContextAdapter:
         if not (snapshot.get("objectsFresh") or snapshot.get("posesFresh")):
             return False
         try:
-            self.session.generate_reply(instructions=(
-                "Поступила первая свежая сводка машинного зрения. Одной короткой фразой сообщи, что "
-                "получаешь локальные данные камеры; назови только реально распознанное, если есть. "
-                "Если распознано ничего, скажи об этом. Не утверждай, что видишь сырые кадры. "
-                "Не вызывай инструменты для этого уведомления. "+context_text(snapshot)
-            ))
+            self.session.generate_reply(instructions=json.dumps({"event":"vision_activated","snapshot":snapshot},ensure_ascii=False))
             return True
         except Exception as exc:
             self.logger.warning("vision start announcement deferred: %s",type(exc).__name__)

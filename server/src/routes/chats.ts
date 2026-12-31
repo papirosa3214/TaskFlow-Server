@@ -6,9 +6,8 @@ import {RemoteThreadConflict} from "../runtime/remoteThreadState.js";
 import {hasTwoThreadParticipants} from "../lib/threadRoleAccess.js";
 import {linkScopeAnswerMessage} from "../runtime/changeScopeApprovalStore.js";
 import { resumeFactoryRunWithAnswer } from "../runtime/factoryQuestions.js";
-import { draftGoalIntake, GOAL_FIELDS } from "../lib/goalPlanDraft.js";
 import { blockedChatModelRequest, withChatModelRequestScope } from "../runtime/chatModelRequests.js";
-import { chatGoalForOwnerTurn, chatGoalView, ChatGoalConflict, createChatGoal, dismissChatGoal, goalQuestionAnswered, goalStillOpen, latestChatGoal, pauseChatGoalForFreshSession, publishChatGoal, resumeChatGoal, waitForGoalIntake, goalPreparation, setGoalPreparation, activateApprovedGoal, pauseGoalPreparation } from "../runtime/chatGoals.js";
+import { chatGoalForOwnerTurn, chatGoalView, ChatGoalConflict, createChatGoal, dismissChatGoal, goalQuestionAnswered, goalStillOpen, latestChatGoal, pauseChatGoalForFreshSession, publishChatGoal, resumeChatGoal } from "../runtime/chatGoals.js";
 import { backgroundOutputWasRead } from "../runtime/backgroundOutputAck.js";
 import { assessRequiredClarification } from "../lib/chatRequiredClarification.js";
 import { assignedChatWorkspace, type ChatWorkspaceDir } from "../lib/chatWorkspace.js";
@@ -152,7 +151,7 @@ import { deliverAnswer } from "../lib/questionWait.js";
 import { isHermesApproval, forwardHermesApproval } from "../runtime/hermesApprovalQuestions.js";
 import { isT3Approval, forwardT3Approval } from "../runtime/t3ApprovalQuestions.js";
 import { resolveServerChatAnswer } from "../lib/serverChatAnswer.js";
-import { approvedGoalDraft, goalClarificationAnswers, goalClarificationID, isGoalDraftApproval, holdsClarifiedTurn, isBareLocalEventRequest, isBarePlaceRanking, isServerClarification, clarifiedChatRequest, serverClarificationPlainAnswer, storeChatClarification } from "../lib/chatGeoClarification.js";
+import { goalClarificationID, isGoalDraftApproval, holdsClarifiedTurn, isBareLocalEventRequest, isBarePlaceRanking, isServerClarification, clarifiedChatRequest, serverClarificationPlainAnswer, storeChatClarification } from "../lib/chatGeoClarification.js";
 import { answerFolderSearch, beginFolderSearch, folderSearchPlainAnswer, parseFolderSearch } from "../lib/chatFolderSearch.js";
 import { alertByQuestion } from "../runtime/visorStore.js";
 import { answerVisorQuestion } from "../runtime/taskflowVisor.js";
@@ -3500,7 +3499,7 @@ async function postChatMessage(req: any, reply: any, opts: PostMessageOpts = {})
       db.prepare("UPDATE chat_messages SET execution_mode=? WHERE id=?").run(executionMode,id);
       if(goalRoleID) acceptedGoal=resumeId
         ? resumeChatGoal({chatId,roleId:goalRoleID,goalId:resumeId,messageId:id})
-        : createChatGoal({id,chatId,roleId:goalRoleID,text,replaces,serverPlan:true});
+        : createChatGoal({id,chatId,roleId:goalRoleID,text,replaces});
       if(isOwner(req.userId)&&!senderRole&&!chat.task_id)snapshotChatPreferences(id,chatId,chatModelChoice(req.body?.model));
       if(outstanding && ["pending","picked"].includes(outstanding.status)){
         pickDurableDelivery(outstanding.id);completeDurableDelivery(outstanding.id,true);
@@ -4385,68 +4384,10 @@ async function deliverAgentReplyInner(args:DeliverAgentReplyInput):Promise<strin
     ? chatGoalForOwnerTurn(chatId,roleUserId) : null;
   if (nativeHermes && !fromOwner) return null;
   const ordinaryOpenThread = () => Boolean(db.prepare("SELECT 1 FROM chats WHERE id=? AND (SELECT COUNT(*) FROM chat_members WHERE chat_id=chats.id)=2 AND room_kind IS NULL AND closed_at IS NULL AND archived_at IS NULL").get(chatId));
-  const prep=goal && goalPreparation(goal.id);
-  if(fileChat && goal && prep && prep.phase!=="work"){
-    if(!ordinaryOpenThread() || isRoleAuthor(trigger.from_user_id))return null;
-    if(goal.status==="waiting" && goal.question_id && questionById(goal.question_id)?.status==="open")return null;
-    const generation=currentChatGeneration(chatId,roleUserId);
-    const stillCurrent=()=> {
-      const current=latestChatGoal(chatId);
-      return generation===currentChatGeneration(chatId,roleUserId) && current?.id===goal.id && current.status==="active" &&
-        ordinaryOpenThread() && isMember(chatId,roleUserId) &&
-        !!db.prepare("SELECT 1 FROM chat_messages WHERE id=? AND chat_id=?").get(trigger.id,chatId);
-    };
-    if(!stillCurrent())return null;
-    const approved=approvedGoalDraft(chatId,roleUserId,goal.id);
-    if(approved && prep.phase==="plan"){
-      if(!activateApprovedGoal(goal,approved)){
-        pauseGoalPreparation(chatId,goal.id,"Не начал работу: в чате уже есть другой незавершённый чек-лист.");
-        return null;
-      }
-    }else{
-      const clarification=goalClarificationAnswers(chatId,roleUserId,goal.id);
-      let draft=await draftGoalIntake(goal.text,clarification,prep.research);
-      if(!stillCurrent())return null;
-      if(draft.research && !prep.research){
-        if(!setGoalPreparation(goal,"deep_research"))return null;
-        // Nested research uses Plan's actual read-only tool restrictions, not
-        // standalone deep_research's wider catalogue. No execution tools.
-        let research:string;
-        try{
-          const reply=await startChatRun({chatId,role,roleId:roleUserId,mode:"plan",
-            prompt:"Исследование внутри цели. Ничего не меняй. Ответь на исследовательский вопрос фактами со ссылками; если доказательств нет, так и скажи. "+
-              JSON.stringify({goal:goal.text,clarification,question:draft.research}),
-          });
-          research=reply.text.trim();
-        }catch{
-          pauseGoalPreparation(chatId,goal.id,"Исследование не завершилось. Работу не начал; цель можно продолжить.");
-          return null;
-        }
-        if(!stillCurrent())return null;
-        if(!research || !setGoalPreparation(goal,"plan",research.slice(0,6000))){
-          pauseGoalPreparation(chatId,goal.id,"Нет результата исследования. Работу не начал.");
-          return null;
-        }
-        draft=await draftGoalIntake(goal.text,clarification,research.slice(0,6000));
-        if(!stillCurrent())return null;
-      }else if(prep.phase==="deep_research"){
-        if(!setGoalPreparation(goal,"plan"))return null;
-      }
-      const missing=GOAL_FIELDS.filter(key=>draft.fields[key]===null);
-      if(!missing.length && !draft.steps.length){
-        pauseGoalPreparation(chatId,goal.id,"Не смог подготовить проверяемый план. Работа не началась; цель можно продолжить.");
-        return null;
-      }
-      const question=db.transaction(()=>{
-        const row=storeChatClarification(chatId,roleUserId,trigger.id,missing.length?"goal-contract":"goal-approval",false,goal.id,
-          missing.length?{fields:missing}:{draft});
-        waitForGoalIntake(chatId,roleUserId,goal.id,row.messageId);
-        return row;
-      })();
-      if(question.fresh)broadcastToUsers(memberIds(chatId),{type:"chat:new",message:loadChatMessage(question.messageId)});
-      return question.messageId;
-    }
-  }
+  // Goal mode goes directly to the role; its own questions can pause the goal.
+  // Legacy questions remain answerable, but no server-side draft or approval
+  // of a checklist is a prerequisite to executing an authorized goal.
+  if(goal?.status==="waiting" && goal.question_id && questionById(goal.question_id)?.status==="open")return null;
   const intakeEligible = fileChat && fromOwner && !isRoleAuthor(trigger.from_user_id) &&
     (!args.mode || args.mode==="work") && !goal && !args.chatOnly && !args.batchMessageIds?.length &&
     !triggerFiles && !trigger.task_id && ordinaryOpenThread();

@@ -150,7 +150,6 @@ export function readRoleFilePrompt(role:string,goal=false):RoleFilePrompt {
 
 export function requireRoleFilePrompt(role:string,goal=false):RoleFilePrompt {
   const files=readRoleFilePrompt(role,goal);
-  if(goal && files.goalOnly===undefined) throw new RoleInstructionInvalid("Нет явной секции правил цели в SYSTEM.md или AGENTS.md. Добавьте секцию taskflow:goal-only в редакторе инструкций.");
   return files;
 }
 

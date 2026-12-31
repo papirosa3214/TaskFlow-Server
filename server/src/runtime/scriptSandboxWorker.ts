@@ -22,6 +22,7 @@ interface SandboxInit {
   args: Record<string, unknown>;
   timeoutMs: number;
   memoryMb: number;
+  codeMode?:boolean;
 }
 
 interface CallMessage {
@@ -84,6 +85,12 @@ globalThis.pipeline = async (items, fn) => {
   for (let index = 0; index < items.length; index++) results.push(await fn(items[index], index));
   return results;
 };
+`;
+
+const CODE_PRELUDE = String.raw`
+"use strict";
+globalThis.tools = Object.freeze({call: async (name,args={}) =>
+  JSON.parse(await __hostCall("call",JSON.stringify({name,args}))) });
 `;
 
 const HARDEN = String.raw`
@@ -249,7 +256,7 @@ async function runScript(): Promise<unknown> {
   ctx.setProp(ctx.global, "__hostCall", hostFn);
   hostFn.dispose();
 
-  const prelude = ctx.evalCode(PRELUDE, "prelude.js", { type: "global" });
+  const prelude = ctx.evalCode(init.codeMode?CODE_PRELUDE:PRELUDE, "prelude.js", { type: "global" });
   if (prelude.error) throw new Error(formatHandle(ctx, prelude.error));
   prelude.value.dispose();
 

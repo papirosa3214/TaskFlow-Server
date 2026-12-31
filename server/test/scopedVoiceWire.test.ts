@@ -1,11 +1,11 @@
 import {execFileSync} from "node:child_process";
 import {mkdir,mkdtemp,realpath,rm,writeFile} from "node:fs/promises";
 import {join} from "node:path";
-import {tmpdir} from "node:os";
+// Linux workspace fixture uses the existing permitted test root.
 import {expect,it,vi} from "vitest";
 
 it.skipIf(process.platform!=="linux")("actual owner voice delegate uses native Pi tools without the legacy hub",async()=>{
- const root=await realpath(await mkdtemp(join(tmpdir(),"tf-source-wire-")));
+ const root=await realpath(await mkdtemp(join("/tmp","tf-source-wire-")));
  const roleDir=join(root,"roles","secretary"), projects=join(root,"projects"), project=join(projects,"fixture");
  await Promise.all([mkdir(roleDir,{recursive:true}),mkdir(projects,{recursive:true})]);
  const origin=join(root,"origin");await mkdir(origin);
@@ -48,6 +48,7 @@ it.skipIf(process.platform!=="linux")("actual owner voice delegate uses native P
   const tool=(name:string,args:unknown)=>({tool_calls:[{index:0,id:"fixture_"+step,type:"function",function:{name,arguments:JSON.stringify(args)}}]});
   let delta;
   if(voiceQuestion&&step===1)delta=tool("taskflow_ask_user_question",{questions:[{question:"Which database?",options:[{label:"Knowledge"},{label:"Notes"}]}]});
+  else if(voiceWire&&!voiceQuestion&&step===1)delta=tool("taskflow_script",{operation:"code",intent:"Проверяю доступные функции",source:"return {type:typeof tools.call};"});
   else if(voiceWire)delta={content:"Voice fixture result"};
   else if(step===1)delta=sessionOnly?tool("write",{path:name,content:"search-marker\n"}):tool("read",{path:name});
   else if(step===2)delta=tool("bash",{command:"sed -i s/search-marker/replaced/ "+name});
@@ -62,7 +63,7 @@ it.skipIf(process.platform!=="linux")("actual owner voice delegate uses native P
   else if(step===8)delta={content:answer};
   else throw new Error("Unexpected request");
   const event={id:"synthetic-"+step,object:"chat.completion.chunk",created:1,model:body.model,
-   choices:[{index:0,delta,finish_reason:voiceQuestion&&step===1?"tool_calls":voiceWire?"stop":step<8?"tool_calls":"stop"}]};
+   choices:[{index:0,delta,finish_reason:voiceWire&&step===1?"tool_calls":voiceWire?"stop":step<8?"tool_calls":"stop"}]};
   return new Response("data: "+JSON.stringify(event)+"\n\ndata: [DONE]\n\n",{headers:{"content-type":"text/event-stream"}});
  });
  vi.stubGlobal("fetch",stub);
@@ -90,9 +91,10 @@ it.skipIf(process.platform!=="linux")("actual owner voice delegate uses native P
    const result=await delegate.execute("voice-wire",{role:"secretary",question:"Voice fixture: inspect current file"});
    await pendingRoleCallRuns();
    expect(readRoleCallStatus(chat,result.details.question_id)).toMatchObject({terminal:true,status:"answered",spoken_text:"Voice fixture result"});
-   expect(seen).toHaveLength(1);
+   expect(seen).toHaveLength(2);
+   expect(JSON.parse(seen[1].messages.findLast((m:any)=>m.role==="tool").content)).toMatchObject({result:{type:"function"},calls:0});
    const names=seen[0].tools.map((m:any)=>m.function.name);
-   for(const name of ["read","grep","bash","taskflow_integration_call","taskflow_doc_write"])expect(names).toContain(name);
+   for(const name of ["read","grep","bash","taskflow_integration_call","taskflow_doc_write","taskflow_script"])expect(names).toContain(name);
    expect(names.some((n:string)=>["taskflow","taskflow_do","taskflow_delegate","taskflow_call_role","taskflow_tools","taskflow_batch"].includes(n))).toBe(false);
    voiceQuestion=true;seen.length=0;
    const ownerContext={actor:"u1",role:"secretary",mode:"work",runId:"voice-wire-followup",chatId:chat};

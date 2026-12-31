@@ -94,25 +94,40 @@ export function createScriptSandboxDriver(options: ScriptSandboxOptions): Factor
   const timeoutMs = clamp(options.timeoutMs ?? DEFAULT_TIMEOUT_MS, 100, 24 * 60 * 60 * 1000);
   const memoryMb = clamp(options.memoryMb ?? DEFAULT_MEMORY_MB, 1, 1024);
 
-  return async ({ args, api }) => {
-    const handlers = apiHandlers(api);
-    return await new Promise<unknown>((resolve, reject) => {
+  return async ({ args, api }) => runSandbox(options.source,args,apiHandlers(api),{timeoutMs,memoryMb});
+}
+
+type SandboxHandler = (payload: Record<string, unknown>) => unknown;
+type SandboxRunOptions = {timeoutMs:number;memoryMb:number;codeMode?:boolean;signal?:AbortSignal};
+export function runCodeSandbox(source:string,call:SandboxHandler,signal?:AbortSignal):Promise<unknown> {
+  return runSandbox(source,{}, {call},{timeoutMs:30_000,memoryMb:32,codeMode:true,signal});
+}
+
+/** One QuickJS worker transport. Factory clocks pause on long human/agent
+ * steps; Code Mode is read-only and has a hard wall-clock and call budget. */
+function runSandbox(source:string,args:Record<string,unknown>,handlers:Record<string,SandboxHandler>,options:SandboxRunOptions):Promise<unknown>{
+    const {timeoutMs,memoryMb,codeMode=false,signal}=options;
+    signal?.throwIfAborted();
+    return new Promise<unknown>((resolve, reject) => {
       // execArgv наследуется от родителя: в vitest это его загрузчик, в dist
       // ничего дополнительно не нужно (Node 22+ стирает типы .ts сам).
       const worker = new Worker(sandboxWorkerUrl(), {
-        workerData: { source: options.source, args, timeoutMs, memoryMb },
+        workerData: { source, args, timeoutMs, memoryMb, codeMode },
       });
       let settled = false;
       // Жёсткий таймаут считает только исполнение песочницы: на время вызовов
       // шагов (agent, ask) часы останавливаются, иначе ожидание ответа съедает
       // бюджет и убивает живой worker.
       let hardTimer: ReturnType<typeof setTimeout> | null = null;
-      let remainingMs = timeoutMs + HARD_TIMEOUT_GRACE_MS;
+      let remainingMs = timeoutMs + (codeMode?0:HARD_TIMEOUT_GRACE_MS);
       let timerStartedAt = 0;
       let pendingCalls = 0;
+      let calls=0,totalBytes=0;
+      const abort=()=>finish(reject,signal?.reason??Error("Скрипт отменён"));
       const finish = (settle: (value: unknown) => void, value: unknown): void => {
         if (settled) return;
         settled = true;
+        signal?.removeEventListener("abort",abort);
         if (hardTimer) clearTimeout(hardTimer);
         hardTimer = null;
         void worker.terminate().catch(() => undefined);
@@ -128,7 +143,7 @@ export function createScriptSandboxDriver(options: ScriptSandboxOptions): Factor
         hardTimer.unref?.();
       };
       const pauseTimer = (): void => {
-        if (!hardTimer) return;
+        if (codeMode || !hardTimer) return;
         clearTimeout(hardTimer);
         hardTimer = null;
         remainingMs = Math.max(0, remainingMs - (Date.now() - timerStartedAt));
@@ -138,12 +153,18 @@ export function createScriptSandboxDriver(options: ScriptSandboxOptions): Factor
         if (pendingCalls === 0 && !settled) armTimer();
       };
       armTimer();
+      signal?.addEventListener("abort",abort,{once:true});
+      if(signal?.aborted) abort();
 
       worker.on("message", (message: WorkerMessage) => {
+        if(settled)return;
         if (message.type === "call") {
+          if(codeMode && (++calls>30 || pendingCalls>=4 || Buffer.byteLength(message.payload)>16_384)){
+            finish(reject,Error("Превышен лимит вызовов или аргументов Code Mode"));return;
+          }
           pendingCalls += 1;
           pauseTimer();
-          const handler = handlers[message.name];
+          const handler = Object.hasOwn(handlers,message.name)?handlers[message.name]:undefined;
           if (!handler) {
             worker.postMessage({
               type: "reply",
@@ -165,12 +186,11 @@ export function createScriptSandboxDriver(options: ScriptSandboxOptions): Factor
             .then(
               (result) => {
                 if (settled) return;
-                worker.postMessage({
-                  type: "reply",
-                  id: message.id,
-                  ok: true,
-                  result: JSON.stringify(result === undefined ? null : result),
-                });
+                const serialized=JSON.stringify(result??null);
+                if(codeMode && (Buffer.byteLength(serialized)>65_536 || (totalBytes+=Buffer.byteLength(serialized))>512_000)){
+                  finish(reject,Error("Превышен лимит промежуточного вывода Code Mode"));return;
+                }
+                worker.postMessage({type:"reply",id:message.id,ok:true,result:serialized});
                 releaseCall();
               },
               (error: unknown) => {
@@ -185,6 +205,9 @@ export function createScriptSandboxDriver(options: ScriptSandboxOptions): Factor
           return;
         }
         if (message.type === "done") {
+          if(codeMode && Buffer.byteLength(message.result)>8192){
+            finish(reject,Error("Превышен лимит итогового вывода Code Mode: верни компактную выборку"));return;
+          }
           let result: unknown = null;
           try {
             result = JSON.parse(message.result);
@@ -201,5 +224,4 @@ export function createScriptSandboxDriver(options: ScriptSandboxOptions): Factor
         if (!settled) finish(reject, new Error(`песочница завершилась с кодом ${code}`));
       });
     });
-  };
 }

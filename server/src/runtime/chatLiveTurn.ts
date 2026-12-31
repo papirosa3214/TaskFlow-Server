@@ -270,7 +270,7 @@ function clip(text: string): string {
 /** The gateway is transport; display the operation it actually invokes.
  * Keep the outer toolCallId so completion still closes this exact step. */
 export function presentedToolCall(tool:string,args:unknown):{tool:string;args:unknown}{
- if(tool===ASSISTANT_SCRIPT)return {tool,args:{operation:scriptOperation(args)}};
+ if(tool===ASSISTANT_SCRIPT)return {tool,args:{operation:scriptOperation(args),...(toolIntent(args)?{[TOOL_INTENT_FIELD]:toolIntent(args)}:{})}};
  if(!args || typeof args!=="object")return {tool,args};
  const a=args as Record<string,unknown>;
  // Фраза роли лежит снаружи вызова шлюза — переносим её во внутренние аргументы.
@@ -312,7 +312,7 @@ function gatewayResult(result:unknown):{ok?:boolean;data?:{state?:string}}|null{
  *  шаблон поиска. Сервер интерпретирует только аргументы — подпись
  *  действия («Читает», «Выполняет») выбирает клиент по имени инструмента. */
 export function stepDetail(tool: string, args: unknown): string | null {
-  if(tool===ASSISTANT_SCRIPT) return scriptLabel(args);
+  if(tool===ASSISTANT_SCRIPT) {const intent=toolIntent(args);return intent?TOOL_INTENT_MARK+clip(redactSecrets(intent)):scriptLabel(args);}
   if (!args || typeof args !== "object") return null;
   // Фраза от самой роли (`intent`) — главная подпись шага; разделитель в начале
   // говорит клиенту, что это живая фраза, а не путь или команда.

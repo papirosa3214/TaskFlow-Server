@@ -124,15 +124,30 @@ export class T3Adapter {
     return {threadId:this.key("thread", requestId), userMessageId:this.key("first-message", requestId)};
   }
 
+  /** Native T3 v0.1.16 project setting wins over its server default.
+   * Never accept a permission mode from an agent or launch payload. */
+  private async launchRuntimeMode(projectId: string, signal?: AbortSignal) {
+    const config = object(await this.transport.call("server.getConfig", {}, signal));
+    const settings = object(config.settings ?? {});
+    const overrides = object(settings.projectSettingsOverrides ?? {});
+    const project = object(overrides[projectId] ?? {});
+    const mode = project.defaultRuntimeMode ?? settings.defaultRuntimeMode;
+    if (typeof mode !== "string" || !["approval-required", "auto-accept-edits", "auto", "full-access"].includes(mode)) {
+      throw new T3Error(503, "Native T3 permission mode is unavailable; check T3 settings");
+    }
+    return mode;
+  }
+
   async launch(input: LaunchInput, signal?: AbortSignal, creationSource:"mobile"|"server"="mobile") {
     const {threadId,userMessageId} = this.launchIdentity(input.requestId);
+    const runtimeMode = await this.launchRuntimeMode(input.projectId, signal);
     const result = object(await this.transport.call("orchestration.launchThread", {
       commandId: this.key("launch", input.requestId),
       creationSource, threadId,
       projectId: input.projectId,
       title: input.title,
       modelSelection: { instanceId: input.providerInstanceId, model: input.model },
-      runtimeMode: "approval-required",
+      runtimeMode,
       interactionMode: "default",
       workspaceStrategy: input.worktreePath === undefined
         ? { type: "root" }
@@ -143,12 +158,15 @@ export class T3Adapter {
     return { ...result, hostId: this.host.id, projection: visibleProjection(result.projection) };
   }
 
-  send(threadId: string, requestId: string, text: string, signal?: AbortSignal) {
+  messageIdentity(threadId: string, requestId: string) {
+    return {commandId:this.key("send", threadId, requestId), messageId:this.key("message", threadId, requestId)};
+  }
+
+  send(threadId: string, requestId: string, text: string, signal?: AbortSignal, creationSource:"mobile"|"server"="mobile") {
     return this.transport.call(dispatch, {
       type: "message.dispatch",
-      createdBy: "user", creationSource: "mobile",
-      commandId: this.key("send", threadId, requestId),
-      messageId: this.key("message", threadId, requestId),
+      createdBy: "user", creationSource,
+      ...this.messageIdentity(threadId, requestId),
       threadId, text, attachments: [],
       dispatchMode: { type: "queue_after_active" },
     }, signal);

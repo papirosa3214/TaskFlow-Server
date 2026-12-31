@@ -41,6 +41,8 @@ async function stubT3(id: string, stalledRpc?: string, approvalId="request-a") {
   const ticket = `fixture-ticket-${id}`;
   const bearer = `fixture-session-${id}`;
   let loseLaunchReply = false;
+  let defaultRuntimeMode: string | undefined = "approval-required";
+  let projectMode: string | undefined;
   let closedSockets = 0;
   let approvalStatus = "pending";
   let approvalPrompt = "fixture command";
@@ -112,7 +114,7 @@ async function stubT3(id: string, stalledRpc?: string, approvalId="request-a") {
       const succeed = (value: unknown) => send({ _tag: "Exit", exit: { _tag: "Success", value } });
       if (frame.tag === stalledRpc) return;
       if (frame.tag === "server.getConfig") {
-        return succeed({ providers: [{ instanceId: "codex", driver: "codex", enabled: true, installed: true,
+        return succeed({ settings: {defaultRuntimeMode, projectSettingsOverrides: projectMode === undefined ? {} : {"project-a": {defaultRuntimeMode: projectMode}}}, providers: [{ instanceId: "codex", driver: "codex", enabled: true, installed: true,
           auth: { secret: "private-fixture" }, models: [{ slug: "fixture-model", name: "Fixture model" }, {slug:"fixture-other",name:"Other"}] },
           {instanceId:"pi",driver:"pi",enabled:true,installed:true,models:[{slug:"fixture-pi",name:"Pi"}]},
           {instanceId:"disabled",driver:"pi",enabled:false,installed:true,models:[{slug:"fixture-pi",name:"Pi"}]}] });
@@ -168,7 +170,7 @@ async function stubT3(id: string, stalledRpc?: string, approvalId="request-a") {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
   return {
-    host, calls, receipts, clearApproval:()=>{approvalStatus="resolved";}, setActive:(v:boolean)=>{activeRun=v;}, setBackground:(v:boolean)=>{background=v;}, setArchived:(v:boolean)=>{archived=v;}, loseNextConfigure:()=>{loseConfigureReply=true;}, changeApprovalPrompt: (prompt:string) => { approvalPrompt=prompt; }, loseNextLaunch: () => { loseLaunchReply = true; },
+    host, calls, receipts, setDefaultMode:(v:string|undefined)=>{defaultRuntimeMode=v;}, setProjectMode:(v:string|undefined)=>{projectMode=v;}, clearApproval:()=>{approvalStatus="resolved";}, setActive:(v:boolean)=>{activeRun=v;}, setBackground:(v:boolean)=>{background=v;}, setArchived:(v:boolean)=>{archived=v;}, loseNextConfigure:()=>{loseConfigureReply=true;}, changeApprovalPrompt: (prompt:string) => { approvalPrompt=prompt; }, loseNextLaunch: () => { loseLaunchReply = true; },
     applied: () => appliedCommands, openSockets: () => wss.clients.size, closedSockets: () => closedSockets,
   };
 }
@@ -193,14 +195,30 @@ describe("T3 Code v0.1.16 adapter", () => {
     await expect(new T3Adapter({ ...b.host, id: "wrong-host" }).shell()).rejects.toMatchObject({ status: 502 });
   });
 
+  it("uses the owner-native T3 default and project override without accepting agent-supplied mode", async () => {
+    const stub = await stubT3("host-a");
+    const api=new T3Adapter(stub.host);
+    stub.setDefaultMode("full-access");
+    await api.launch(launch);
+    expect(stub.calls.find(c=>c.tag==="orchestration.launchThread")?.payload.runtimeMode).toBe("full-access");
+    stub.setProjectMode("auto-accept-edits");
+    await api.launch({...launch,requestId:"project-mode", runtimeMode:"full-access"} as LaunchInput);
+    expect(stub.calls.filter(c=>c.tag==="orchestration.launchThread").at(-1)?.payload.runtimeMode).toBe("auto-accept-edits");
+    stub.setProjectMode(undefined);
+    stub.setDefaultMode(undefined);
+    await expect(api.launch({...launch,requestId:"unknown-mode"})).rejects.toMatchObject({status:503});
+    expect(stub.calls.filter(c=>c.tag==="orchestration.launchThread")).toHaveLength(2);
+  });
+
   it("reconciles an accepted launch after disconnect and retries messages with the same T3 receipt", async () => {
     const stub = await stubT3("host-a");
     stub.loseNextLaunch();
     await expect(new T3Adapter(stub.host).launch(launch)).rejects.toMatchObject({ status: 503 });
     const restarted = new T3Adapter(stub.host);
     const result = await restarted.launch(launch);
-    expect(stub.calls[0].payload).toEqual(stub.calls[1].payload);
-    expect(stub.calls[1].payload).toMatchObject({
+    const launches=stub.calls.filter(c=>c.tag==="orchestration.launchThread");
+    expect(launches[0].payload).toEqual(launches[1].payload);
+    expect(launches[1].payload).toMatchObject({
       threadId: result.threadId, creationSource:"mobile", runtimeMode: "approval-required",
       workspaceStrategy: { type: "existing_worktree", worktreePath: launch.worktreePath },
       modelSelection: { instanceId: launch.providerInstanceId, model: launch.model },

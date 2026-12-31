@@ -20,6 +20,7 @@ const TOKEN=Type.String({minLength:1,maxLength:512,pattern:"\\S"});
 const OFFSET=Type.Optional(Type.Integer({minimum:0,maximum:1_000_000}));
 export const T3_DELEGATE_SELECTION=Type.Object({hostId:TOKEN,projectId:TOKEN,providerInstanceId:TOKEN,model:TOKEN,title:Type.String({minLength:1,maxLength:180}),worktreePath:Type.Optional(Type.String({minLength:1,maxLength:4096}))});
 const operation="taskflow_delegate";
+const steerOperation="taskflow_delegate_steer";
 const storeScope=(ctx:Context)=>JSON.stringify(["t3-delegation",ctx.chatId]);
 const response=(value:unknown)=>({content:[{type:"text",text:JSON.stringify(value)}],details:value,
  ...(["failed","interrupted","cancelled","rolled_back","unknown"].includes(String(record(value).status))?{isError:true}:{})});
@@ -43,7 +44,7 @@ function apiFor(hostId:string){const host=configured().find(h=>h.id===hostId);if
 function page(values:unknown[],offset=0){return {items:values.slice(offset,offset+8),total:values.length,nextOffset:offset+8<values.length?offset+8:null};}
 function linkFor(ctx:Context,id:string):DelegationLink|undefined{
  const prior=toolRequestStore.get(ctx.actor,id);
- if(!prior||prior.scope!==storeScope(ctx)||![operation,"taskflow_t3_delegate"].includes(prior.operation))return undefined;
+ if(!prior||prior.scope!==storeScope(ctx)||![operation,"taskflow_t3_delegate",steerOperation].includes(prior.operation))return undefined;
  const data=record(prior.result);
  if(typeof data.threadId!=="string"||typeof data.hostId!=="string"||data.delegationId!==id||typeof data.userMessageId!=="string")return undefined;
  if(data.parentChatId!==undefined&&data.parentChatId!==ctx.chatId)return undefined;
@@ -64,14 +65,14 @@ export function explicitOwnerT3Selection(text:string,providerId:string,model:str
  return selects(["через","провайдер","провайдером","provider"],providerId)&&
    selects(["модель","модели","моделью","model"],model);
 }
-async function approveLaunch(ctx:Context,link:DelegationLink,input:LaunchInput,projectPath:string,signal:AbortSignal){
+async function approveLaunch(ctx:Context,link:DelegationLink,input:LaunchInput,projectPath:string,signal:AbortSignal,followUp=false){
  assertLaunch(ctx);signal.throwIfAborted();
  const source=db.prepare("SELECT text FROM chat_messages WHERE id=? AND chat_id=?").get(ctx.messageId,ctx.chatId) as {text:string}|undefined;
- if(!operationConfirmation(ctx.chatId)&&source&&explicitOwnerT3Selection(source.text,input.providerInstanceId,input.model))return true;
- const label="Разрешить делегирование";
+ if(!operationConfirmation(ctx.chatId)&&(followUp||source&&explicitOwnerT3Selection(source.text,input.providerInstanceId,input.model)))return true;
+ const label=followUp?"Отправить уточнение":"Разрешить делегирование";
  const payload:QuestionPayload={presentation:"composer",ownerOperation:true,questions:[{
-  header:"Делегирование",question:"Передать поручение внешнему агенту T3 Code?\n\nМашина: "+link.hostLabel+"\nПроект: "+projectPath+"\nМодель: "+link.providerInstanceId+" / "+link.model+"\nНазвание: "+input.title+"\nСтоимость этой модели T3 не сообщает. При запуске возможна тарификация провайдера.\n\n"+input.text,
-  options:[{label,description:"Запустить ровно это поручение."},{label:"Отклонить",description:"Не отправлять поручение."}],multiSelect:false,
+  header:"Делегирование",question:(followUp?"Продолжить работу в существующем треде T3 Code?":"Передать поручение внешнему агенту T3 Code?")+"\n\nМашина: "+link.hostLabel+"\nПроект: "+projectPath+"\nМодель: "+link.providerInstanceId+" / "+link.model+"\nНазвание: "+input.title+"\nСтоимость этой модели T3 не сообщает. При запуске возможна тарификация провайдера.\n\n"+input.text,
+  options:[{label,description:followUp?"Отправить текст в тот же тред.":"Запустить ровно это поручение."},{label:"Отклонить",description:"Не отправлять поручение."}],multiSelect:false,
  }],note:"Внешний агент исполняет задачу в T3 и использует его подтверждения; стоимость зависит от выбранного провайдера."};
  const q=createQuestionRow({chatId:ctx.chatId,roleId:ctx.actor,messageId:randomUUID(),payload});
  try{
@@ -90,6 +91,58 @@ async function approveLaunch(ctx:Context,link:DelegationLink,input:LaunchInput,p
   broadcastToUsers(roomAudience(ctx.chatId),liveResumeEvent({chatId:ctx.chatId,userId:ctx.actor,questionId:q.id,outcome:closed?"expired":"answered"}));
  }
 }
+/**
+ * Same public delegate_steer, same durable parent link, same native T3 thread.
+ * A follow-up is a new message/turn in that thread, not a second launch.
+ */
+export async function steerT3Delegation(ctx:Context,delegationId:string,text:string,signal=new AbortController().signal){
+ assertLaunch(ctx);signal.throwIfAborted();
+ if(!text.trim()||text.length>4000)throw Error("Уточнение T3 должно быть непустым, до 4000 символов.");
+ const previous=linkFor(ctx,delegationId);
+ if(!previous)throw Error("Связь с поручением не найдена в этом треде.");
+ const api=apiFor(previous.hostId);
+ const root=previous.rootDelegationId??previous.delegationId;
+ const id="t3:"+digest([ctx.chatId,ctx.messageId,root,text]);
+ const existing=toolRequestStore.get(ctx.actor,id);
+ if(existing){
+  if(existing.scope!==storeScope(ctx)||existing.operation!==steerOperation||!existing.result)throw Error("Исход отправки уточнения неизвестен; повтор запрещён.");
+  return response(existing.result);
+ }
+ const snapshot=await api.snapshot(previous.threadId,signal);
+ const thread=record(record(snapshot.projection).thread);
+ if(thread.id!==previous.threadId||thread.archivedAt!=null||thread.deletedAt!=null)throw Error("Исходный тред T3 недоступен.");
+ const {messageId}=api.messageIdentity(previous.threadId,id);
+ const link:DelegationLink={parentChatId:ctx.chatId,childThreadId:previous.threadId,rootDelegationId:root,
+  delegationId:id,hostId:previous.hostId,hostLabel:previous.hostLabel,threadId:previous.threadId,
+  userMessageId:messageId,providerInstanceId:previous.providerInstanceId,model:previous.model,title:previous.title};
+ // If the original T3 thread changed provider/model in its own UI, present
+ // the current selection rather than silently reverting or choosing one.
+ const selection=record(thread.modelSelection);
+ if(typeof selection.instanceId!=="string"||typeof selection.model!=="string"||selection.instanceId!==thread.providerInstanceId)throw Error("Текущая модель T3 не подтверждена.");
+ link.providerInstanceId=selection.instanceId;link.model=selection.model;
+ const input:LaunchInput={requestId:id,projectId:String(thread.projectId??""),title:link.title,providerInstanceId:link.providerInstanceId,model:link.model,text};
+ if(!await approveLaunch(ctx,link,input,String(thread.worktreePath??thread.projectId??""),signal,true))return response({status:"not_approved"});
+ assertLaunch(ctx);signal.throwIfAborted();
+ if(!toolRequestStore.begin({actor:ctx.actor,id,scope:storeScope(ctx),hash:digest([root,text]),operation:steerOperation,state:"running"}))throw Error("Уточнение уже зарегистрировано.");
+ const uncertain={...link,status:"unknown",notice:"Проверяй статус исходного треда; не повторяй отправку."};
+ toolRequestStore.finish(ctx.actor,id,"submitted",uncertain);
+ try{
+  await api.send(link.threadId,id,text,signal,"server");
+ }catch{
+  // Ambiguous ACK: no second dispatch. A native message/run may be visible.
+  try{
+   const fresh=await api.snapshot(link.threadId,signal);
+   const p=record(fresh.projection);
+   const view=delegationView(link,p);
+   if(view.runId){toolRequestStore.finish(ctx.actor,id,"succeeded",view);return response(view);}
+   if(!records(p.messages).some(m=>m.id===messageId&&m.threadId===link.threadId))return response(uncertain);
+  }catch{return response(uncertain);}
+ }
+ const accepted={...link,status:"queued",applied:true,notice:"Уточнение принято T3 в том же треде; выполнение не подтверждено."};
+ toolRequestStore.finish(ctx.actor,id,"succeeded",accepted);
+ return response(accepted);
+}
+
 async function watch(ctx:Context,api:T3Adapter,link:DelegationLink,signal:AbortSignal,onUpdate?:any){
  if(watching.has(link.delegationId))return response({...link,status:"observing",notice:"Делегирование уже отслеживается в исходном действии."});
  watching.add(link.delegationId);
@@ -133,10 +186,15 @@ function buildT3AssistantTools(ctx:Context,includeDelegation:boolean):Tool[]{
    const api=apiFor(link.hostId);
    if(args.wait===true&&ownerRequest(ctx)&&["work","goal","deep_research"].includes(ctx.mode))return watch(ctx,api,link,signal,onUpdate);
    const snapshot=await api.snapshot(link.threadId,signal);
-   return response(delegationView(link,record(snapshot.projection),args.offset));
+   const view=delegationView(link,record(snapshot.projection),args.offset);
+   const receipt=toolRequestStore.get(ctx.actor,args.delegationId);
+   if(!view.runId&&receipt?.operation===steerOperation&&record(receipt.result).status==="queued"){
+    return response({...view,status:"queued",notice:"T3 подтвердил отправку; выполнение ещё не подтверждено."});
+   }
+   return response(view);
   }};
  const delegate:Tool={name:operation,
-  description:"Исполнить внешнюю часть taskflow_delegate через настроенный T3. Передай одно ограниченное поручение отдельному реальному агенту T3 Code. Сначала taskflow_t3_discover: hostId, projectId, providerInstanceId, model. Отправляется только text; не передавай секреты/лишний контекст. Не выбирай возможно платную модель без согласия владельца. Точное согласование TaskFlow действует при включённых разрешениях; T3 сохраняет собственную approval-required политику. Дождись итога, затем используй его в ответе владельцу. Повтор того же задания не создаёт новый запуск; для статуса используй delegationId.",
+  description:"Исполнить внешнюю часть taskflow_delegate через настроенный T3. Передай одно ограниченное поручение отдельному реальному агенту T3 Code. Сначала taskflow_t3_discover: hostId, projectId, providerInstanceId, model. Отправляется только text; не передавай секреты/лишний контекст. Не выбирай возможно платную модель без согласия владельца. Точное согласование TaskFlow действует при включённых разрешениях; Режим разрешений наследуется из настроек T3 проекта/машины; модель его не задаёт. Дождись итога, затем используй его в ответе владельцу. Повтор того же задания не создаёт новый запуск; для статуса используй delegationId.",
   parameters:Type.Object({...T3_DELEGATE_SELECTION.properties,text:Type.String({minLength:1,maxLength:4000})}),
   async execute(_id,args,signal=new AbortController().signal,onUpdate){
    assertLaunch(ctx);signal.throwIfAborted();

@@ -51,7 +51,7 @@ authentication.
 Retain the same request ID, host and input when retrying a launch or send.
 The adapter supplies stable T3 command, thread and message IDs. T3's command
 receipts handle accepted retries. A live approval must still be pending in the
-specified thread. Starting a thread always requests `approval-required`.
+specified thread. Starting a thread reads the native T3 project permission override or server default; caller-supplied runtime modes are rejected. Unknown modes fail without launching.
 
 The owner-only configure route changes the selection in the same T3 thread using the native v0.1.16 `thread.model-selection.set` or `provider.switch` command. It accepts the displayed expected selection, checks current availability and idle state including background work and unanswered requests, and confirms only an authoritative post-command snapshot. An ambiguous acknowledgement is reconciled by reading; a repeat with the same selection does not dispatch again. It does not create an agent run, move a thread to another machine, change permissions, or reconstruct context. Cross-provider handoff carries a bounded portion of the conversation as T3 documents; the complete transcript remains visible. Existing shell/thread subscriptions are the source for list regrouping and the new selection.
 
@@ -81,7 +81,7 @@ The configured host opt-in enables external orchestration through
 The sole public launch operation is `taskflow_delegate`; the internal T3
 implementation is not separately registered. Old `taskflow_t3_delegate`
 receipts remain readable without executing the old tool name.
-`taskflow_t3_delegation_status` reads that exact linked result. Planning/continuation has no launch capability; other roles do not
+`taskflow_t3_delegation_status` reads that exact linked result. `taskflow_delegate_steer` accepts its delegationId as question_id and sends an idempotent native message to the same external thread, keeping the root delegation link and a separate exact follow-up receipt. It never launches a new thread. Planning/continuation has no launch capability; other roles do not
 receive T3 launch authority.
 
 The existing durable tool request ledger records the parent TaskFlow thread,
@@ -98,9 +98,7 @@ and unverified cost. T3 does not provide authoritative model pricing. With
 TaskFlow confirmations off, an explicit provider and model selection in the
 owner's original delegation command suffices; otherwise ask once to disclose
 the possible provider charge. No model is assumed free merely from its name.
-The T3 runtime always starts in `approval-required`, independently of the
-TaskFlow toggle; the adapter cannot promise to enforce native-provider steps
-before they execute. Only the authenticated user endpoints can forward a
+The T3 runtime uses the owner-selected native project or server mode, independent of TaskFlow operation confirmation; the adapter cannot promise to enforce native-provider steps before they execute. Only the authenticated user endpoints can forward a
 live native approval, by the exact host/thread/request and unchanged operation.
 No persistent/session-wide authorization decisions are offered. The composer
 question and existing Inbox represent the same native request once. Native

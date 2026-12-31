@@ -148,9 +148,10 @@ it("T3 delegation is scoped to the owner's Assistant thread, idempotent and uses
   launched=this.launchIdentity(input.requestId);
   return {...launched,hostId:"vm",projection:{turnItems:[],visibleTurnItems:[]}};
  });
+ const send=vi.spyOn(T3Adapter.prototype,"send").mockResolvedValue({sequence:7});
  const snapshot=vi.spyOn(T3Adapter.prototype,"snapshot").mockImplementation(async()=>{
   if(!launched)throw Error("not launched");
-  return {snapshotSequence:1,projection:{runs:[{id:"run",threadId:launched.threadId,userMessageId:launched.userMessageId,status:"completed"}],messages:[{id:"answer",threadId:launched.threadId,runId:"run",role:"assistant",streaming:false,text:"Exact T3 answer"}],turnItems:[],visibleTurnItems:[]}} as any;
+  return {snapshotSequence:1,projection:{thread:{id:launched.threadId,projectId:"p",worktreePath:"/fixture/project",providerInstanceId:"pi",modelSelection:{instanceId:"pi",model:"fixture-model"}},runs:[{id:"run",threadId:launched.threadId,userMessageId:launched.userMessageId,status:"completed"}],messages:[{id:"answer",threadId:launched.threadId,runId:"run",role:"assistant",streaming:false,text:"Exact T3 answer"}],turnItems:[],visibleTurnItems:[]}} as any;
  });
  setOperationConfirmation(chatId,false);
  try{
@@ -185,13 +186,45 @@ it("T3 delegation is scoped to the owner's Assistant thread, idempotent and uses
   const status=tools.find(t=>t.name==="taskflow_t3_delegation_status")!;
   expect(out(await status.execute("status",{delegationId:result.delegationId})).result).toBe("Exact T3 answer");
   await expect(status.execute("bad",{delegationId:"t3:foreign"})).rejects.toThrow("не найдена");
+  const followupSource="owner-t3-followup";
+  db.prepare("INSERT INTO chat_messages(id,from_user_id,channel,chat_id,text) VALUES(?,?,?,?,?)").run(followupSource,"u1","chat",chatId,"Уточни исходное поручение");
+  const nextTools=scopedAssistantServiceTools({...c,messageId:followupSource});
+  const steer=nextTools.find(t=>t.name==="taskflow_delegate_steer")!;
+  const clarification={question_id:result.delegationId,text:"Уточнение без нового треда"};
+  const continued=out(await steer.execute("steer-a",clarification));
+  expect(continued).toMatchObject({rootDelegationId:result.delegationId,threadId:result.threadId,childThreadId:result.threadId,status:"queued",applied:true});
+  expect(continued.delegationId).not.toBe(result.delegationId);
+  // A continuation must not inherit the previous turn's run ID or final answer.
+  expect(result.runId).toBe("run");
+  expect(continued.runId).toBeUndefined();
+  expect(continued.result).toBeUndefined();
+  const {t3ActionLink}=await import("../src/lib/chatV1/t3ActionLink.js");
+  expect(t3ActionLink(continued)?.runId).toBeUndefined();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0][0]).toBe(result.threadId);
+  expect(send.mock.calls[0][2]).toBe(clarification.text);
+  expect(send.mock.calls[0][4]).toBe("server");
+  expect(out(await steer.execute("steer-retry",clarification))).toEqual(continued);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(out(await status.execute("followup-status",{delegationId:continued.delegationId})).status).toBe("queued");
+  const priorProjection=(await snapshot(result.threadId)).projection as any;
+  snapshot.mockResolvedValueOnce({snapshotSequence:2,projection:{...priorProjection,
+   runs:[...priorProjection.runs,
+    {id:"continuation-run",threadId:result.threadId,userMessageId:continued.userMessageId,status:"running"},
+    {id:"unrelated-run",threadId:result.threadId,userMessageId:"unrelated",status:"completed"}]}} as any);
+  const current=out(await status.execute("followup-exact-run",{delegationId:continued.delegationId}));
+  expect(current).toMatchObject({runId:"continuation-run",status:"running"});
+  expect(current.result).toBeUndefined();
+  expect(t3ActionLink(current)?.runId).toBe("continuation-run");
+  await expect(steer.execute("foreign",{...clarification,question_id:"t3:foreign"})).rejects.toThrow("не найдена");
+  expect(launch).toHaveBeenCalledTimes(1);expect(send).toHaveBeenCalledTimes(1);
   const savedReceipt=JSON.parse((db.prepare("SELECT result FROM role_tool_requests WHERE actor='u-secretary' AND id=?").get(result.delegationId) as {result:string}).result);
   db.prepare("UPDATE role_tool_requests SET operation='taskflow_t3_delegate' WHERE actor='u-secretary' AND id=?").run(result.delegationId);
   const snapshotsBeforeReplay=snapshot.mock.calls.length;
   expect(out(await orchestrate.execute("legacy-receipt",{external,question:text}))).toEqual(savedReceipt);
   expect(snapshot.mock.calls.length).toBe(snapshotsBeforeReplay);
   expect(launch).toHaveBeenCalledTimes(1);
- }finally{setOperationConfirmation(chatId,true);shell.mockRestore();providers.mockRestore();launch.mockRestore();snapshot.mockRestore();vi.unstubAllEnvs();}
+ }finally{setOperationConfirmation(chatId,true);shell.mockRestore();providers.mockRestore();launch.mockRestore();send.mockRestore();snapshot.mockRestore();vi.unstubAllEnvs();}
 });
 
 it("native T3 approval goes through authenticated pill/Inbox answer, not the role or a duplicate",async()=>{

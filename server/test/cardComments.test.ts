@@ -418,7 +418,7 @@ describe("Набор инструментов различается по реж
   const CHAT_WRITERS = [
     "taskflow_thread_send",
     "taskflow_chat_read",
-    "taskflow_call_role",
+    "taskflow_delegate",
     "taskflow_ask_user_question",
   ];
 
@@ -431,7 +431,7 @@ describe("Набор инструментов различается по реж
     const card = starterToolNamesFor("card", "builder");
     const chat = starterToolNamesFor("chat", "builder");
     expect(card).not.toContain("taskflow_thread_send");
-    expect(card).not.toContain("taskflow_call_role");
+    expect(card).not.toContain("taskflow_delegate");
     expect(card).toContain("taskflow_comment");
     expect(card).toContain("taskflow_ask_owner");
     expect(chat).not.toContain("taskflow_ask_owner");

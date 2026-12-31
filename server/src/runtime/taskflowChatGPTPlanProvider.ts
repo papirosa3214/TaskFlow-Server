@@ -29,7 +29,7 @@ function requireExplicitOwnerChoice(modelId: string): void {
     "SELECT 1 FROM chat_messages m JOIN users u ON u.id=m.from_user_id " +
     "JOIN chats c ON c.id=m.chat_id JOIN chat_members cm ON cm.chat_id=c.id AND cm.member_id=u.id " +
     "WHERE m.id=? AND c.id=? AND m.model=? AND u.type='human' AND u.role='owner' " +
-    "AND (SELECT COUNT(*) FROM chat_members WHERE chat_id=c.id)=2 AND EXISTS(SELECT 1 FROM chat_members x JOIN users a ON a.id=x.member_id WHERE x.chat_id=c.id AND a.type='ai') AND c.task_id IS NULL AND (c.room_kind IS NULL OR c.room_kind IN ('personal','dm')) " +
+    "AND (SELECT COUNT(*) FROM chat_members WHERE chat_id=c.id)=2 AND EXISTS(SELECT 1 FROM chat_members x JOIN users a ON a.id=x.member_id WHERE x.chat_id=c.id AND a.type='ai') AND c.task_id IS NULL AND c.room_kind IS NULL " +
     "AND c.closed_at IS NULL AND c.archived_at IS NULL"
   ).get(scope.messageId,scope.chatId,chatGPTPlanProvider + '/' + modelId)) {
     throw new Error('Подписка ChatGPT доступна в личном чате владельца при явном выборе модели.');

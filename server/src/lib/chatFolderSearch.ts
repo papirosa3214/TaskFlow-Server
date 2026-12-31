@@ -57,7 +57,7 @@ const sameRoot = (a: Folder,b: Folder) => a.machine === b.machine && a.machineId
 function roomActive(c: Context) {
   return Boolean(db.prepare(`SELECT 1 FROM chats c JOIN chat_messages m ON m.chat_id=c.id AND m.id=?
     JOIN users u ON u.id=m.from_user_id AND u.id=? AND u.role='owner'
-    WHERE c.id=? AND (SELECT COUNT(*) FROM chat_members WHERE chat_id=c.id)=2 AND (c.room_kind IS NULL OR c.room_kind IN ('personal','dm'))
+    WHERE c.id=? AND (SELECT COUNT(*) FROM chat_members WHERE chat_id=c.id)=2 AND c.room_kind IS NULL
       AND c.closed_at IS NULL AND c.archived_at IS NULL
       AND c.created_by=u.id AND ?='u-secretary'
       AND EXISTS(SELECT 1 FROM chat_members WHERE chat_id=c.id AND member_id=u.id)

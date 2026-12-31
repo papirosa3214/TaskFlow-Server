@@ -1,9 +1,8 @@
-// Чип «Память обновлена» в личной комнате владельца с ролью.
+// Чип «Память обновлена» в явно переданном исходном треде.
 // Отдельно от slotMemoryObserver: тот пишет только в memories (владелец
 // 03.11.2026 — роль вызов не видит; чип — уведомление человеку).
 import crypto from "node:crypto";
 import db from "../db.js";
-import { ensurePersonalRoom } from "../lib/chatRooms.js";
 import { loadChatMessage } from "../lib/chatMessages.js";
 import { broadcastToUsers } from "../ws.js";
 import type { SlotSnapshotRow } from "./slotWorkSnapshot.js";
@@ -17,34 +16,12 @@ export type MemoryChipTarget = Pick<SlotSnapshotRow, "author_id" | "role_key"> &
   chat_id?: string | null;
 };
 
-function resolveMemoryChipChatId(snapshot: MemoryChipTarget): string | null {
-  const roleId =
-    snapshot.author_id ??
-    (
-      db
-        .prepare(
-          "SELECT id FROM users WHERE role_key = ? AND type = 'ai' AND COALESCE(archived, 0) = 0 ORDER BY id LIMIT 1",
-        )
-        .get(snapshot.role_key) as { id: string } | undefined
-    )?.id ??
-    (snapshot.role_key ? `role_${snapshot.role_key}` : null);
-  if (!roleId) return null;
-  const chatId = ensurePersonalRoom(roleId);
-  if (!chatId) return null;
-  const kind = db.prepare("SELECT room_kind FROM chats WHERE id = ?").get(chatId) as
-    | { room_kind: string | null }
-    | undefined;
-  if (kind?.room_kind !== "personal") return null;
-  return chatId;
-}
-
 export function postMemoryUpdateChip(
   snapshot: MemoryChipTarget,
   update: { title: string | null; kind: string; confidence: number | null },
 ): void {
   // Владелец 07.12.2026: чип идёт в тот тред, где урок зафиксирован.
-  const sourceId = snapshot.chat_id ?? null;
-  const chatId = sourceId ?? resolveMemoryChipChatId(snapshot);
+  const chatId = snapshot.chat_id?.trim() || null;
   if (!chatId) return;
   const title = update.title?.trim() || null;
   const text = title ? `Память обновлена · ${title}` : "Память обновлена";

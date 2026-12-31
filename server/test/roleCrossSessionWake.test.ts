@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import crypto from "node:crypto";
 import db, { migrate, withOwnerChatCreation } from "../src/db.js";
 import { runMigrations } from "../src/migrations.js";
+import { testRolePairThread } from "./helpers/ordinaryThread.js";
 import { postToRoleSession, setCrossSessionWakeLauncher } from "../src/runtime/roleCrossSessionMessage.js";
 import { claimMessageDelivery, finishMessageDelivery } from "../src/runtime/chatQueue.js";
 import { seedRoleAccounts } from "./helpers/seedOwner.js";
@@ -15,12 +16,14 @@ const OWNER = "u1";
 
 describe("ответ на межсессионное обращение будит спросившего", () => {
   let senderChatId: string;
+  let destination: string;
   const launched: string[] = [];
 
   beforeAll(() => {
     migrate();
     runMigrations();
     seedRoleAccounts(db);
+    destination=testRolePairThread(SENDER,RECIPIENT);
     setCrossSessionWakeLauncher((input) => { launched.push(input.queueRowId); });
     senderChatId = crypto.randomUUID();
     withOwnerChatCreation(OWNER, () => db.prepare("INSERT OR IGNORE INTO chats(id,title,kind,created_by) VALUES(?,'Сессия','direct',?)").run(senderChatId, OWNER));
@@ -28,7 +31,7 @@ describe("ответ на межсессионное обращение буди
   });
 
   it("ответ ложится к спросившему и поднимает ему ход ровно один раз", () => {
-    const posted = withOwnerChatCreation(OWNER, () => postToRoleSession({ senderId: SENDER, senderChatId, recipientId: RECIPIENT, text: "Сколько памяти занято?" }));
+    const posted = withOwnerChatCreation(OWNER, () => postToRoleSession({ chatId:destination, senderId: SENDER, senderChatId, recipientId: RECIPIENT, text: "Сколько памяти занято?" }));
     db.prepare("INSERT INTO chat_messages(id,from_user_id,text,channel,chat_id,reply_to_message_id) VALUES(?,?,?,'chat',?,?)")
       .run(crypto.randomUUID(), RECIPIENT, "Занято 20 ГБ", posted.roomId, posted.questionId);
     expect(claimMessageDelivery(posted.queueRowId)).toBe(true);

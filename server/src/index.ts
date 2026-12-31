@@ -213,7 +213,6 @@ import { setVisorDelivery, stopAllVisor } from "./runtime/taskflowVisor.js";
 import { postVisorSummary, visorQuestionPayload, visorQuestionText } from "./runtime/visorSummary.js";
 import { piRuntime } from "./runtime/PiRuntimeAdapter.js";
 import { openCodeWarmChats } from "./runtime/openCodeWarmChat.js";
-import { ensurePersonalRoom } from "./lib/chatRooms.js";
 import { roleUserId } from "./roleRouting.js";
 import { loadChatMessage } from "./lib/chatMessages.js";
 import { createQuestionRow } from "./lib/chatQuestions.js";
@@ -620,18 +619,6 @@ export async function buildApp(): Promise<FastifyInstance> {
   // сеть или хранилище не мешают старту: имя останется пустым (D3 ревью).
   void refreshMissingBotUsernames();
   reloadServerSettings();
-  // У каждой действующей роли — свой личный чат (владелец 29.11.2026).
-  // Заводим на старте, чтобы чтение снимка комнат ничего не создавало.
-  try {
-    const { ensurePersonalRoomsForAllRoles } = await import("./lib/chatRooms.js");
-    const created = ensurePersonalRoomsForAllRoles();
-    if (created.length) console.log("[index] личные чаты ролей:", created.join(", "));
-  } catch (error) {
-    console.warn(
-      "[index] личные чаты ролей не заведены:",
-      error instanceof Error ? error.message : error,
-    );
-  }
 
   // Routes
   registerAuthRoutes(app);

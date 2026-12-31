@@ -8,7 +8,7 @@ describe("подписи шагов — по-русски", () => {
       taskflow_host_bash: "команда на MacBook",
       taskflow_work_item_submit: "сдача результата этапа",
       taskflow_recall: "поиск в памяти",
-      taskflow_call_role: "вызов роли",
+      taskflow_delegate: "вызов роли",
       taskflow_tools: "подключение инструментов",
     };
     for (const [tool, title] of Object.entries(cases)) expect(mcpToolTitle(tool)).toBe(title);

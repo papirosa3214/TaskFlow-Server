@@ -1,3 +1,5 @@
+import {isT3ActionTool,t3ActionLink} from "../lib/chatV1/t3ActionLink.js";
+import {historicalToolOperation} from "./historicalToolOperation.js";
 import type { ChatWorkCycle } from "./chatWorkCycle.js";
 import db from "../db.js";
 import {resolveRoleHost} from "./roleHost.js";
@@ -63,7 +65,7 @@ export {UNIVERSAL_INSTRUCTION};
  *  карточки (subtask_id не пуст) — 15 операций, 459 из 479 вызовов (95,8%);
  *  чаты — 14 операций taskflow_*, к ним web_*, things_*, composio_*, graft_* (идут своими путями),
  *  946 из 993 (95,3%). Плюс обязательные по решению владельца: taskflow_work_item_submit,
- *  taskflow_call_role; загрузчик taskflow_tools добавляется отдельно.
+ *  taskflow_delegate; загрузчик taskflow_tools добавляется отдельно.
  *  Остальное подключается через taskflow_tools. В чате карточные операции по-прежнему скрывает
  *  CARD_WORK_OPERATIONS, в чате задачи — ограничение task_chat.
  *  07.11.2026: загрузчик taskflow_tools снова в активном наборе — без него подключить
@@ -78,7 +80,7 @@ export const STARTER_TOOLS = [
   "taskflow_chat_share_material", "taskflow_agents", "taskflow_task_summary", "taskflow_status",
   "taskflow_plan_ops",
   // обязательные
-  "taskflow_work_item_submit", "taskflow_call_role",
+  "taskflow_work_item_submit", "taskflow_delegate",
   // подключение операций по требованию
   "taskflow_tools",
 ] as const;
@@ -127,7 +129,7 @@ export const CHAT_STARTER_TOOLS = [
   "taskflow_chats", "taskflow_tasks", "taskflow_ask_owner", "taskflow_work_item_submit",
   // Вызов роли — обязательная операция чата (канон 02.12.2026):
   // без неё роль ищет инструмент загрузчиком, а тест каталога был красным.
-  "taskflow_call_role", "taskflow_chat_open_branch",
+  "taskflow_delegate", "taskflow_chat_open_branch",
   // Чек-лист хода (R129): без схемы в старте роль его не вела (19.11.2026).
   "taskflow_work_plan",
   // Навыки по требованию (владелец 19.11.2026): списка навыков в промпте нет,
@@ -351,7 +353,8 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
   if(write){
    const prior=toolRequestStore.get(context.actor,requestId);
    if(prior){
-    if(prior.scope!==requestScope||prior.hash!==hash)throw new Error("Этот request_id уже использован для другого действия — для нового действия нужен новый request_id.");
+    const legacyHash=historicalToolOperation(prior.operation)===tool.name?createHash("sha256").update(JSON.stringify([prior.operation,own])).digest("hex"):undefined;
+    if(prior.scope!==requestScope||(prior.hash!==hash&&prior.hash!==legacyHash))throw new Error("Этот request_id уже использован для другого действия — для нового действия нужен новый request_id.");
     if(prior.result)return prior.result;
     throw new Error("Запрос с этим request_id уже выполняется или его исход неизвестен — не повторяй, проверь результат.");
    }
@@ -363,7 +366,8 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
    audit("ok");
    turnTrace?.tool(tool.name,"ok",startedAt);
    sdkMistakes.delete(tool.name);
-   const out={content:result?.content??[],details:{operation:tool.name}};
+   const t3Link=isT3ActionTool(tool.name)?t3ActionLink(result?.details):undefined;
+   const out={content:result?.content??[],details:{operation:tool.name,...(t3Link??{})}};
    if(write)toolRequestStore.finish(context.actor,requestId!,"succeeded",out);
    return out;
   }catch(error){
@@ -411,7 +415,7 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
   // операций, и от проверки схемы SDK (она тоже приходит сюда).
   if(event.isError&&isAssistantChat(context))appendChatErrorHintToResult(event.result,event.toolName);
   if(!event.isError||args===undefined)return;
-  // Только операции, разрешённые роли и режиму (aliases отфильтрованы operationRestriction);
+  // Только операции, разрешённые роли и режиму;
   // остальное — прежний отказ. Неверные аргументы тоже идут прежним путём: роль увидит схему.
   const tool=nativeByName.get(event.toolName);
   if(!tool||!isToolNotInCatalogText(toolResultText(event.result)))return;
@@ -444,7 +448,7 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
   // счётчика ошибок и ход не останавливался (D1 карточки e73e7314).
   if(isToolNotInCatalogText(text)){
    recordToolAudit({...context,...refusalEvent,action:"invoke",tool:event.toolName,operation:event.toolName,outcome:"error",errorCode:TOOL_NOT_CONNECTED,errorMessage:"Операция не подключена к сессии — подключается автоматически"});
-   if(tool){rememberOnDemandTool(scope,event.toolName);loader.activate([event.toolName]);}
+   if(tool){rememberOnDemandTool(scope,tool.name);loader.activate([tool.name]);}
    return false;
   }
   if(!tool)return false;

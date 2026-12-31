@@ -8326,6 +8326,11 @@ const migrations: Migration[] = [
     // cycle for existing local failures; subsequent errors are classified.
     db.exec("UPDATE chat_essence_attempts SET retry_eligible=1 WHERE outcome='error' AND model LIKE 'ollama/%' AND error_code IN ('model_error','timeout','rate_limit')");
   } },
+  { id: "291_thread_only_chats", description: "Личные комнаты становятся обычными тредами с прежними ID", up() {
+    // Только метаданные: сообщения, участники, ID, архив и закрытие сохраняются.
+    db.prepare("UPDATE chats SET room_kind=NULL WHERE room_kind IN ('personal','dm')").run();
+
+  } },
 ];
 /**
  * Опции прогона миграций.

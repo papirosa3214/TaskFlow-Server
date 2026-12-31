@@ -183,7 +183,7 @@ export class ChatWorkCycle {
       description +=
         " Для done после последнего изменения или вызова коллеги отдельно прочитай результат и передай verification.";
     }
-    if (tool.name === "taskflow_call_role" && this.workflow) {
+    if (tool.name === "taskflow_delegate" && this.workflow) {
       parameters = {
         ...parameters,
         properties: {
@@ -200,7 +200,7 @@ export class ChatWorkCycle {
       const delegate_items = Type.Optional(
         Type.Array(Type.String(), {
           description:
-            "При создании составного плана укажи id пунктов с независимой работой для taskflow_call_role или [] для самостоятельной работы.",
+            "При создании составного плана укажи id пунктов с независимой работой для taskflow_delegate или [] для самостоятельной работы.",
         }),
       );
       parameters = {
@@ -222,9 +222,9 @@ export class ChatWorkCycle {
   }
 
   operations(tools: Tool[]) {
-    const call = tools.find((t) => t.name === "taskflow_call_role");
+    const call = tools.find((t) => t.name === "taskflow_delegate");
     if (call) this.dispatchCall = (args) => call.execute(crypto.randomUUID(), args);
-    this.canDelegate = tools.some((t) => t.name === "taskflow_call_role");
+    this.canDelegate = tools.some((t) => t.name === "taskflow_delegate");
     // The integration dispatcher guards the actual selected command, not the envelope.
     return tools.map(t=>t.name==="taskflow_integration_call"?t:this.wrap(t));
   }
@@ -238,7 +238,7 @@ export class ChatWorkCycle {
     if (s.waiting && !read) throw new Error("Дождись ответа владельца на открытый вопрос.");
     if ((s.finished || s.stopped) && !read && name !== ASK)
       throw Error("Поручение уже закрыто. Не повторяй исполнение.");
-    if (name === "taskflow_call_role" && args.replaces)
+    if (name === "taskflow_delegate" && args.replaces)
       this.workflow?.validateReplacement(String(args.role).trim(),args.replaces);
     if (name === PLAN && s.item) this.workflow?.validateUpdate(args.items);
     if (name === PLAN && args.parallel?.length) {
@@ -267,7 +267,7 @@ export class ChatWorkCycle {
     if (name === SUBMIT && args.outcome !== "blocked") {
       if (s.pending) throw new Error("Дождись завершения вызванных ролей.");
       if (s.delegate)
-        throw new Error("Сначала вызови taskflow_call_role для запланированной независимой части.");
+        throw new Error("Сначала вызови taskflow_delegate для запланированной независимой части.");
       const missing = [...new Set([...(s.targets ?? []), ...this.targets])].filter(
         (t) => !this.checked.has(t),
       );
@@ -367,7 +367,7 @@ export class ChatWorkCycle {
         this.operationLog = [];
         await this.dispatch();
       }
-      if (name === "taskflow_call_role") {
+      if (name === "taskflow_delegate") {
         const room = (result as any)?.details?.room_chat_id;
         if (room) {
           this.workflow?.replacement(String(args.role).trim(), room, args.replaces);

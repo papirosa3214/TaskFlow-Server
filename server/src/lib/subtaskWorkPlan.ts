@@ -82,7 +82,7 @@ export type ChatWorkPlan = {
   stopped_at: string | null;
   source_message_id: string | null;
   outcomes: ChatPlanOutcomes;
-  /** Кто позвал роль (taskflow_call_role) и по какому обращению. */
+  /** Кто позвал роль (taskflow_delegate) и по какому обращению. */
   parent_role_id: string | null;
   question_id: string | null;
 };

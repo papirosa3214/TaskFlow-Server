@@ -75,14 +75,20 @@ Assistant or iOS integration.
 
 ## Delegation from the ordinary Assistant thread (MAK-444)
 
-The configured host opt-in also enables three scoped Assistant tools in the
-normal owner Assistant runtime on VM and Mac: `taskflow_t3_discover`
-(hosts/projects/providers/models), `taskflow_t3_delegate` (one bounded task in
-a T3-owned thread), and `taskflow_t3_delegation_status` (exact link and result
-from T3). Planning/continuation has no launch capability; other roles do not
-receive these tools. The existing durable tool request ledger records only the
-parent chat, immutable assignment identity and linked T3 environment/thread;
-there is no new external session store, worktree manager or worker queue.
+The configured host opt-in enables external orchestration through
+`taskflow_delegate` with `external` selection from `taskflow_t3_discover`
+(hosts/projects/providers/models). `question` is the bounded assignment.
+The sole public launch operation is `taskflow_delegate`; the internal T3
+implementation is not separately registered. Old `taskflow_t3_delegate`
+receipts remain readable without executing the old tool name.
+`taskflow_t3_delegation_status` reads that exact linked result. Planning/continuation has no launch capability; other roles do not
+receive T3 launch authority.
+
+The existing durable tool request ledger records the parent TaskFlow thread,
+immutable assignment identity and linked T3 environment/thread. New links expose
+`parentChatId` and `childThreadId`; legacy links recover their parent only from
+the already validated immutable ledger scope. There is no new external session
+store, local projection thread, worktree manager or worker queue.
 A lost launch acknowledgement is reconciled by reading T3; never blindly
 re-launch. Status is from T3 native events and bounded snapshots, not logs; stop
 targets only the originating run ID, never a later owner run.

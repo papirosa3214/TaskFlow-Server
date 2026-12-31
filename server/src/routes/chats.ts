@@ -40,7 +40,7 @@ import { replyTarget } from "../chat-core/context/replyTarget.js";
 import {preparedReportMaterials} from "../runtime/chatPreparedMaterials.js";
 import {chatExecutionMode,isCardHandoffCommand,type ChatExecutionMode} from "../runtime/chatExecutionMode.js";
 import {offerChatSteering} from "../runtime/chatSteering.js";
-import { archivedPersonalRoomId, autoTitleChat, ensurePersonalRoom, isDirectRoom, personalRoomOfDisabledRole, roomTurn, roomsSnapshot } from "../lib/chatRooms.js";
+import { autoTitleChat, isRoleOnlyThread, roomTurn, roomsSnapshot } from "../lib/chatRooms.js";
 import {
   ChatItemSubmitError,
   ChatPlanWriteRejection,
@@ -286,7 +286,7 @@ function syncChatKindFromMembers(chatId: string): void {
 
 /** Владелец видит лички ролей, не будучи участником, — ему тоже шлём. */
 function ownerIdsForChat(chatId: string): string[] {
-  if (!isDirectRoom(chatId)) return [];
+  if (!isRoleOnlyThread(chatId)) return [];
   return (db.prepare("SELECT id FROM users WHERE role='owner'").all() as Array<{ id: string }>).map((r) => r.id);
 }
 
@@ -335,7 +335,7 @@ function isMember(chatId: string, userId: string): boolean {
   }
   // Личку двух ролей владелец читает, не будучи её участником (21.10.2026):
   // «нажал на Оркестратора — вижу, что к нему пришло от Помощника».
-  if (isOwner(userId) && isDirectRoom(chatId)) return true;
+  if (isOwner(userId) && isRoleOnlyThread(chatId)) return true;
   return !!db
     .prepare("SELECT 1 FROM chat_members WHERE chat_id = ? AND member_id = ?")
     .get(chatId, userId);
@@ -711,29 +711,9 @@ export async function registerChatsRoutes(app: FastifyInstance): Promise<void> {
     }))};
   });
 
-  // Reopen the real owner↔role conversation, including a conversation the
-  // role created earlier. Keeping the same room preserves history and receipts.
-  app.post<{Body:{role_id?:unknown}}>("/api/threads/with-role",{preHandler:authPre},async(req:any,reply)=>{
-    const me=db.prepare("SELECT role FROM users WHERE id=?").get(req.userId) as {role:string}|undefined;
-    if(!isChatCreationOwner(req.userId))return reply.code(403).send({error:"Личный чат роли открывает владелец"});
-    const roleId=typeof req.body?.role_id==="string"?req.body.role_id.trim():"";
-    const active=db.prepare("SELECT 1 FROM users WHERE id=? AND COALESCE(archived,0)=0").get(roleId);
-    if(!active || !roleFromUserId(roleId))return reply.code(400).send({error:"Нужна действующая роль"});
-    // Личная комната роли — по назначению, а не «первый чат на двоих»:
-    // иначе подбиралась служебная «Передача принятых изменений» (21.10.2026).
-    const pilot = process.env.TASKFLOW_HERMES_NATIVE_CHAT;
-    if (roleId === "role_hermes" && pilot) {
-      const room = db.prepare(`SELECT id FROM chats WHERE id=? AND created_by=?
-        AND closed_at IS NULL AND archived_at IS NULL AND
-        (SELECT COUNT(*) FROM chat_members WHERE chat_id=chats.id)=2`).get(pilot,req.userId);
-      if (room && isMember(pilot,req.userId) && isMember(pilot,roleId)) return {chat:chatRow(pilot)};
-    }
-    const id=ensurePersonalRoom(roleId,req.userId);
-    if (!id && archivedPersonalRoomId(roleId))
-      return reply.code(409).send({error:"Личная комната в архиве. Сначала верните её из архива."});
-    if(!id)return reply.code(400).send({error:"Нужна действующая роль"});
-    return {chat:chatRow(id)};
-  });
+  // Адрес треда выбирается явно, постоянных комнат ролей больше нет.
+  app.post("/api/threads/with-role",{preHandler:authPre},async(_req,reply)=>
+    reply.code(410).send({error:"Создайте обычный тред через /api/threads с member_ids"}));
 
   // Создать чат. member_ids — роли-агенты (или любые существующие учётки).
   // Создатель добавляется участником автоматически: он — сторона разговора.
@@ -866,7 +846,7 @@ export async function registerChatsRoutes(app: FastifyInstance): Promise<void> {
       // 15.11.2026): роль не работает, её не предлагают открыть. Сама переписка
       // остаётся в базе и открывается по id. Групповые чаты с выключенным
       // участником не прячем: история команды важнее состава.
-      chats: rows.filter((c) => isMember(c.id,req.userId) && !personalRoomOfDisabledRole(c.id) && (includeClosed || !c.closed_at)).map((c) => {
+      chats: rows.filter((c) => isMember(c.id,req.userId) && (includeClosed || !c.closed_at)).map((c) => {
         // Имя отправителя — превью группы идёт с ним («QA: проверка
         // прошла»), счётчики вложений — чтобы клиент мог показать
         // «Голосовое»/«Файл» вместо пустой строки (у голосового текста нет).
@@ -953,7 +933,7 @@ export async function registerChatsRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // Комнаты вызова роли сессии (владелец 28.10.2026): роли, вызванные
-  // инструментом taskflow_call_role, работают в своих комнатах-ветках.
+  // инструментом taskflow_delegate, работают в своих комнатах-ветках.
   // В списке сессий их нет (см. GET /api/threads) — они живут в боковой
   // панели сессии: по ролям, со статусом (открыта / завершена / сбой).
   app.get<{ Params: { id: string } }>(
@@ -1128,7 +1108,7 @@ export async function registerChatsRoutes(app: FastifyInstance): Promise<void> {
       if (!isOwner(req.userId)) return reply.code(403).send({ error: "Закрывает сессию владелец" });
       const chat = db.prepare("SELECT id, room_kind, archived_at FROM chats WHERE id=?").get(req.params.id) as { id: string; room_kind: string | null; archived_at: string | null } | undefined;
       if (!chat || !isMember(chat.id, req.userId)) return reply.code(404).send({ error: "Чат не найден" });
-      if (chat.room_kind === "personal" || chat.room_kind === "dm" || chat.room_kind === "common")
+      if (chat.room_kind === "common")
         return reply.code(409).send({ error: "Постоянную комнату закрыть нельзя" });
       const closed = req.body?.closed !== false;
       // Убранный чат в список не возвращается: уборка — это не «закрыть и
@@ -1651,24 +1631,16 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
     (req: any, reply) => postChatMessage(req, reply),
   );
 
-  // Обращение владельца к роли (владелец 29.10.2026): владелец спрашивает
-  // роль, которой нет в этом чате. Вопрос уходит в КОМНАТУ РОЛИ (личная
-  // переписка владельца с ней — там у роли свой контекст), а в чате
-  // владельца появляется карточка «Владелец → Лайф-тестировщик» с тем же
-  // жизненным циклом, что у обращения роль→роль: статус, ответ роли в
-  // карточке, кнопка «Остановить обращение».
-  //
-  // Механика ровно та, что заведена для ролей: исток обращения
-  // (coordination_origin) + строка очереди доставки + deliverAgentReply,
-  // который закрывает карточку ответом. Отдельная ветка маршрута: обычный
-  // путь сообщений не трогаем — там владелец просто пишет в общий чат, и
-  // роль отвечает там же.
+  // Адресное обращение владельца в явно указанном существующем треде.
+  // Роль уже участвует в нём; новых тредов и участников запрос не создаёт.
   app.post<{ Params: { id: string }; Body: { role?: unknown; text?: unknown } }>(
     "/api/threads/:id/role-requests",
     { preHandler: authPre },
     async (req: any, reply) => {
       const chatId = req.params.id;
-      if (!isMember(chatId, req.userId)) return reply.code(404).send({ error: "Чат не найден" });
+      if (!isMember(chatId, req.userId) || !db.prepare(`SELECT 1 FROM chats c JOIN chat_members m ON m.chat_id=c.id
+        WHERE c.id=? AND c.archived_at IS NULL AND c.closed_at IS NULL AND m.member_id=?`).get(chatId,req.userId))
+        return reply.code(404).send({error:"Открытый тред не найден или отправитель не участвует"});
       if (!isOwner(req.userId))
         return reply.code(403).send({ error: "Обращаться к роли может владелец" });
       const role = String(req.body?.role ?? "").trim();
@@ -1679,13 +1651,10 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
         return reply.code(400).send({ error: `Неизвестная роль «${role}»` });
       const accountId = roleAccountId(role as RoleName);
       if (!accountId) return reply.code(400).send({ error: `У роли «${role}» нет учётки` });
-      // Комната роли — личная переписка с ней. Роль работает в своём
-      // контексте, лента владельца не засоряется.
-      const roomId = ensurePersonalRoom(accountId);
-      if (!roomId && archivedPersonalRoomId(accountId))
-        return reply.code(409).send({ error: "Личная комната роли в архиве. Сначала верните её из архива." });
-      if (!roomId)
-        return reply.code(500).send({ error: "Не удалось открыть комнату роли" });
+      // Обращение исполняется в явно выбранном треде, без копии в комнате роли.
+      const roomId = chatId;
+      if(!db.prepare("SELECT 1 FROM chat_members WHERE chat_id=? AND member_id=?").get(chatId,accountId))
+        return reply.code(400).send({error:"Роль уже должна быть участником указанного треда"});
       // Вопрос остаётся в чате владельца — отсюда и карточка обращения
       // («кто кого позвал»), и исходный разговор не рвётся.
       const questionId = uid();
@@ -1694,12 +1663,6 @@ function parseLimitParam(raw: unknown): { value: number | null } | { error: stri
       ).run(questionId, req.userId, text, chatId);
       // Исток: вопрос пришёл из этого чата — карточка обращения живёт тут.
       registerCoordinationOriginSelf(questionId, req.userId);
-      // Копия вопроса — в комнате роли: там её читает роль, там отвечает,
-      // и владелец, открыв личку роли, видит, что именно ей спросили.
-      const copyId = uid();
-      db.prepare(
-        "INSERT INTO chat_messages(id,from_user_id,text,channel,chat_id,reply_to_message_id) VALUES(?,?,?,'chat',?,?)",
-      ).run(copyId, req.userId, text, roomId, questionId);
       // Доставка роли: строка очереди (переживает перезапуск) + запуск хода.
       const deliveryId = `owner-request:${questionId}`;
       const durable = recordDurableDelivery({
@@ -3285,17 +3248,8 @@ async function postChatMessage(req: any, reply: any, opts: PostMessageOpts = {})
           code: "chat_archived",
           draft_kept: true,
         });
-      // Роль выключена — личная комната новые сообщения не принимает. Раньше
-      // сообщение уходило в никуда (доставки нет, роль не запускается) и молча
-      // терялось: теперь явный отказ, текст остаётся у отправителя, история цела.
-      if (personalRoomOfDisabledRole(req.params.id))
-        return reply.code(409).send({
-          error: "Роль выключена: сообщение не доставлено, история переписки сохранена",
-          code: "role_disabled",
-          draft_kept: true,
-        });
-      if (isDirectRoom(req.params.id) && !db.prepare("SELECT 1 FROM chat_members WHERE chat_id=? AND member_id=?").get(req.params.id, req.userId))
-        return reply.code(403).send({ error: "Это личная переписка ролей: её можно читать, писать — в личной комнате роли" });
+      if (isRoleOnlyThread(req.params.id) && !db.prepare("SELECT 1 FROM chat_members WHERE chat_id=? AND member_id=?").get(req.params.id, req.userId))
+        return reply.code(403).send({ error: "В этом треде пишут только его участники" });
       let mode: ChatWorkMode;
       try { mode = parseChatWorkMode(req.body?.work_mode); }
       catch { return reply.code(400).send({error: "Неизвестный режим работы"}); }
@@ -4429,7 +4383,7 @@ async function deliverAgentReplyInner(args:DeliverAgentReplyInput):Promise<strin
   const goal = fromOwner && !nativeHermes && (args.mode==="goal" || args.mode==="work")
     ? chatGoalForOwnerTurn(chatId,roleUserId) : null;
   if (nativeHermes && !fromOwner) return null;
-  const ordinaryOpenThread = () => Boolean(db.prepare("SELECT 1 FROM chats WHERE id=? AND (SELECT COUNT(*) FROM chat_members WHERE chat_id=chats.id)=2 AND (room_kind IS NULL OR room_kind IN ('personal','dm')) AND closed_at IS NULL AND archived_at IS NULL").get(chatId));
+  const ordinaryOpenThread = () => Boolean(db.prepare("SELECT 1 FROM chats WHERE id=? AND (SELECT COUNT(*) FROM chat_members WHERE chat_id=chats.id)=2 AND room_kind IS NULL AND closed_at IS NULL AND archived_at IS NULL").get(chatId));
   // Goal mode goes directly to the role; its own questions can pause the goal.
   // Legacy questions remain answerable, but no server-side draft or approval
   // of a checklist is a prerequisite to executing an authorized goal.

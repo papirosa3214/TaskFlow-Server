@@ -1,3 +1,5 @@
+import {callRunTool,mcpToolOf} from "../src/runtime/runToolRegistry.js";
+import {createHash} from "node:crypto";
 import {describe,it,expect,vi} from "vitest";
 import {Type} from "typebox";
 import {createUniversalTaskflow,memoryRequestStore} from "../src/runtime/universalTaskflow.js";
@@ -307,4 +309,41 @@ describe("три неверных вызова подряд — остановк
   expect(decode(await api.execute("ok",{operation:t.name,arguments:{id:"t",text:"x"}})).ok).toBe(true);
   expect((await bad()).error.coach).toBeUndefined();
  });
+});
+
+it("delegation exposes one operation and rejects legacy execution names",async()=>{
+ const execute=vi.fn(async()=>({content:[{type:"text",text:"Delegated"}]}));
+ const renamed={name:"taskflow_delegate",description:"Orchestration",parameters:Type.Object({question:Type.String()}),execute};
+ const c={...context,chatId:"parent",messageId:"message"};
+ const api=createUniversalTaskflow([renamed],c);
+ const found=decode(await api.execute("discover",{action:"discover"}));
+ expect(found.data.operations.map((t:any)=>t.operation)).toEqual(["taskflow_delegate"]);
+ const args={question:"One assignment"};
+ expect(decode(await api.execute("legacy",{operation:"taskflow_call_role",arguments:args,request_id:"same"})).error.code).toBe("UNKNOWN_OPERATION");
+ expect(execute).not.toHaveBeenCalled();
+ expect(decode(await api.execute("canonical",{operation:"taskflow_delegate",arguments:args,request_id:"same"})).ok).toBe(true);
+ expect(decode(await api.execute("repeat",{operation:"taskflow_delegate",arguments:args,request_id:"same"})).ok).toBe(true);
+ expect(execute).toHaveBeenCalledTimes(1);
+});
+it("reads the unchanged pre-rename request ledger without re-executing or rewriting history",async()=>{
+ const execute=vi.fn();const store=memoryRequestStore();
+ const c={...context,chatId:"parent",messageId:"message"};
+ const cached={content:[{type:"text",text:JSON.stringify({ok:true,data:{preserved:true}})}]};
+ const hash=createHash("sha256").update(JSON.stringify({arguments:{question:"One assignment"},operation:"taskflow_call_role",version:1})).digest("hex");
+ store.begin({actor:c.actor,id:"old-request",scope:JSON.stringify({chatId:"parent",subtaskId:null,taskId:null}),hash,operation:"taskflow_call_role",state:"running"});
+ store.finish(c.actor,"old-request","succeeded",cached);
+ const api=createUniversalTaskflow([{name:"taskflow_delegate",description:"Orchestration",parameters:Type.Object({question:Type.String()}),execute}],c,store);
+ expect(await api.execute("replay",{operation:"taskflow_delegate",arguments:{question:"One assignment"},request_id:"old-request"})).toEqual(cached);
+ expect(execute).not.toHaveBeenCalled();expect(store.get(c.actor,"old-request")?.operation).toBe("taskflow_call_role");
+});
+
+it("MCP executes only the authorized canonical delegation name",async()=>{
+ const execute=vi.fn(async()=>({content:[{type:"text",text:"One delegated operation"}]}));
+ const tools=[{name:"taskflow_delegate",description:"Orchestration",parameters:Type.Object({}),execute}];
+ expect(mcpToolOf(tools[0]).name).toBe("taskflow_delegate");
+ expect((await callRunTool(tools,"run","taskflow_call_role",{})).isError).toBe(true);
+ expect(execute).not.toHaveBeenCalled();
+ expect((await callRunTool(tools,"run","taskflow_delegate",{})).isError).toBe(false);
+ expect((await callRunTool([],"run","taskflow_call_role",{})).isError).toBe(true);
+ expect(execute).toHaveBeenCalledTimes(1);
 });

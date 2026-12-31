@@ -1,23 +1,8 @@
-/**
- * Обращение роли к роли — через сессии (владелец 29.10.2026).
- *
- * Переписка роли с ролью — постоянный тред пары (владелец 29.11.2026). Схема:
- *
- *   1. Вопрос уходит в ПОСТОЯННУЮ сессию адресата (его личку). Там он
- *      лежит обычным сообщением: адресат читает его как входящее, работает
- *      и отвечает там же; владелец (он участник лички) это видит.
- *   2. В сессии отправителя появляется КАРТОЧКА обращения: «кто кому»,
- *      вопрос (под шевроном), статус, кнопка «Остановить». Само сообщение
- *      в сессии отправителя не дублируется — вопрос представлен карточкой.
- *   3. Ответ адресата закрывает карточку в сессии отправителя.
- *
- * Почему сервер пишет сообщение сам, а не роль через HTTP: отправитель не
- * участник лички адресата (иначе роли читали бы чужие переписки), а
- * сообщение от роли в чужой личке — обычное дело.
- */
+// Низкоуровневая доставка в явно указанный существующий тред.
+// Обычный taskflow_thread_send использует штатный message API напрямую.
+// Старые межсессионные связи продолжают принимать ответы без создания комнат.
 import crypto from "node:crypto";
 import db from "../db.js";
-import { ensureDirectRoom, ensurePersonalRoom } from "../lib/chatRooms.js";
 import { registerCrossSessionOrigin } from "./chatCoordination.js";
 import { onCoordinationAnswered } from "./coordinationAnswerBus.js";
 import { recordDurableDelivery } from "./chatSession.js";
@@ -27,6 +12,8 @@ import { claimExchange, noticeDiscussionStop } from "../lib/discussionBudget.js"
 import { activeRun, finishRun, startRun, waitRun } from "../lib/runRegistry.js";
 
 export type CrossSessionPost = {
+  /** Явный ID уже существующего треда назначения. */
+  chatId: string;
   /** Учётка отправителя (роль). */
   senderId: string;
   /** Сессия отправителя — там живёт карточка обращения. */
@@ -42,7 +29,7 @@ export type CrossSessionPost = {
 export type CrossSessionPostResult = {
   /** id сообщения-вопроса в сессии вызова адресата. */
   questionId: string;
-  /** Новая сессия адресата для этого вызова. */
+  /** Уже существующий тред назначения. */
   roomId: string;
   /** id строки очереди доставки. */
   queueRowId: string;
@@ -54,14 +41,16 @@ export type CrossSessionPostResult = {
 };
 
 /**
- * Отправить вопрос роли в её личку и завести карточку
+ * Отправить вопрос в явно выбранный существующий тред и завести карточку
  * обращения в сессии отправителя.
  */
 export function postToRoleSession(input: CrossSessionPost): CrossSessionPostResult {
-  // Владелец 29.11.2026: переписка ролей живёт в постоянной паре-треде
-  // (room_kind='dm'), а не в личном чате адресата. Личный чат — только
-  // владелец ↔ роль; чужие вопросы туда не сваливаются.
-  const roomId = ensureDirectRoom(input.senderId, input.recipientId);
+  const roomId=typeof input.chatId==="string"?input.chatId.trim():"";
+  if(!roomId) throw new Error("Укажи обязательный chat_id существующего треда");
+  const destination=db.prepare("SELECT archived_at,closed_at FROM chats WHERE id=?").get(roomId) as {archived_at:string|null;closed_at:string|null}|undefined;
+  if(!destination || destination.archived_at || destination.closed_at) throw new Error("Тред назначения недоступен");
+  for(const userId of [input.senderId,input.recipientId])
+    if(!db.prepare("SELECT 1 FROM chat_members WHERE chat_id=? AND member_id=?").get(roomId,userId)) throw new Error("Участник отсутствует в треде назначения");
   if (!roomId)
     throw new Error("Не удалось открыть тред ролей");
   const questionId = crypto.randomUUID();
@@ -69,7 +58,7 @@ export function postToRoleSession(input: CrossSessionPost): CrossSessionPostResu
     "INSERT INTO chat_messages(id,from_user_id,text,channel,chat_id) VALUES(?,?,?,'chat',?)",
   ).run(questionId, input.senderId, input.text, roomId);
   // Исток: вопрос пришёл из сессии отправителя — карточка живёт там.
-  registerCrossSessionOrigin(questionId, input.senderChatId, input.senderId);
+  if(input.senderChatId!==roomId) registerCrossSessionOrigin(questionId, input.senderChatId, input.senderId);
   // Лимит обмена (владелец 29.11.2026, спека v1.2 §8): роли не должны
   // переписываться по кругу. Обсуждение пары ведёт счётчик обменов с лимитом
   // по режиму; за пределами лимита письмо остаётся в треде, но ход адресату
@@ -132,10 +121,7 @@ export async function startRoleSessionDelivery(input: {
     const run = activeRun(input.roomId, queued?.message_id ?? null, input.recipientId);
     if (run && run.status !== "waiting") waitRun(run.id, "ждёт очереди адресата");
   }
-  if(result.status==="done" || result.status==="failed"){
-    db.prepare("UPDATE chats SET call_state=?,closed_at=COALESCE(closed_at,datetime('now')) WHERE id=? AND call_role_id=?")
-      .run(result.status==="done"?"finished":"failed",input.roomId,input.recipientId);
-  }
+
 }
 
 /**

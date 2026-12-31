@@ -13,7 +13,7 @@ const PASS_LIMIT = 3;
 
 /** Какие сообщения считаются разговором: без системных строк и чипов. */
 const TALK = "m.channel = 'chat' AND m.message_type IS NULL AND COALESCE(m.is_session_marker, 0) = 0";
-const SESSION = "c.task_id IS NULL AND c.archived_at IS NULL AND c.call_role_id IS NULL AND (c.room_kind IS NULL OR c.room_kind = 'personal')";
+const SESSION = "c.task_id IS NULL AND c.archived_at IS NULL AND c.call_role_id IS NULL AND c.room_kind IS NULL";
 
 const inFlight = new Set<string>();
 

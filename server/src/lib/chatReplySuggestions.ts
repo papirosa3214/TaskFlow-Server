@@ -127,7 +127,7 @@ const targetSQL = `
  JOIN chat_messages source ON source.id=d.trigger_message_id AND source.chat_id=c.id
  JOIN users owner ON owner.id=source.from_user_id AND owner.type='human' AND owner.role='owner'
  WHERE d.turn_id=? AND final.id=? AND d.status='saved'
-   AND COALESCE(c.room_kind,'personal') IN ('personal','dm')
+   AND c.room_kind IS NULL
    AND c.task_id IS NULL AND c.call_role_id IS NULL AND c.closed_at IS NULL AND c.archived_at IS NULL
    AND (SELECT COUNT(*) FROM chat_members WHERE chat_id=c.id)=2
    AND EXISTS(SELECT 1 FROM chat_members WHERE chat_id=c.id AND member_id=owner.id)

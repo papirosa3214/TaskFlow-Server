@@ -1,7 +1,7 @@
 // Owner turns for the TaskFlow ACP stdio bridge.
 //
-// ACP never chooses a chat, role or author. The only accepted destination is
-// the live personal room of the secretary, and every prompt is stored as u1.
+// ACP addresses an ordinary thread by ID; the owner and secretary must be its
+// active participants. Old clients retain their original thread ID.
 // The durable chat queue owns FIFO/recovery; this route only accepts a turn,
 // observes that turn and applies the existing owner-stop boundary on DELETE.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -31,7 +31,8 @@ import {
   unwrapRoleEnvelope,
 } from "../runtime/chatLiveTurn.js";
 
-const ACP_CHAT_ID = "chat-secretary";
+// Deprecated fallback addresses only this existing ordinary thread; never creates it.
+const LEGACY_ACP_THREAD_ID = "chat-secretary";
 const OWNER_ID = "u1";
 const SECRETARY_ID = "u-secretary";
 const CLIENT_MESSAGE_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -63,7 +64,7 @@ export interface TaskflowAcpRouteDeps {
   cancelReplyWaitMs?: number;
 }
 
-function secretaryRoomAvailable(): boolean {
+function secretaryRoomAvailable(chatId: string): boolean {
   const row = db.prepare(
     `SELECT c.id,
        (SELECT count(*) FROM chat_members m WHERE m.chat_id=c.id) AS member_count,
@@ -79,9 +80,9 @@ function secretaryRoomAvailable(): boolean {
        ) AS has_secretary,
        EXISTS(SELECT 1 FROM roles r WHERE r.key='secretary' AND r.enabled=1) AS secretary_enabled
       FROM chats c
-      WHERE c.id='chat-secretary' AND c.room_kind='personal'
+      WHERE c.id=? AND c.room_kind IS NULL
         AND c.archived_at IS NULL AND c.closed_at IS NULL`,
-  ).get() as {
+  ).get(chatId) as {
     id: string;
     member_count: number;
     has_owner: number;
@@ -95,32 +96,33 @@ function secretaryRoomAvailable(): boolean {
     && row.secretary_enabled === 1;
 }
 
-function parseTurnBody(body: unknown): { prompt: string; clientMessageId: string } | null {
+function parseTurnBody(body: unknown): { prompt: string; clientMessageId: string; chatId: string } | null {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
   const record = body as Record<string, unknown>;
   const keys = Object.keys(record);
-  if (keys.length !== 2 || keys.some((key) => key !== "prompt" && key !== "client_message_id")) return null;
+  if (keys.length < 2 || keys.length > 3 || keys.some((key) => !["prompt","client_message_id","chat_id"].includes(key))) return null;
   if (typeof record.prompt !== "string" || typeof record.client_message_id !== "string") return null;
   const prompt = record.prompt.trim();
   const clientMessageId = record.client_message_id.trim();
   if (!prompt || prompt.length > MAX_PROMPT_CHARS) return null;
   if (!CLIENT_MESSAGE_ID_RE.test(clientMessageId)) return null;
-  return { prompt, clientMessageId };
+  if (record.chat_id !== undefined && (typeof record.chat_id !== "string" || !record.chat_id.trim())) return null;
+  return { prompt, clientMessageId, chatId: typeof record.chat_id === "string" ? record.chat_id.trim() : LEGACY_ACP_THREAD_ID };
 }
 
 function turnRow(turnId: string): MessageDelivery | undefined {
   return db.prepare(
     `SELECT * FROM chat_message_queue
-      WHERE id=? AND chat_id=? AND role_id=? AND delivery_id LIKE 'acp:%'
+      WHERE id=? AND role_id=? AND delivery_id LIKE 'acp:%'
         AND json_valid(payload_json) AND json_extract(payload_json,'$.source')='taskflow_acp'`,
-  ).get(turnId, ACP_CHAT_ID, SECRETARY_ID) as MessageDelivery | undefined;
+  ).get(turnId, SECRETARY_ID) as MessageDelivery | undefined;
 }
 
 function ownerMessageId(row: MessageDelivery): string | null {
   if (!row.message_id) return null;
   const message = db.prepare(
     "SELECT id FROM chat_messages WHERE id=? AND chat_id=? AND from_user_id='u1'",
-  ).get(row.message_id, ACP_CHAT_ID) as { id: string } | undefined;
+  ).get(row.message_id, row.chat_id) as { id: string } | undefined;
   return message?.id ?? null;
 }
 
@@ -142,14 +144,14 @@ function savedReply(row: MessageDelivery): { id: string; text: string; partial: 
     `SELECT reply_message_id FROM chat_live_drafts
       WHERE chat_id=? AND role_id=? AND trigger_message_id=? AND reply_message_id IS NOT NULL
       ORDER BY started_at DESC, rowid DESC LIMIT 1`,
-  ).get(ACP_CHAT_ID, SECRETARY_ID, triggerId) as { reply_message_id: string } | undefined;
+  ).get(row.chat_id, SECRETARY_ID, triggerId) as { reply_message_id: string } | undefined;
   if (planned) {
     const final = db.prepare(
       `SELECT id,text,COALESCE(partial,0) AS partial FROM chat_messages
         WHERE id=? AND chat_id=? AND from_user_id=? AND reply_to_message_id=?
           AND COALESCE(message_type,'text') <> 'system'
         LIMIT 1`,
-    ).get(planned.reply_message_id, ACP_CHAT_ID, SECRETARY_ID, triggerId) as { id: string; text: string; partial: number } | undefined;
+    ).get(planned.reply_message_id, row.chat_id, SECRETARY_ID, triggerId) as { id: string; text: string; partial: number } | undefined;
     if (final) return { id: final.id, text: cleanRoleText(final.text), partial: final.partial === 1 };
   }
   // The main answer is inserted before any report-material cards. Taking the
@@ -161,7 +163,7 @@ function savedReply(row: MessageDelivery): { id: string; text: string; partial: 
       WHERE chat_id=? AND from_user_id=? AND reply_to_message_id=?
         AND COALESCE(message_type,'text') <> 'system'
       ORDER BY rowid ASC LIMIT 1`,
-  ).get(ACP_CHAT_ID, SECRETARY_ID, triggerId) as { id: string; text: string; partial: number } | undefined;
+  ).get(row.chat_id, SECRETARY_ID, triggerId) as { id: string; text: string; partial: number } | undefined;
   return reply ? { id: reply.id, text: cleanRoleText(reply.text), partial: reply.partial === 1 } : null;
 }
 
@@ -172,8 +174,8 @@ function runningText(row: MessageDelivery): string {
     `SELECT text FROM chat_live_drafts
       WHERE chat_id=? AND role_id=? AND trigger_message_id=?
       ORDER BY started_at DESC, rowid DESC LIMIT 1`,
-  ).get(ACP_CHAT_ID, SECRETARY_ID, triggerId) as { text: string } | undefined;
-  const live = liveTurnsOfChat(ACP_CHAT_ID).find(
+  ).get(row.chat_id, SECRETARY_ID, triggerId) as { text: string } | undefined;
+  const live = liveTurnsOfChat(row.chat_id).find(
     (turn) => turn.user_id === SECRETARY_ID && turn.trigger_message_id === triggerId,
   );
   const liveText = (live?.items ?? [])
@@ -388,17 +390,19 @@ export function registerTaskflowAcpRoutes(
     "/api/acp/taskflow/turns",
     { preHandler: ownerOrApiToken },
     async (req, reply) => {
-      if (!secretaryRoomAvailable()) return reply.code(404).send({ error: "Чат помощника не найден" });
+      if ((req as any).userId && (req as any).userId !== OWNER_ID) return reply.code(403).send({error:"Доступен только собственный тред владельца"});
       const parsed = parseTurnBody(req.body);
       if (!parsed) {
-        return reply.code(400).send({ error: "Нужны только prompt и client_message_id" });
+        return reply.code(400).send({ error: "Нужны prompt, client_message_id и необязательный chat_id" });
       }
+
+      if (!secretaryRoomAvailable(parsed.chatId)) return reply.code(404).send({ error: "Тред помощника не найден" });
 
       const deliveryId = `acp:${parsed.clientMessageId}`;
       const accepted = db.transaction(() => {
         const existing = db.prepare(
           "SELECT id,message_id,payload_json FROM chat_message_queue WHERE chat_id=? AND role_id=? AND delivery_id=?",
-        ).get(ACP_CHAT_ID, SECRETARY_ID, deliveryId) as { id: string; message_id: string | null; payload_json: string } | undefined;
+        ).get(parsed.chatId, SECRETARY_ID, deliveryId) as { id: string; message_id: string | null; payload_json: string } | undefined;
         if (existing) {
           let saved: { text?: unknown; clientMessageId?: unknown } = {};
           try { saved = JSON.parse(existing.payload_json) as typeof saved; } catch { /* corrupt row is a conflict */ }
@@ -409,10 +413,10 @@ export function registerTaskflowAcpRoutes(
         const messageId = `acp-${crypto.randomUUID()}`;
         db.prepare(
           "INSERT INTO chat_messages(id,from_user_id,text,channel,chat_id) VALUES(?,?,?,'chat',?)",
-        ).run(messageId, OWNER_ID, parsed.prompt, ACP_CHAT_ID);
-        db.prepare("UPDATE chats SET updated_at=datetime('now') WHERE id=?").run(ACP_CHAT_ID);
+        ).run(messageId, OWNER_ID, parsed.prompt, parsed.chatId);
+        db.prepare("UPDATE chats SET updated_at=datetime('now') WHERE id=?").run(parsed.chatId);
         const durable = recordDurableDelivery({
-          chatId: ACP_CHAT_ID,
+          chatId: parsed.chatId,
           roleId: SECRETARY_ID,
           deliveryId,
           messageId,
@@ -443,7 +447,7 @@ export function registerTaskflowAcpRoutes(
         // enqueueChatReply would reserve a second queue slot and deadlock the
         // very delivery it is meant to recover.
         void recover({
-          chatId: ACP_CHAT_ID,
+          chatId: parsed.chatId,
           roleId: SECRETARY_ID,
           queueRowId: accepted.id,
         }).catch((error) => {
@@ -454,7 +458,7 @@ export function registerTaskflowAcpRoutes(
       const acceptedStatus = accepted.created ? "running" : publicStatus(turnRow(accepted.id)!);
       return reply.code(202).send({
         id: accepted.id,
-        chat_id: ACP_CHAT_ID,
+        chat_id: parsed.chatId,
         owner_message_id: accepted.message_id,
         status: acceptedStatus,
         seq: 0,
@@ -467,9 +471,9 @@ export function registerTaskflowAcpRoutes(
     "/api/acp/taskflow/turns/:id/events",
     { preHandler: ownerOrApiToken },
     async (req, reply) => {
-      if (!secretaryRoomAvailable()) return reply.code(404).send({ error: "Чат помощника не найден" });
+      if ((req as any).userId && (req as any).userId !== OWNER_ID) return reply.code(403).send({error:"Доступен только собственный тред владельца"});
       const row = turnRow(req.params.id);
-      if (!row) return reply.code(404).send({ error: "Turn не найден" });
+      if (!row || !secretaryRoomAvailable(row.chat_id)) return reply.code(404).send({ error: "Turn не найден" });
       const since = resumeCursor(req);
       if (since === null) return reply.code(400).send({ error: "Некорректный since/Last-Event-ID" });
       return streamTurn(req, reply, row, since, pollMs, cancelReplyWaitMs);
@@ -480,15 +484,15 @@ export function registerTaskflowAcpRoutes(
     "/api/acp/taskflow/turns/:id",
     { preHandler: ownerOrApiToken },
     async (req, reply) => {
-      if (!secretaryRoomAvailable()) return reply.code(404).send({ error: "Чат помощника не найден" });
+      if ((req as any).userId && (req as any).userId !== OWNER_ID) return reply.code(403).send({error:"Доступен только собственный тред владельца"});
       const row = turnRow(req.params.id);
-      if (!row) return reply.code(404).send({ error: "Turn не найден" });
+      if (!row || !secretaryRoomAvailable(row.chat_id)) return reply.code(404).send({ error: "Turn не найден" });
       const messageId = ownerMessageId(row);
       const terminal = terminalOf(row, cancelReplyWaitMs);
       if (terminal) {
         return {
           id: row.id,
-          chat_id: ACP_CHAT_ID,
+          chat_id: row.chat_id,
           owner_message_id: messageId,
           status: terminal.status,
           seq: TASKFLOW_ACP_TERMINAL_SEQ,
@@ -499,13 +503,13 @@ export function registerTaskflowAcpRoutes(
       // room-wide owner boundary here could stop a different, already running
       // owner turn. The full boundary is reserved for this delivery's picked
       // execution, which FIFO admits only after older work has finished.
-      const stale = row.session_generation < currentChatGeneration(ACP_CHAT_ID, SECRETARY_ID);
+      const stale = row.session_generation < currentChatGeneration(row.chat_id, SECRETARY_ID);
       if (row.status !== "picked" || stale) {
         fenceMessageDelivery(row.id);
       } else {
         cancellationGrace.set(row.id, Date.now());
         const boundary = await applyOwnerBoundary(
-          { chatId: ACP_CHAT_ID, roleId: SECRETARY_ID, reason: "acp_owner_cancel" },
+          { chatId: row.chat_id, roleId: SECRETARY_ID, reason: "acp_owner_cancel" },
           {
             bumpGeneration: ({ chatId, roleId, reason }) =>
               bumpChatGeneration({ chatId, roleId, reason }).generation,
@@ -516,12 +520,12 @@ export function registerTaskflowAcpRoutes(
           },
         );
         fencePairDeliveries({
-          chatId: ACP_CHAT_ID,
+          chatId: row.chat_id,
           roleId: SECRETARY_ID,
           generation: boundary.generation,
         });
         // Stop continues the same conversation and keeps all prior memory.
-        adoptChatSessionGeneration(ACP_CHAT_ID, SECRETARY_ID, boundary.generation);
+        adoptChatSessionGeneration(row.chat_id, SECRETARY_ID, boundary.generation);
         if (!boundary.idle) {
           return reply.code(409).send({ error: "cancel_timeout", id: row.id });
         }
@@ -535,7 +539,7 @@ export function registerTaskflowAcpRoutes(
       const settledTerminal = settled ? terminalOf(settled, cancelReplyWaitMs) : null;
       return {
         id: row.id,
-        chat_id: ACP_CHAT_ID,
+        chat_id: row.chat_id,
         owner_message_id: messageId,
         status: settledTerminal?.status ?? "cancelled",
         seq: TASKFLOW_ACP_TERMINAL_SEQ,

@@ -14,8 +14,9 @@
 
 import { beforeAll, describe, expect, it } from "vitest";
 import crypto from "node:crypto";
-import db, { migrate } from "../src/db.js";
+import db, { migrate, withOwnerChatCreation } from "../src/db.js";
 import { runMigrations } from "../src/migrations.js";
+import { testRolePairThread } from "./helpers/ordinaryThread.js";
 import { postToRoleSession } from "../src/runtime/roleCrossSessionMessage.js";
 import { coordinationAnswered } from "../src/runtime/chatCoordination.js";
 import { seedRoleAccounts } from "./helpers/seedOwner.js";
@@ -35,17 +36,19 @@ const cardOf = (questionId: string) => {
 
 describe("обращение роли к роли через сессии", () => {
   let senderChatId: string;
+  let destination: string;
 
   beforeAll(() => {
     migrate();
     runMigrations();
     seedRoleAccounts(db);
+    destination=testRolePairThread(SENDER,RECIPIENT);
     senderChatId = crypto.randomUUID();
     // Сессия отправителя: комната, где сидят отправитель и владелец.
-    db.prepare("INSERT OR IGNORE INTO chats(id,title,kind,created_by) VALUES(?,'Сессия отправителя','direct',?)").run(
+    withOwnerChatCreation(OWNER,()=>db.prepare("INSERT OR IGNORE INTO chats(id,title,kind,created_by) VALUES(?,'Сессия отправителя','direct',?)").run(
       senderChatId,
       OWNER,
-    );
+    ));
     for (const member of [OWNER, SENDER]) {
       db.prepare("INSERT OR IGNORE INTO chat_members(chat_id,member_id) VALUES(?,?)").run(
         senderChatId,
@@ -54,8 +57,10 @@ describe("обращение роли к роли через сессии", () =
     }
   });
 
-  it("вопрос уходит в личку адресата, в сессии отправителя — карточка", () => {
+  it("вопрос уходит в явно выбранный существующий тред, в сессии отправителя — карточка", () => {
+    const before=(db.prepare("SELECT count(*) n FROM chats").get() as any).n;
     const posted = postToRoleSession({
+      chatId:destination,
       senderId: SENDER,
       senderChatId,
       recipientId: RECIPIENT,
@@ -69,6 +74,8 @@ describe("обращение роли к роли через сессии", () =
     expect(inRoom).toBeTruthy();
     expect(inRoom!.text).toBe("Проверь, как это работает");
     expect(posted.roomId).not.toBe(senderChatId);
+    expect(posted.roomId).toBe(destination);
+    expect((db.prepare("SELECT count(*) n FROM chats").get() as any).n).toBe(before);
 
     // В сессии отправителя — только карточка, само сообщение не дублируется.
     const plain = db
@@ -92,7 +99,9 @@ describe("обращение роли к роли через сессии", () =
   });
 
   it("ответ адресата закрывает карточку, текст ответа виден в карточке", () => {
+    const before=(db.prepare("SELECT count(*) n FROM chats").get() as any).n;
     const posted = postToRoleSession({
+      chatId:destination,
       senderId: SENDER,
       senderChatId,
       recipientId: RECIPIENT,

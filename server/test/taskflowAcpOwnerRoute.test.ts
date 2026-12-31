@@ -71,7 +71,7 @@ function resetRoom(): void {
   db.prepare("UPDATE users SET archived=0 WHERE id=?").run(SECRETARY_ID);
   withOwnerChatCreation(OWNER_ID, () => {
     db.prepare(
-      "INSERT INTO chats(id,title,kind,created_by,room_kind) VALUES(?,'Помощник','direct',?,'personal')",
+      "INSERT INTO chats(id,title,kind,created_by,room_kind) VALUES(?,'Помощник','direct',?,NULL)",
     ).run(CHAT_ID, OWNER_ID);
     db.prepare(
       "INSERT INTO chat_members(chat_id,member_id) VALUES(?,?),(?,?)",
@@ -299,6 +299,35 @@ describe("TaskFlow ACP owner turn route", () => {
     expect(recoverDelivery).not.toHaveBeenCalled();
   });
 
+  it("addresses an explicit ordinary thread and cancels only its own durable turn", async () => {
+    const target="acp-explicit-synthetic";
+    withOwnerChatCreation(OWNER_ID,()=>{
+      db.prepare("INSERT INTO chats(id,kind,created_by) VALUES(?,'direct',?)").run(target,OWNER_ID);
+      db.prepare("INSERT INTO chat_members(chat_id,member_id) VALUES(?,?),(?,?)").run(target,OWNER_ID,target,SECRETARY_ID);
+    });
+    const accepted=await postTurn({prompt:"Explicit thread",client_message_id:crypto.randomUUID(),chat_id:target});
+    expect(accepted.statusCode).toBe(202);expect(accepted.json().chat_id).toBe(target);
+    expect(db.prepare("SELECT count(*) n FROM chat_messages WHERE chat_id=?").get(CHAT_ID)).toEqual({n:0});
+    expect(recoverDelivery).toHaveBeenCalledWith(expect.objectContaining({chatId:target}));
+    const stopped=await app.inject({method:"DELETE",url:`/api/acp/taskflow/turns/${accepted.json().id}`,headers:runtimeHeaders});
+    expect(stopped.statusCode).toBe(200);expect(stopped.json().chat_id).toBe(target);
+    db.prepare("DELETE FROM chats WHERE id=?").run(target);
+  });
+
+  it("deprecated omitted chat_id addresses an existing legacy ID without creating a room",async()=>{
+    const before=(db.prepare("SELECT count(*) n FROM chats").get() as any).n;
+    await createTurn("Legacy ID compatibility");
+    expect((db.prepare("SELECT count(*) n FROM chats").get() as any).n).toBe(before);
+  });
+
+  it("does not let a service caller impersonate the owner in a supplied thread",async()=>{
+    db.prepare("UPDATE users SET role='service' WHERE id=?").run(THIRD_ID);
+    const response=await app.inject({method:"POST",url:"/api/acp/taskflow/turns",headers:{authorization:`Bearer ${app.jwt.sign({id:THIRD_ID})}`},payload:{prompt:"Denied",client_message_id:crypto.randomUUID(),chat_id:CHAT_ID}});
+    expect(response.statusCode).toBe(403);
+    expect(db.prepare("SELECT count(*) n FROM chat_messages WHERE chat_id=?").get(CHAT_ID)).toEqual({n:0});
+    db.prepare("UPDATE users SET role='agent' WHERE id=?").run(THIRD_ID);
+  });
+
   it("deduplicates same-prompt retries and rejects reuse with a different prompt", async () => {
     const clientMessageId = crypto.randomUUID();
     const [first, second] = await Promise.all([
@@ -326,7 +355,7 @@ describe("TaskFlow ACP owner turn route", () => {
       client_message_id: crypto.randomUUID(),
       chat_id: "foreign-chat",
     });
-    expect(override.statusCode).toBe(400);
+    expect(override.statusCode).toBe(404);
     withOwnerChatCreation(OWNER_ID, () => {
       db.prepare(
         "INSERT INTO chats(id,title,kind,created_by,room_kind) VALUES('foreign-chat','Чужой','group',?,'common')",

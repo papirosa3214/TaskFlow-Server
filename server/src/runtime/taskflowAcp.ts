@@ -44,7 +44,7 @@ export function createTaskflowAcpApp(bridge: TaskflowAcpBridge) {
       };
     })
     .onRequest("session/set_model", parseParams<{ sessionId?: unknown; modelId?: unknown }>, async ({ params }) => {
-      if (params.sessionId !== "chat-secretary" || typeof params.modelId !== "string" || !params.modelId.trim()) {
+      if (params.sessionId !== await bridge.openSession() || typeof params.modelId !== "string" || !params.modelId.trim()) {
         throw new Error("Неизвестная модель TaskFlow");
       }
       const catalog = await bridge.models();
@@ -260,6 +260,7 @@ export function createHttpBridge(opts: {
   const sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const timeoutMs = opts.timeoutMs ?? 120_000;
   const base = opts.baseUrl.replace(/\/$/, "");
+  const threadId = opts.chatId?.trim() || "chat-secretary";
   const activeTurns = new Map<string, string>();
   const pendingTurns = new Map<string, { cancelled: boolean }>();
 
@@ -279,9 +280,7 @@ export function createHttpBridge(opts: {
 
   return {
     async openSession() {
-      // Owner turns have one fixed server-side room. Never let environment or
-      // client input redirect the ACP session to another chat.
-      return "chat-secretary";
+      return threadId;
     },
     async models() {
       const body = await call("/api/roles/secretary/models", { method: "GET" });
@@ -302,7 +301,7 @@ export function createHttpBridge(opts: {
       }, runtimeToken);
     },
     async prompt(sessionId, text, signal) {
-      if (sessionId !== "chat-secretary") throw new Error("Чат не найден");
+      if (sessionId !== threadId) throw new Error("Чат не найден");
       if (!text.trim()) throw new Error("Пустое сообщение TaskFlow");
       if (!runtimeToken) throw new Error("Для TaskFlow нужен токен со scope runtime:auth");
       const clientMessageId = crypto.randomUUID();
@@ -312,7 +311,7 @@ export function createHttpBridge(opts: {
       try {
         created = await call("/api/acp/taskflow/turns", {
           method: "POST",
-          body: JSON.stringify({ prompt: text, client_message_id: clientMessageId }),
+          body: JSON.stringify({ prompt: text, client_message_id: clientMessageId, chat_id: sessionId }),
         }, runtimeToken);
       } finally {
         pendingTurns.delete(sessionId);

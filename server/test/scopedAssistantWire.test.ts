@@ -67,7 +67,7 @@ it.skipIf(process.platform!=="linux")("real ordinary chat sends scoped Pi tools 
   const library=Number(db.prepare("INSERT INTO journal_folders(parent_id,name,position,is_kb_root) VALUES(NULL,'TaskFlow Library',0,1)").run().lastInsertRowid);
   db.prepare("INSERT INTO journal_folders(parent_id,name,position) VALUES(?,'Knowledge Base',0)").run(library);
   const headers={authorization:"Bearer "+app.jwt.sign({id:"u1"})};
-  const created=await app.inject({method:"POST",url:"/api/threads/with-role",headers,payload:{role_id:"u-secretary"}});
+  const created=await app.inject({method:"POST",url:"/api/threads",headers,payload:{member_ids:["u-secretary"]}});
   expect(created.statusCode,created.body).toBe(200);
   const chat=created.json().chat.id;
   const settingsUrl="/api/threads/"+chat+"/operation-confirmation";
@@ -95,7 +95,7 @@ it.skipIf(process.platform!=="linux")("real ordinary chat sends scoped Pi tools 
    expect(seen).toHaveLength(8);
    expect(fakeMcp).toHaveBeenCalledTimes(1);
    const filesystem=["bash","edit","grep","read","taskflow_change_scope","write"];
-   const services=["taskflow_integration_call","taskflow_integrations","taskflow_tool_result","taskflow_library","taskflow_doc_write","taskflow_doc_read","taskflow_recall","taskflow_remember","taskflow_call_role","taskflow_skills","taskflow_use_skill"];
+   const services=["taskflow_integration_call","taskflow_integrations","taskflow_tool_result","taskflow_library","taskflow_doc_write","taskflow_doc_read","taskflow_recall","taskflow_remember","taskflow_delegate","taskflow_skills","taskflow_use_skill"];
    for(const [index,request] of seen.entries()){
     if(index<3){
      const read=request.tools.find((t:any)=>t.function.name==="read").function;

@@ -1,10 +1,10 @@
 import db from "../db.js";
-import { isDirectRoom } from "./chatRooms.js";
+import { isRoleOnlyThread } from "./chatRooms.js";
 import type { ChatParticipantsReader } from "../chat-core/ports/chatParticipants.js";
 import type { ParticipantRow } from "../chat-core/context/participants.js";
 
 export function getOwnerIdsForChat(chatId: string): string[] {
-  if (!isDirectRoom(chatId)) return [];
+  if (!isRoleOnlyThread(chatId)) return [];
   return (db.prepare("SELECT id FROM users WHERE role='owner'").all() as Array<{ id: string }>).map((r) => r.id);
 }
 

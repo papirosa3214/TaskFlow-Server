@@ -1,3 +1,4 @@
+import {historicalToolOperation} from "./historicalToolOperation.js";
 import { modeAllowsTool, type ChatWorkMode } from "./chatWorkMode.js";
 import { requestText } from "./requestTexts.js";
 import { contextToolAllowed, type ChatExecutionMode } from "./chatExecutionMode.js";
@@ -1026,7 +1027,7 @@ export function createUniversalTaskflow(
             "UNKNOWN_REQUEST",
             "Запрос не найден в текущем контексте",
           );
-        const restriction = denied(record.operation);
+        const restriction = denied(historicalToolOperation(record.operation));
         if (restriction) return fail(restriction.code, restriction.message);
         return response({
           ok: true,
@@ -1200,7 +1201,9 @@ export function createUniversalTaskflow(
       if (write) {
         const current = store.get(context.actor, requestId!);
         if (current) {
-          if (current.scope !== scope || current.hash !== hash)
+          const legacyHash=historicalToolOperation(current.operation)===tool.name
+            ? crypto.createHash("sha256").update(stable({operation:current.operation,version:p.version,arguments:args})).digest("hex") : undefined;
+          if (current.scope !== scope || (current.hash !== hash && current.hash !== legacyHash))
             return fail(
               "CONFLICT",
               "Этот request_id уже использован с другим контекстом или аргументами. Для нового действия нужен новый request_id — повтори вызов с другим ключом; старый ключ годится только для повтора ровно того же действия.",

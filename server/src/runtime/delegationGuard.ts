@@ -22,7 +22,7 @@ function roleMentionPattern(role: string): string {
   return "(?:" + aliases.filter(Boolean).join("|") + ")(?![а-яa-z0-9_])";
 }
 
-/** Explicit current owner instruction to call a role/subagent. Deterministic
+/** Explicit current owner instruction to orchestrate a role or external agent. Deterministic
  * only for the authenticated current message, not quoted or hypothetical consent. */
 export function isDirectOwnerDelegationCommand(text: string, requestedRole?: string): boolean {
   const normalized = String(text ?? "").toLowerCase().replace(/ё/g, "е")

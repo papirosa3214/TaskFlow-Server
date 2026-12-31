@@ -1,5 +1,4 @@
-import { ensureDirectRoom, ensurePersonalRoom } from "../lib/chatRooms.js";
-import { postToRoleSession, startRoleSessionDelivery } from "./roleCrossSessionMessage.js";
+import "./roleCrossSessionMessage.js";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import db from "../db.js";
@@ -7,10 +6,8 @@ import { getTaskForRead } from "../access.js";
 import { roleUserId } from "../roleRouting.js";
 import { composeLayer, registerInstructionBlock } from "../lib/roleContextResolver.js";
 import { unknownAddresseeMessage } from "../lib/addresseeHint.js";
-import { asRole, asText, ToolError, listActiveInProcessRuns } from "./inProcessRun.js";
+import { asRole, asText, ToolError } from "./inProcessRun.js";
 import { injectLiveStatus } from "./chatLiveTurn.js";
-
-const ownerAccountId = () => (db.prepare("SELECT id FROM users WHERE role='owner' ORDER BY id LIMIT 1").get() as {id:string}|undefined)?.id;
 
 type Context = { taskId?: string; subtaskId?: string; chatId?: string; messageId?:string };
 
@@ -61,11 +58,15 @@ export function agentMessagingTools(role: string, context: Context = {}) {
     sentCount++;
     return {id:result.message.id,chat_id:chatId,отправлено:result.message.text};
   };
-  // Владелец 29.11.2026: вопрос коллеге идёт в постоянный тред пары
-  // (room_kind='dm'), личный чат адресата остаётся только для владельца.
-  const directChat = (recipientId: string) => recipientId===ownerAccountId() ? (ensurePersonalRoom(senderId) ?? ensureDirectRoom(senderId,recipientId)) : ensurePersonalRoom(recipientId) ?? ensureDirectRoom(senderId,recipientId);
+  const requireMembers = (chatId: string, recipientId?: string) => {
+    const chat=db.prepare("SELECT archived_at,closed_at FROM chats WHERE id=?").get(chatId) as {archived_at:string|null;closed_at:string|null}|undefined;
+    if (!chat || chat.archived_at || chat.closed_at) throw new ToolError("Укажи существующий открытый тред в chat_id");
+    const member=db.prepare("SELECT 1 FROM chat_members WHERE chat_id=? AND member_id=?");
+    if (!member.get(chatId,senderId)) throw new ToolError("Отправитель не участвует в этом треде");
+    if (recipientId && !member.get(chatId,recipientId)) throw new ToolError("Адресат не участвует в этом треде");
+  };
   return [
-    tool("taskflow_thread_send","Написать в тред: новое письмо коллеге (to) или ответ на конкретное сообщение (reply_to — id из taskflow_chat_read); to и reply_to взаимоисключающие, а chat_id/task_id/slot_key относятся только к новому письму. Без chat_id письмо коллеге уходит в постоянный тред пары: в группе адресный вызов добавляет @, в личке @ не нужен; всем — контекст группы, без автоматического вызова всех. Работающий коллега получает вопрос в свою сессию; свободный отвечает разговорным ходом. chat_id задаёт конкретную группу, task_id — контекст задачи; slot_key нужен при нескольких этапах адресата. Максимум 4 сообщения за ход.",Type.Object({text:Type.String(),to:optional("Кому: имя, id или role_key; всем — контекст группы"),reply_to:optional("id сообщения, на которое отвечаешь (из taskflow_chat_read)"),chat_id:optional("Личный или групповой чат"),task_id:optional("Контекст задачи")}),async p=>{
+    tool("taskflow_thread_send","Написать в существующий тред по обязательному chat_id. to — новое сообщение участнику, reply_to — ответ на конкретное сообщение этого же треда; to и reply_to взаимоисключающие. Отправитель и адресат уже должны быть участниками. Инструмент не создаёт треды и не добавляет участников. Всем — сообщение в явно указанный тред без автоматического вызова всех. Максимум 4 сообщения за ход.",Type.Object({text:Type.String(),to:optional("Кому: имя, id или role_key; всем — контекст группы"),reply_to:optional("id сообщения, на которое отвечаешь (из taskflow_chat_read)"),chat_id:Type.String({minLength:1,description:"Обязательный ID существующего треда"}),task_id:optional("Контекст задачи")}),async p=>{
       // Один инструмент на два действия (канон владельца 02.12.2026): новое
       // письмо коллеге — `to`, ответ на конкретное сообщение — `reply_to`.
       // До этого были taskflow_chat_send и taskflow_chat_reply, и роли путали,
@@ -74,9 +75,14 @@ export function agentMessagingTools(role: string, context: Context = {}) {
       const replyTo=String(p.reply_to||p.message_id||"").trim();
       const addressee=String(p.to??"").trim();
       if(replyTo&&addressee) throw new ToolError("Укажи одно: to — новое письмо коллеге, либо reply_to — ответ на сообщение");
+      const chatId=typeof p.chat_id==="string"?p.chat_id.trim():"";
+      if(!chatId) throw new ToolError("Укажи обязательный chat_id существующего треда");
+      requireMembers(chatId);
       if(replyTo){
         const original=db.prepare("SELECT m.*,u.role_key,u.name FROM chat_messages m JOIN users u ON u.id=m.from_user_id WHERE m.id=? AND m.chat_id IS NOT NULL").get(replyTo) as any;
         if(!original) throw new ToolError("Сообщение не найдено");
+        if(original.chat_id!==chatId) throw new ToolError("reply_to относится к другому chat_id");
+        requireMembers(chatId,original.from_user_id);
         await asRole(role,"GET",`/api/threads/${original.chat_id}`);
         if(original.from_user_id===senderId) throw new ToolError("Не отвечай сам себе");
         // Правило R132 (владелец 19.11.2026): короткий комментарий по ходу —
@@ -104,47 +110,10 @@ export function agentMessagingTools(role: string, context: Context = {}) {
         await asRole(role,"GET",`/api/tasks/${taskId}`);
         if(recipient && !getTaskForRead(taskId,recipient.id)) throw new ToolError("Адресату недоступен контекст этой задачи");
       }
-      let chatId=p.chat_id;
-      if (!chatId && all) chatId = context.chatId || undefined;
-      if (!chatId && all) throw new ToolError("Для сообщения всем выбери созданную владельцем комнату (chat_id).");
-      // Владелец 21.10.2026: если коллега уже участник чата, где идёт ход, —
-      // говорим здесь же, при всех (в группе с @). В личку — только когда в
-      // этом чате его нет: «завёл группу и сказал решать — решайте в ней».
-      const sameSession=!!recipient && !!context.chatId && !!db.prepare("SELECT 1 FROM chat_members WHERE chat_id=? AND member_id=?").get(context.chatId,recipient.id);
-      if(!chatId && sameSession) chatId=context.chatId;
+      if(recipient) requireMembers(chatId,recipient.id);
       const recipientRole=recipient?.role_key;
-          if(!chatId && recipient && recipient.id!==ownerAccountId()){
-        // Адресат работает на нескольких этапах — адресовать нельзя:
-        // вопрос ушёл бы непонятно куда (те же правила, что и раньше).
-        if(recipientRole && listActiveInProcessRuns().filter(run=>run.role===recipientRole).length>1)
-          throw new ToolError("У адресата несколько работающих этапов; используй тему задачи и slot_key");
-        if(p.slot_key) throw new ToolError("slot_key задаётся в теме задачи");
-        // Сессия отправителя: его личка (постоянная) — в ней живёт карточка.
-        //
-        // Именно `||`, а не `??`: набор инструментов роли на задаче собирается
-        // без чата, и каталог кладёт туда ПУСТУЮ строку вместо отсутствия
-        // (`roleToolCatalog.ts`: `chatId: input.chatId ?? ""`). При `??` пустая
-        // строка проходила дальше, и роль получала «Нет сессии отправителя для
-        // обращения» — то есть роль, работающая на задаче, не могла обратиться
-        // ни к кому вне своего плана (заход qa к исследователю, 02.11.2026).
-        const senderSession=context.chatId||ensurePersonalRoom(senderId);
-        if(!senderSession) throw new ToolError("Нет сессии отправителя для обращения");
-        if(sentCount>=4) throw new ToolError("Лимит 4 сообщений за ход исчерпан; продолжи работу или зафиксируй препятствие");
-        const posted=postToRoleSession({
-          senderId, senderChatId:senderSession, recipientId:recipient.id, text:String(p.text),
-        });
-        sentCount++;
-        // Исчерпан лимит обмена в треде — письмо легло, но ход не поднимаем.
-        if(posted.woken)
-          void startRoleSessionDelivery({roomId:posted.roomId, recipientId:recipient.id, queueRowId:posted.queueRowId})
-            .catch(error=>console.warn("[agent-messaging] ход адресата не поднялся:",error));
-        return {id:posted.questionId,chat_id:posted.roomId,отправлено:String(p.text)};
-      }
-      if(!chatId && recipient) chatId=directChat(recipient.id);
       const chat=(await asRole(role,"GET",`/api/threads/${chatId}`)).chat;
       if(recipient && !chat.members.some((m:any)=>m.id===recipient.id)) throw new ToolError("Адресат не участвует в этом чате");
-      if(recipientRole && listActiveInProcessRuns().filter(run=>run.role===recipientRole).length>1)
-        throw new ToolError("У адресата несколько работающих этапов");
       // Роль уже обратилась к адресату сама («@Разработчик» или «@builder») —
       // второй раз не добавляем, иначе в чате «@builder @Разработчик» (21.10.2026).
       const body=String(p.text), lowered=body.toLowerCase();

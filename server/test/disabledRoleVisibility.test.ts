@@ -11,7 +11,8 @@ import os from "node:os";
 import path from "node:path";
 import db, { migrate, withOwnerChatCreation } from "../src/db.js";
 import { runMigrations } from "../src/migrations.js";
-import { ensurePersonalRoom, roomsSnapshot } from "../src/lib/chatRooms.js";
+import { testRoleThread } from "./helpers/ordinaryThread.js";
+import { roomsSnapshot } from "../src/lib/chatRooms.js";
 import { syncExternalAgents } from "../src/lib/externalAgents.js";
 import { registerChatsRoutes } from "../src/routes/chats.js";
 import { registerRoleRoutes } from "../src/routes/roles.js";
@@ -90,23 +91,20 @@ describe("выключенная роль не видна и не предлаг
     expect(roleIds).toContain("role_builder");
     expect(roleIds).not.toContain("role_architect");
     const candidateIds = snapshot.external_candidates.map((r: any) => r.id);
-    expect(candidateIds).toContain("role_opencode");
+    expect(roleIds).toContain("role_opencode");
+    expect(candidateIds).toEqual([]);
     expect(candidateIds).not.toContain("role_codex");
   });
 
-  it("личную комнату выключенной роли не находит и не заводит даже с правом владельца", () => {
-    expect(ensurePersonalRoom("role_architect", OWNER)).toBeNull();
-    const created = db
-      .prepare("SELECT 1 FROM chat_members WHERE member_id='role_architect'")
-      .get();
-    expect(created).toBeFalsy();
-    // Включённая роль по-прежнему открывает комнату (owner-only guard цел).
-    const builder = ensurePersonalRoom("role_builder", OWNER);
-    expect(builder).toBeTruthy();
+  it("чтение каталога не создаёт тред выключенной роли", () => {
+    const before=(db.prepare("SELECT count(*) n FROM chats").get() as any).n;
+    roomsSnapshot();
+    expect((db.prepare("SELECT count(*) n FROM chats").get() as any).n).toBe(before);
+    expect(db.prepare("SELECT 1 FROM chat_members WHERE member_id='role_architect'").get()).toBeFalsy();
   });
 
-  it("личный чат выключенной роли уходит из списка, история и группы остаются", async () => {
-    const roomId = ensurePersonalRoom("role_qa", OWNER)!;
+  it("обычный тред выключенной роли сохраняется в списке вместе с историей", async () => {
+    const roomId = testRoleThread("role_qa", OWNER)!;
     expect(roomId).toBeTruthy();
     db.prepare(
       "INSERT INTO chat_messages (id, from_user_id, text, channel, chat_id) VALUES ('qa-history','u1','былая переписка','chat',?)",
@@ -121,7 +119,7 @@ describe("выключенная роль не видна и не предлаг
     const list = await app.inject({ method: "GET", url: "/api/threads", headers: { "x-test-user": OWNER } });
     expect(list.statusCode).toBe(200);
     const ids = (list.json().chats as any[]).map((c) => c.id);
-    expect(ids).not.toContain(roomId);
+    expect(ids).toContain(roomId);
     // Групповой чат не прячем из-за одного выключенного участника.
     expect(ids).toContain("grp-with-disabled");
     // История не удалена и чат открывается по id.
@@ -130,21 +128,10 @@ describe("выключенная роль не видна и не предлаг
     expect(one.statusCode).toBe(200);
   });
 
-  it("сообщение в личный чат выключенной роли получает понятный отказ, а не теряется", async () => {
-    const room = db
-      .prepare("SELECT id FROM chats c JOIN chat_members m ON m.chat_id=c.id WHERE c.room_kind='personal' AND m.member_id='role_qa' LIMIT 1")
-      .get() as { id: string };
-    const before = (db.prepare("SELECT COUNT(*) n FROM chat_messages WHERE chat_id=?").get(room.id) as { n: number }).n;
-    const res = await app.inject({
-      method: "POST",
-      url: `/api/threads/${room.id}/messages`,
-      headers: { "x-test-user": OWNER },
-      payload: { text: "ты тут?" },
-    });
-    expect(res.statusCode).toBe(409);
-    expect(res.json().code).toBe("role_disabled");
-    const after = (db.prepare("SELECT COUNT(*) n FROM chat_messages WHERE chat_id=?").get(room.id) as { n: number }).n;
-    expect(after).toBe(before);
+  it("выключение роли не меняет тип и ID обычного треда", () => {
+    const id=testRoleThread("role_qa",OWNER);
+    expect(db.prepare("SELECT room_kind FROM chats WHERE id=?").get(id)).toEqual({room_kind:null});
+    expect(roomsSnapshot().roles.some(r=>r.id==="role_qa")).toBe(false);
   });
 
   it("обнаружение внешних агентов не включает обратно роль, выключенную владельцем", async () => {

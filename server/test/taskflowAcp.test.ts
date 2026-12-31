@@ -229,7 +229,8 @@ describe("TaskFlow ACP owner turns", () => {
         const body = JSON.parse(String(init.body));
         expect(body.prompt).toBe("сделай");
         expect(body.client_message_id).toEqual(expect.any(String));
-        expect(Object.keys(body).sort()).toEqual(["client_message_id", "prompt"]);
+        expect(Object.keys(body).sort()).toEqual(["chat_id", "client_message_id", "prompt"]);
+        expect(body.chat_id).toBe("chat-secretary");
         return Response.json({
           id: "turn-1", chat_id: "chat-secretary", owner_message_id: "owner-1",
           status: "running", seq: 0, events_url: "/api/acp/taskflow/turns/turn-1/events",

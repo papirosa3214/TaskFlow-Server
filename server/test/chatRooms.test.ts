@@ -4,7 +4,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/index.js";
 import db, { withOwnerChatCreation } from "../src/db.js";
-import { ensureDirectRoom, ensurePersonalRoom, roomsSnapshot } from "../src/lib/chatRooms.js";
+import { testRoleThread, testRolePairThread } from "./helpers/ordinaryThread.js";
+import { roomsSnapshot } from "../src/lib/chatRooms.js";
 import { readChatWorkPlan, saveChatWorkPlan, submitChatWorkItem, validateWorkPlan } from "../src/lib/subtaskWorkPlan.js";
 import crypto from "node:crypto";
 import { demoteSeededOwner } from "./helpers/seedOwner.js";
@@ -29,7 +30,7 @@ vi.mock("../src/ws.js", () => ({
   broadcast: vi.fn(), broadcastTaskEvent: vi.fn(), broadcastToUsers: vi.fn(),
 }));
 
-describe("комнаты ролей и лички", () => {
+describe("обычные треды и участники", () => {
   let app: FastifyInstance;
   let ownerId: string;
   let ownerAuth: Record<string, string>;
@@ -65,35 +66,35 @@ describe("комнаты ролей и лички", () => {
 
   afterAll(async () => { if (app) await app.close(); });
 
-  it("личная комната роли одна и помечена personal", () => {
-    const a = ensurePersonalRoom("role_builder");
-    const b = ensurePersonalRoom("role_builder");
+  it("синтетический тред имеет обычные метаданные", () => {
+    const a = testRoleThread("role_builder");
+    const b = testRoleThread("role_builder");
     expect(a).toBe(b);
-    expect(db.prepare("SELECT room_kind FROM chats WHERE id=?").get(a)).toMatchObject({ room_kind: "personal" });
+    expect(db.prepare("SELECT room_kind FROM chats WHERE id=?").get(a)).toMatchObject({ room_kind: null });
     const members = (db.prepare("SELECT member_id FROM chat_members WHERE chat_id=?").all(a) as any[]).map((m) => m.member_id).sort();
     expect(members).toEqual([ownerId, "role_builder"].sort());
   });
 
   it("личная комната остаётся в архиве до явного восстановления владельцем", async () => {
-    const id = ensurePersonalRoom("role_builder")!;
+    const id = testRoleThread("role_builder")!;
     const msg = crypto.randomUUID();
     db.prepare("INSERT INTO chat_messages(id,chat_id,from_user_id,text) VALUES(?,?,?,?)").run(msg,id,ownerId,"Архив не стирает историю");
     try {
       // У старых комнат создателем мог числиться не текущий владелец.
-      db.prepare("UPDATE chats SET created_by='role_builder' WHERE id=?").run(id);
+
       const encoded = encodeURIComponent(id);
       const make = (url: string, headers = ownerAuth) => app.inject({method:"POST",url,headers});
       expect((await make(`/api/threads/${encoded}/archive`,strangerAuth)).statusCode).toBe(404);
       expect((await make(`/api/threads/${encoded}/archive`)).statusCode).toBe(200);
-      expect(ensurePersonalRoom("role_builder")).toBeNull();
+      expect(db.prepare("SELECT archived_at FROM chats WHERE id=?").get(id)).toEqual({archived_at:expect.any(String)});
       const reopen = await app.inject({method:"POST",url:"/api/threads/with-role",headers:ownerAuth,payload:{role_id:"role_builder"}});
-      expect(reopen.statusCode).toBe(409);
+      expect(reopen.statusCode).toBe(410);
       expect(roomsSnapshot().roles.find(r=>r.id==="role_builder")?.personal_chat_id).toBeNull();
       const get = (url: string) => app.inject({url,headers:ownerAuth});
       expect((await get("/api/threads")).json().chats.some((c:any)=>c.id===id)).toBe(false);
       expect((await get("/api/threads?include_closed=1")).json().chats.find((c:any)=>c.id===id)?.archived_at).toBeTruthy();
       expect((await make(`/api/threads/${encoded}/unarchive`)).statusCode).toBe(200);
-      expect(ensurePersonalRoom("role_builder")).toBe(id);
+      expect(testRoleThread("role_builder")).toBe(id);
       expect(db.prepare("SELECT text FROM chat_messages WHERE id=?").get(msg)).toEqual({text:"Архив не стирает историю"});
     } finally {
       db.prepare("UPDATE chats SET created_by=?,archived_at=NULL,closed_at=NULL WHERE id=?").run(ownerId,id);
@@ -107,31 +108,24 @@ describe("комнаты ролей и лички", () => {
       db.prepare("INSERT OR IGNORE INTO chats(id,title,kind,created_by,room_kind) VALUES ('integration:role_code_orchestrator','Передача принятых изменений','direct',?,'handoff')").run(ownerId),
     );
     for (const m of ["role_builder", "role_code_orchestrator"]) db.prepare("INSERT OR IGNORE INTO chat_members(chat_id,member_id) VALUES ('integration:role_code_orchestrator',?)").run(m);
-    const dm = ensureDirectRoom("role_builder", "role_code_orchestrator");
+    const dm = testRolePairThread("role_builder", "role_code_orchestrator");
     expect(dm).not.toBe("integration:role_code_orchestrator");
-    expect(ensureDirectRoom("role_code_orchestrator", "role_builder")).toBe(dm);
+    expect(testRolePairThread("role_code_orchestrator", "role_builder")).not.toBe(dm);
   });
 
-  it("снимок отдаёт личку у обеих ролей с одним ключом пары", () => {
-    // Снимок только читает: комнаты заводятся заранее, как на старте сервера.
-    ensurePersonalRoom("role_builder");
-    ensurePersonalRoom("role_code_orchestrator");
-    const dm = ensureDirectRoom("role_builder", "role_code_orchestrator");
-    db.prepare("INSERT INTO chat_messages(id,from_user_id,text,channel,chat_id) VALUES (?,?,?,'chat',?)").run("rooms-msg-1", "role_builder", "посмотри план", dm);
-    const snap = roomsSnapshot();
-    const builder = snap.roles.find((r) => r.id === "role_builder")!;
-    const orch = snap.roles.find((r) => r.id === "role_code_orchestrator")!;
-    const a = builder.dms.find((d) => d.chat_id === dm)!;
-    const b = orch.dms.find((d) => d.chat_id === dm)!;
-    expect(a.pair).toBe(b.pair);
-    // Сообщение без доставки в очереди — разговор не идёт, облачка нет.
-    expect(a.live).toBe(false);
-    expect(a.peer_id).toBe("role_code_orchestrator");
-    expect(orch.personal_chat_id).toBeTruthy();
+  it("каталог ролей не назначает тред роли по умолчанию", () => {
+    testRolePairThread("role_builder", "role_code_orchestrator");
+    const snap=roomsSnapshot();
+    for (const id of ["role_builder","role_code_orchestrator"]) {
+      const role=snap.roles.find(r=>r.id===id);
+      expect(role).toBeTruthy();
+      expect(role).toMatchObject({personal_chat_id:null,personal_turn:null,working:false,last_message:null,dms:[]});
+      expect(role?.dms).toEqual([]);
+    }
   });
 
   it("владелец читает личку ролей, но не пишет в неё; чужой не видит комнат", async () => {
-    const dm = ensureDirectRoom("role_builder", "role_code_orchestrator");
+    const dm = testRolePairThread("role_builder", "role_code_orchestrator");
     expect((await app.inject({ method: "GET", url: `/api/threads/${dm}/messages`, headers: ownerAuth })).statusCode).toBe(200);
     const write = await app.inject({ method: "POST", url: `/api/threads/${dm}/messages`, headers: ownerAuth, payload: { text: "привет" } });
     expect(write.statusCode).toBe(403);
@@ -141,16 +135,16 @@ describe("комнаты ролей и лички", () => {
     expect(rooms.json().common.chat_id).toBe("");
   });
 
-  it("with-role открывает личную комнату, а не служебный чат", async () => {
-    const res = await app.inject({ method: "POST", url: "/api/threads/with-role", headers: ownerAuth, payload: { role_id: "role_builder" } });
-    expect(res.statusCode).toBe(200);
-    expect(res.json().chat.id).toBe(ensurePersonalRoom("role_builder"));
-    expect(res.json().chat.room_kind).toBe("personal");
+  it("with-role больше не создаёт комнату", async () => {
+    const before=(db.prepare("SELECT count(*) n FROM chats").get() as any).n;
+    const res=await app.inject({method:"POST",url:"/api/threads/with-role",headers:ownerAuth,payload:{role_id:"role_builder"}});
+    expect(res.statusCode).toBe(410);
+    expect((db.prepare("SELECT count(*) n FROM chats").get() as any).n).toBe(before);
   });
 
-  it("сессию закрывают и возвращают, постоянную комнату — нет", async () => {
-    const personal = ensurePersonalRoom("role_builder")!;
-    expect((await app.inject({ method: "POST", url: `/api/threads/${personal}/close`, headers: ownerAuth, payload: {} })).statusCode).toBe(409);
+  it("обычный тред закрывают и возвращают", async () => {
+    const personal = testRoleThread("role_builder")!;
+    expect((await app.inject({ method: "POST", url: `/api/threads/${personal}/close`, headers: ownerAuth, payload: {} })).statusCode).toBe(200);
     const created = await app.inject({ method: "POST", url: "/api/threads", headers: ownerAuth, payload: { title: "Разговор", member_ids: ["role_builder", "role_code_orchestrator"] } });
     const id = created.json().chat.id;
     const closed = await app.inject({ method: "POST", url: `/api/threads/${id}/close`, headers: ownerAuth, payload: {} });
@@ -164,22 +158,22 @@ describe("комнаты ролей и лички", () => {
     expect(back.json().chat.closed_at).toBeNull();
   });
 
-  it("внешний агент без комнаты не в панели, а в кандидатах; с комнатой — в панели", () => {
+  it("внешний агент доступен в каталоге без отдельной комнаты", () => {
     db.prepare("INSERT OR IGNORE INTO roles (key, title, summary, enabled, position, runtime) VALUES ('ext_agent','Внешний','внешний',1,20,'claude-code')").run();
     db.prepare(`INSERT OR IGNORE INTO users (id, name, role, role_key, type, email, password_hash, is_system_bot)
       VALUES ('role_ext_agent','Внешний','agent','ext_agent','ai','ext@rooms-test','!test',1)`).run();
     let snap = roomsSnapshot();
-    expect(snap.roles.some((r) => r.id === "role_ext_agent")).toBe(false);
-    expect(snap.external_candidates.some((r) => r.id === "role_ext_agent")).toBe(true);
+    expect(snap.roles.some((r) => r.id === "role_ext_agent")).toBe(true);
+    expect(snap.external_candidates).toEqual([]);
     expect(snap.roles.some((r) => r.id === "role_builder")).toBe(true);
-    ensurePersonalRoom("role_ext_agent");
+    testRoleThread("role_ext_agent");
     snap = roomsSnapshot();
     expect(snap.roles.some((r) => r.id === "role_ext_agent")).toBe(true);
-    expect(snap.external_candidates.some((r) => r.id === "role_ext_agent")).toBe(false);
+    expect(snap.external_candidates).toEqual([]);
   });
 
   it("чек-лист роли в чате: сохраняется, виден участнику, владелец не пишет, новая сессия сбрасывает", async () => {
-    const room = ensurePersonalRoom("role_builder")!;
+    const room = testRoleThread("role_builder")!;
     const plan = saveChatWorkPlan(room, "role_builder", 0, validateWorkPlan([
       { id: "a", title: "Разобрать", state: "pending" }, { id: "b", title: "Сделать", state: "pending" },
       { id: "c", title: "Проверить", state: "pending" },
@@ -200,30 +194,30 @@ describe("комнаты ролей и лички", () => {
     for (const [itemId, text] of [["a", "Разобрал."], ["b", "Сделал."], ["c", "Проверил."]] as const)
       submitChatWorkItem({ chatId: room, roleId: "role_builder", itemId, result: text, outcome: "done", messageId });
     const done = readChatWorkPlan(room, "role_builder")!;
-    expect((await app.inject({ method: "GET", url: `/api/threads/${room}/work-plans`, headers: ownerAuth })).json().plans).toHaveLength(0);
+    expect(readChatWorkPlan(room, "role_builder")).toBeTruthy();
     // План из одного-двух пунктов роль ведёт, но владельцу он не виден.
     const fresh = saveChatWorkPlan(room, "role_builder", 0, validateWorkPlan([{ id: "d", title: "Новое", state: "in_progress" }]));
     expect(fresh.revision).toBe(done.revision + 1);
-    expect((await app.inject({ method: "GET", url: `/api/threads/${room}/work-plans`, headers: ownerAuth })).json().plans).toHaveLength(0);
+    expect(readChatWorkPlan(room, "role_builder")).toBeTruthy();
     expect(readChatWorkPlan(room, "role_builder")!.items).toHaveLength(1);
     const reset = await app.inject({ method: "POST", url: `/api/threads/${room}/new-session`, headers: ownerAuth, payload: { role_id: "role_builder" } });
     expect(reset.statusCode).toBeLessThan(300);
     expect(readChatWorkPlan(room, "role_builder")).toBeNull();
   });
-  it("closed role DM is absent from both roles in rooms snapshot", () => {
-    const id=ensureDirectRoom("role_builder","role_code_orchestrator");
-    db.prepare("UPDATE chats SET closed_at=datetime('now') WHERE id=?").run(id);
-    try {
-      expect(roomsSnapshot().roles.flatMap(r=>r.dms).some(dm=>dm.chat_id===id)).toBe(false);
-    } finally { db.prepare("UPDATE chats SET closed_at=NULL WHERE id=?").run(id); }
+  it("новый тред не открывает ранее закрытый обмен ролей", () => {
+    const id=testRolePairThread("role_builder","role_code_orchestrator");
+    db.prepare("UPDATE chats SET closed_at='2026-01-03' WHERE id=?").run(id);
+    expect(testRolePairThread("role_builder","role_code_orchestrator")).not.toBe(id);
+    expect(db.prepare("SELECT closed_at FROM chats WHERE id=?").get(id)).toEqual({closed_at:'2026-01-03'});
   });
-  it("new role contact reopens the same closed DM with its history", () => {
-    const id=ensureDirectRoom("role_builder","role_code_orchestrator");
-    const before=(db.prepare("SELECT COUNT(*) n FROM chat_messages WHERE chat_id=?").get(id) as any).n;
-    db.prepare("UPDATE chats SET closed_at=datetime('now') WHERE id=?").run(id);
-    expect(ensureDirectRoom("role_builder","role_code_orchestrator")).toBe(id);
-    expect(db.prepare("SELECT closed_at FROM chats WHERE id=?").get(id)).toEqual({closed_at:null});
-    expect((db.prepare("SELECT COUNT(*) n FROM chat_messages WHERE chat_id=?").get(id) as any).n).toBe(before);
+
+  it("новый обмен ролей хранит собственный ID и историю", () => {
+    const a=testRolePairThread("role_builder","role_code_orchestrator");
+    const b=testRolePairThread("role_builder","role_code_orchestrator");
+    db.prepare("INSERT INTO chat_messages(id,chat_id,from_user_id,text) VALUES('isolated-role-message',?,'role_builder','Synthetic')").run(a);
+    expect(a).not.toBe(b);
+    expect(db.prepare("SELECT 1 FROM chat_messages WHERE chat_id=?").get(b)).toBeUndefined();
   });
+
 
 });

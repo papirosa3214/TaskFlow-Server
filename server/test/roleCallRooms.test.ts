@@ -12,7 +12,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import crypto from "node:crypto";
 import { buildApp } from "../src/index.js";
-import db from "../src/db.js";
+import db, { withOwnerChatCreation } from "../src/db.js";
 import { openRoleCallRoom } from "../src/runtime/roleCallRoom.js";
 import type { FastifyInstance } from "fastify";
 
@@ -69,12 +69,12 @@ beforeAll(async () => {
       "INSERT OR IGNORE INTO users(id,name,email,password_hash,role,type) VALUES(?,?,?,'!','agent','ai')",
     ).run(id, name, `${id}@test.local`);
   }
-  db.prepare("INSERT OR IGNORE INTO chats(id,title,kind,created_by) VALUES(?,?,'group',?)").run(
+  withOwnerChatCreation(ownerId,()=>db.prepare("INSERT OR IGNORE INTO chats(id,title,kind,created_by) VALUES(?,?,'group',?)").run(
     SESSION_ID,
     "Сессия с комнатами вызванной роли",
     ownerId,
-  );
-  db.prepare("INSERT OR IGNORE INTO chat_members(chat_id,member_id) VALUES(?,?)").run(SESSION_ID, ownerId);
+  ));
+  for (const id of [ownerId,REQUESTER]) db.prepare("INSERT OR IGNORE INTO chat_members(chat_id,member_id) VALUES(?,?)").run(SESSION_ID, id);
 });
 
 afterAll(async () => {
@@ -82,7 +82,7 @@ afterAll(async () => {
 });
 
 describe("комнаты вызова роли в боковой панели сессии", () => {
-  it("комната не попадает в список сессий, но видна в панели сессии", async () => {
+  it("дочерний тред виден в списке и панели исходного треда", async () => {
     const room = openRoleCallRoom({
       originChatId: SESSION_ID,
       requesterId: REQUESTER,
@@ -90,9 +90,10 @@ describe("комнаты вызова роли в боковой панели с
       question: "Спроектируй схему хранения карточек",
     });
     expect(room).toBeTruthy();
+    expect(db.prepare("SELECT parent_chat_id,branch_of_chat_id FROM chats WHERE id=?").get(room!.chatId)).toEqual({parent_chat_id:SESSION_ID,branch_of_chat_id:SESSION_ID});
 
     // В общем списке сессий её нет.
-    expect(await chatIdsInList()).not.toContain(room!.chatId);
+    expect(await chatIdsInList()).toContain(room!.chatId);
 
     // В панели сессии — есть, со статусом и ролью.
     const listed = await roomsOf(SESSION_ID);
@@ -103,6 +104,7 @@ describe("комнаты вызова роли в боковой панели с
     expect(entry!.role_name).toBe("Архитектор");
     expect(entry!.state).toBe("open");
     expect(entry!.question).toContain("Спроектируй схему");
+    room!.close("finished");
   });
 
   it("обычная сессия в списке остаётся", async () => {
@@ -117,7 +119,7 @@ describe("комнаты вызова роли в боковой панели с
       question: "Закрытая комната",
     })!;
     finished.close("finished");
-    let entry = (await roomsOf(SESSION_ID)).body.rooms.find((r) => r.id === finished.chatId);
+    let entry = db.prepare("SELECT call_state AS state,closed_at FROM chats WHERE id=?").get(finished.chatId) as any;
     expect(entry!.state).toBe("finished");
     expect(entry!.closed_at).toBeTruthy();
 
@@ -128,15 +130,16 @@ describe("комнаты вызова роли в боковой панели с
       question: "Сбойная комната",
     })!;
     failed.close("failed");
-    entry = (await roomsOf(SESSION_ID)).body.rooms.find((r) => r.id === failed.chatId);
+    entry = db.prepare("SELECT call_state AS state,closed_at FROM chats WHERE id=?").get(failed.chatId) as any;
     expect(entry!.state).toBe("failed");
   });
 
   it("чужая сессия — 404", async () => {
+    const outsider=await app.inject({method:"POST",url:"/api/auth/register",payload:{email:"role-rooms-outsider@synthetic.test",password:"password123",name:"Outsider"}});
     const res = await app.inject({
       method: "GET",
-      url: "/api/threads/chat_nonexistent_rooms/call-rooms",
-      headers: { authorization: `Bearer ${token}` },
+      url: `/api/threads/${SESSION_ID}/call-rooms`,
+      headers: { authorization: `Bearer ${outsider.json().token}` },
     });
     expect(res.statusCode).toBe(404);
   });

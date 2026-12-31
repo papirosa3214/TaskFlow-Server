@@ -10,7 +10,6 @@ import os from "node:os";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import db, { withOwnerChatCreation } from "../db.js";
-import { ensurePersonalRoom } from "../lib/chatRooms.js";
 import { authOrApiToken, ownerOrApiToken } from "../auth.js";
 import { piRuntime } from "../runtime/index.js";
 import { agentBinary, discoverExternalAgents, syncExternalAgents } from "../lib/externalAgents.js";
@@ -472,7 +471,7 @@ export function registerRoleRoutes(app: FastifyInstance): void {
     const requester = (req as any).userId;
     const mayUsePlan = typeof chatId === "string" && isOwner(requester) && !!db.prepare(
       "SELECT 1 FROM chats c JOIN chat_members m ON m.chat_id=c.id AND m.member_id=? " +
-      "WHERE c.id=? AND (SELECT COUNT(*) FROM chat_members WHERE chat_id=c.id)=2 AND EXISTS(SELECT 1 FROM chat_members x JOIN users a ON a.id=x.member_id WHERE x.chat_id=c.id AND a.type='ai') AND c.task_id IS NULL AND (c.room_kind IS NULL OR c.room_kind IN ('personal','dm')) " +
+      "WHERE c.id=? AND (SELECT COUNT(*) FROM chat_members WHERE chat_id=c.id)=2 AND EXISTS(SELECT 1 FROM chat_members x JOIN users a ON a.id=x.member_id WHERE x.chat_id=c.id AND a.type='ai') AND c.task_id IS NULL AND c.room_kind IS NULL " +
       "AND c.closed_at IS NULL AND c.archived_at IS NULL"
     ).get(requester,chatId);
     const models = mayUsePlan ? allModels : allModels.filter(m => m.provider !== "chatgpt-plan");
@@ -563,7 +562,6 @@ export function registerRoleRoutes(app: FastifyInstance): void {
           key,
           title.slice(0, 1).toUpperCase(),
         );
-        ensurePersonalRoom(userId);
       });
       refreshRoles();
       return reply.code(201).send(roleDetails(key, await piAlive()));
@@ -644,7 +642,6 @@ export function registerRoleRoutes(app: FastifyInstance): void {
         }
       })();
       refreshRoles();
-      if (body.enabled === true) ensurePersonalRoom(roleUserId(key), (req as any).userId);
       return roleDetails(key, await piAlive());
     },
   );

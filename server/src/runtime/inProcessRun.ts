@@ -1,3 +1,4 @@
+import {createNativeCodeModeTool} from "./nativeCodeMode.js";
 import { getWebAnswer, routeWebSearch } from "./braveAnswers.js";
 import { requireRoleFilePrompt } from "./roleFilePrompt.js";
 import { clockLine } from "../lib/clockLine.js";
@@ -1563,6 +1564,11 @@ try {
   const builtinTools = withTurnBudget(withHostToolExecution(host, cwd,
     [...createCodingTools(cwd, операции), ...createReadOnlyTools(cwd, операции)]
   ).map((tool) => withReadBatchLimit(withTurnCommitCapture(runId, cwd, withRoleBashKillGuard(withTestCommandGuard(tool, { role, taskId }))), readBatch)), runId, "work");
+  const codeMode=createNativeCodeModeTool([...withBuiltinToolAudit(builtinTools,{role,model:model.id??modelId,mode:"work",runId:manager.getSessionId(),taskId,subtaskId:input.subtaskId,sessionId:manager.getSessionId()}),...customTools]);
+  if(codeMode){
+    for(const t of builtinTools)if(t.name==="read"||t.name==="grep")t.description+=" Для связанных чтений и подсчётов — taskflow_script (Code Mode).";
+    builtinTools.push(...withTurnBudget([codeMode],runId,"work"));
+  }
   // Коммиты хода (владелец 19.11.2026): что роль оставит в репозиториях за этот
   // запуск. Снимок берётся у bash роли, запись — в конце хода.
   beginTurnCommits(runId, { chatId: null, taskId });

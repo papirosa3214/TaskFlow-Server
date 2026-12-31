@@ -22,6 +22,8 @@ import {ChatWorkflow} from "./chatWorkflow.js";
 import { ChatWorkCycle, appliesToWorkCycle } from "./chatWorkCycle.js";
 import { routeChatShellReads } from "./chatShellRead.js";
 import {assistantScriptTools, ASSISTANT_SCRIPT} from "./assistantChatScripts.js";
+import {createNativeCodeModeTool} from "./nativeCodeMode.js";
+import {knowledgeRoleAllowed} from "./knowledgeMcp.js";
 import { chatBulkTools, chatScriptBash } from "./chatBulkTools.js";
 import { chatCodeReadRoot, chatCodeReadTools } from "./chatCodeSearch.js";
 import { chatCycleStore } from "./chatWorkCycleStore.js";
@@ -2224,7 +2226,39 @@ async function startChatRunOnce(
       [...external.tools, ...secretary, ...github],cycle,external.gateway,builtinTools,
     );
 
+    // Inject Code Mode as a native tool, not a second gateway. The bindings
+    // are the current session's existing authorized readers, before the
+    // single-read guard (it is a bounded batch), but after workspace scoping.
+    const codeAudit={role,model:resolvedProvider+"/"+resolvedModel,mode,runId:sessionManager.getSessionId(),chatId:input.chatId,sessionId:sessionManager.getSessionId()};
+    const nativeReaderTools=scopedTask?withBuiltinToolAudit(scopedTools,codeAudit):[...withBuiltinToolAudit(builtins,codeAudit),...toolCatalog!.customTools];
+    const codeMode=modeAllowsTool(mode,ASSISTANT_SCRIPT)
+      ? createNativeCodeModeTool(nativeReaderTools.filter(t=>modeAllowsTool(mode,t.name)),
+          scopedTask?undefined:chatBuiltins.find(t=>t.name===ASSISTANT_SCRIPT),
+          name=>!scopedTask?.isClosed()||!["read","grep","find","ls","taskflow_host_read","taskflow_host_grep","taskflow_host_find","taskflow_host_ls"].includes(name),
+          knowledgeRoleAllowed(role))
+      : undefined;
+    if(codeMode){
+      // Native descriptions define the default for chained reads. Leave
+      // targeted single reads available, not an extra rejection/model round.
+      const describeRead=(tools:Tool[])=>{
+        for(const t of tools)if(t.name==="read"||t.name==="grep")
+          t.description+=" Для нескольких связанных чтений/поисков и подсчётов используй taskflow_script (Code Mode) за один вызов.";
+      };
+      if(scopedTask){describeRead(scopedTools);scopedTools.push(codeMode);}
+      else {
+        describeRead(chatBuiltins);describeRead(builtinTools);
+        const remove=chatBuiltins.findIndex(t=>t.name===ASSISTANT_SCRIPT);
+        if(remove>=0)chatBuiltins.splice(remove,1);
+        chatBuiltins.push(codeMode);
+        const old=builtinTools.findIndex(t=>t.name===ASSISTANT_SCRIPT);
+        if(old>=0)builtinTools.splice(old,1);
+        builtinTools.push(...withBuiltinResultCap(withBuiltinToolAudit([codeMode],{
+          role,model:resolvedProvider+"/"+resolvedModel,mode,runId:sessionManager.getSessionId(),chatId:input.chatId,sessionId:sessionManager.getSessionId(),
+        }),{role,chatId:input.chatId,sessionId:sessionManager.getSessionId()}));
+      }
+    }
     const requestedTools = role === "secretary" ? new Set<string>(scopedTools.map(t=>t.name)) : undefined;
+    if(codeMode)requestedTools?.add(ASSISTANT_SCRIPT);
     const assistantCatalog = requestedTools && !scopedTask
       ? assistantToolFamilies([...chatBuiltins,...toolCatalog!.customTools,...(goalRun ? [goalRun.tool] : [])])
       : undefined;

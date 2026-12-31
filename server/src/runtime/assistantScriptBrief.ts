@@ -10,7 +10,7 @@ function clip(value:string,n:number) {
 
 export function scriptOperation(args:unknown) {
   const operation=(args as {operation?:unknown}|null)?.operation;
-  return operation==="locate_project" || operation==="grep" || operation==="jq_file" || operation==="jq" ? operation : null;
+  return operation==="locate_project" || operation==="grep" || operation==="jq_file" || operation==="jq" || operation==="code" || operation==="describe" ? operation : null;
 }
 
 export function scriptLabel(args:unknown) {
@@ -19,6 +19,8 @@ export function scriptLabel(args:unknown) {
   if(operation==="grep") return "Найти совпадения в файлах";
   if(operation==="jq_file") return "Обработать файл скриптом";
   if(operation==="jq") return "Обработать данные скриптом";
+  if(operation==="code") return "Обработать данные в Code Mode";
+  if(operation==="describe") return "Уточнить доступные операции Code Mode";
   return "Запустить скрипт";
 }
 

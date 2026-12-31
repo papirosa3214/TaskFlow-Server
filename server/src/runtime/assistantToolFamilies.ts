@@ -95,7 +95,7 @@ export function assistantToolFamilies(tools: readonly Tool[]): { groups:Tool[]; 
   const batch = available.get("read_many");
   if (single && batch) {
     groups.push({
-      ...single,name:"read",description:"Один файл или фрагмент — path или file_id + offset/limit. Несколько файлов — paths (предыдущие параметры read для одного файла).",
+      ...single,name:"read",description:"Один файл или фрагмент — path или file_id + offset/limit. Несколько известных файлов — paths."+(available.has("taskflow_script")?" Для связанных чтений, поиска и подсчёта — taskflow_script (Code Mode), один вызов.":""),
       parameters:Type.Object({
         ...Object.fromEntries(Object.entries(single.parameters?.properties ?? {}).map(([key,schema])=>[key,Type.Optional(schema as any)])),
         paths:Type.Optional(Type.Array(Type.String({minLength:1}),{minItems:1,maxItems:30})),

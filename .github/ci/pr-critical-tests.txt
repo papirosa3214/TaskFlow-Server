@@ -60,3 +60,6 @@ test/knowledgeHygiene.test.ts
 test/noteSearch.test.ts
 test/knowledgeNoteIndexState.test.ts
 test/knowledgeMcp.test.ts
+
+test/nativeCodeMode.test.ts
+test/nativeCodeModeWire.test.ts

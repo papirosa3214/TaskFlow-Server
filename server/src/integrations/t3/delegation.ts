@@ -5,7 +5,7 @@ import type { T3Adapter } from "./adapter.js";
 
 export type DelegationLink = {
   /** Explicit TaskFlow parent and remote child; optional only for legacy records. */
-  parentChatId?: string; childThreadId?: string;
+  parentChatId?: string; childThreadId?: string; rootDelegationId?: string;
   delegationId: string; hostId: string; hostLabel: string; threadId: string;
   userMessageId: string; providerInstanceId: string; model: string; title: string;
 };

@@ -902,17 +902,17 @@ export function createRoleCallSteerTool(context: Context): Tool {
     description:
       "Докинуть уточнение роли, которая сейчас работает. Работа прервётся, " +
       "подхватит наработку и продолжит с учётом правки. question_id — из " +
-      "деталей вызова роли.",
+      "деталей вызова роли; для T3 передай delegationId в question_id: уточнение идёт в тот же внешний тред.",
     parameters: Type.Object({
       question_id: Type.String({
-        description: "question_id вызова роли — из details ответа taskflow_delegate.",
+        description: "question_id внутренней роли или delegationId T3 — из details ответа taskflow_delegate.",
       }),
       text: Type.String({
         description: "Уточнение или корректировка работы вызванной роли.",
       }),
       answers: Type.Optional(Type.Array(Type.Object({questionIndex:Type.Integer(),selected:Type.Array(Type.String()),custom:Type.Optional(Type.String())}),{description:"Ответы на несколько открытых вопросов владельцу, не разрешения на операции."})),
     }),
-    execute: async (_id: string, args: any) => {
+    execute: async (_id: string, args: any, signal?:AbortSignal) => {
       if (!roleToolAllowed(context.role, ROLE_CALL_STEER_TOOL)) {
         throw new Error(
           `УТОЧНЕНИЕ НЕ РАЗРЕШЕНО: операция ${ROLE_CALL_STEER_TOOL} недоступна роли ${context.role}.`,
@@ -927,6 +927,10 @@ export function createRoleCallSteerTool(context: Context): Tool {
       }
       if (!text) {
         throw new Error("ПУСТОЕ УТОЧНЕНИЕ: напиши, что поправить.");
+      }
+      if(questionId.startsWith("t3:")){
+        const {steerT3Delegation}=await import("./t3AssistantTools.js");
+        return steerT3Delegation({actor:context.actor,role:context.role,mode:context.mode,chatId:context.chatId??"",messageId:context.messageId??"",continuation:(context as Context&{continuation?:boolean}).continuation},questionId,text,signal);
       }
       const row = db
         .prepare(

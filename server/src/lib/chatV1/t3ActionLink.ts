@@ -5,7 +5,7 @@ export type T3ActionLink={
  delegationId:string;status:string;hostLabel?:string;title?:string;
  parentChatId?:string;childThreadId?:string;
 };
-const t3Tools=new Set(["taskflow_delegate","taskflow_call_role","taskflow_t3_delegate","taskflow_t3_delegation_status"]);
+const t3Tools=new Set(["taskflow_delegate","taskflow_delegate_steer","taskflow_call_role","taskflow_t3_delegate","taskflow_t3_delegation_status"]);
 export const isT3ActionTool=(name:unknown):boolean=>typeof name==="string"&&t3Tools.has(name);
 const stringField=(value:unknown,max=512):value is string=>typeof value==="string"&&!!value.trim()&&value.length<=max&&!/[\x00-\x1f\x7f]/.test(value);
 export function t3ActionLink(value:unknown):T3ActionLink|undefined{

@@ -36,6 +36,9 @@ import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { T3_DELEGATE_SELECTION } from "./t3AssistantTools.js";
 import db from "../db.js";
+import {openQuestionOfChat,payloadOf,validateAnswerPayload} from "../lib/chatQuestions.js";
+import { ordinaryRoleThread } from "../lib/threadRoleAccess.js";
+import { readChatPreferences } from "../lib/chatSessionPreferences.js";
 import { roleToolAllowed } from "../lib/roleToolScope.js";
 import { resolveCatalogModel, type CatalogModel } from "./modelCatalog.js";
 import { ROLE_NAMES, externalRuntime, loadRoleRouting, providerOfModel, roleTitle, roleUserId, roleCallTargets } from "../roleRouting.js";
@@ -73,6 +76,7 @@ export type RoleCallRunInput = {
   roleId: string;
   chatId: string;
   prompt: string;
+  messageId?: string;
   timeoutMs: number;
   /** Сессия предыдущего attempt'а — ход продолжает ту же сессию. */
   sessionId?: string | null;
@@ -262,6 +266,7 @@ async function runRoleCallTurn(input: RoleCallRunInput): Promise<RoleCallTurnRes
     thinkingLevel: input.thinkingLevel?.trim() || undefined,
     // Глубина вызова — единица: ребёнок не получает инструментов вызова роли.
     roleCallChild: true,
+    messageId: input.messageId,
     onEvent: input.onEvent,
   });
   return { text: result?.text ?? "", sessionId: result?.sessionId ?? null };
@@ -333,6 +338,7 @@ type BackgroundInput = {
   roleId: string;
   requesterRole: string;
   requesterId: string;
+  ownerRequest?: boolean;
   question: string;
   questionId?: string;
   /** Модель и уровень этого вызова (не роли): доезжают до хода вызванной роли. */
@@ -386,7 +392,7 @@ async function runRoleCallInBackground(input: BackgroundInput): Promise<void> {
   const priorSession = readSession(input.runChatId, input.roleId);
   const linkRoot = rootChatIdOf(input.runChatId);
   setPlanLink(linkRoot, input.roleId, { parentRoleId: input.requesterId, questionId: input.questionId ?? null });
-  const original = roleCallPrompt(input.requesterRole, input.role, input.question);
+  const original = input.ownerRequest ? input.question : roleCallPrompt(input.requesterRole, input.role, input.question);
   let prompt = original;
   const steers: string[] = [];
   let retriedAcknowledgement = false;
@@ -405,6 +411,7 @@ async function runRoleCallInBackground(input: BackgroundInput): Promise<void> {
               roleId: input.roleId,
               chatId: input.runChatId,
               prompt,
+              messageId: input.ownerRequest ? input.room?.questionMessageId : undefined,
               timeoutMs: ROLE_CALL_TIMEOUT_MS,
               sessionId,
               // Модель вызова, а не роли: доезжает до startChatRun.
@@ -627,7 +634,7 @@ function deliverDigest(input: BackgroundInput, messageId: string): void {
   try {
     // В звонке итог уже есть в карточке и сохранённой выжимке; voice watcher
     // его озвучит. Не оставляем второй текстовый ход pending после звонка.
-    if (activeVoiceCallId(input.callerChatId)) return;
+    if (input.ownerRequest || activeVoiceCallId(input.callerChatId)) return;
     const deliveryId = `subagent:${input.questionId ?? messageId}`;
     const queued = enqueueMessageDelivery({
       chatId: input.callerChatId,
@@ -657,10 +664,16 @@ function deliverDigest(input: BackgroundInput, messageId: string): void {
  * Инструмент вызова роли. runner подменяется в тестах (реальный ход роли
  * там не нужен), в каталоге ролей — обычный.
  */
+function directOwnerCall(context: Context): boolean {
+  return context.role==="secretary" && !!context.chatId && ordinaryRoleThread(context.chatId, roleUserId(context.role), context.actor);
+}
+
 export function createRoleCallTool(
   context: Context,
   runner: RoleCallRunner = runRoleCallTurn,
 ): Tool {
+  const ownerRequest = directOwnerCall(context);
+  const targets = roleCallTargets(ownerRequest ? "" : context.role);
   return {
     name: ROLE_CALL_TOOL,
     description:
@@ -668,12 +681,12 @@ export function createRoleCallTool(
       "Укажи ровно одно: role — существующий role_key, либо external — точные hostId/projectId/providerInstanceId/model/title из taskflow_t3_discover. " +
       "question — поручение. Ролевой вызов работает в фоне, ответ возвращается в карточку родителя; не больше 3 ролевых вызовов за ход. " +
       "Внешний вызов использует существующие права и подтверждения T3, возвращает parentChatId и childThreadId; доступ T3 другим ролям не расширяется. " +
-      "История дочернего треда сохраняется после завершения. Свою роль звать нельзя. " + (delegationArbiterEnabled() ? DELEGATION_GUIDANCE : ""),
+      "История дочернего треда сохраняется после завершения. " + (ownerRequest ? "Выбери ровно роль, названную владельцем; если роль не названа, вызывай secretary. " : "Свою роль звать нельзя. ") + (delegationArbiterEnabled() ? DELEGATION_GUIDANCE : ""),
     parameters: Type.Object({
       ...(delegationArbiterEnabled() ? {delegation:delegationParameter} : {}),
       role: Type.Optional(Type.String({
 
-        description: "Точный role_key из доступные_вызовы инструмента taskflow_agents. Допустимые ключи сейчас: " + roleCallTargets(context.role).map(r=>r.role_key).join(", ") + ". Не придумывай ключи.",
+        description: "Точный role_key из доступные_вызовы инструмента taskflow_agents. Допустимые ключи сейчас: " + targets.map(r=>r.role_key).join(", ") + ". Не придумывай ключи.",
       })),
       external: Type.Optional(T3_DELEGATE_SELECTION),
       question: Type.String({
@@ -724,10 +737,10 @@ export function createRoleCallTool(
         throw new Error(
           `НЕИЗВЕСТНАЯ РОЛЬ «${role}». ` +
             (context.authorize?.("taskflow_agents") === false ? "" : "Вызови taskflow_agents({}) и возьми точный role_key из доступные_вызовы. ") +
-            `Допустимые role_key: ${formatRoleList(roleCallTargets(context.role))}. Если нужной роли нет, не подменяй её без согласия владельца.`,
+            `Допустимые role_key: ${formatRoleList(targets)}. Если нужной роли нет, не подменяй её без согласия владельца.`,
         );
       }
-      if (role === context.role) {
+      if (role === context.role && !ownerRequest) {
         throw new Error(
           `ВЫЗВАТЬ САМОЙ СЕБЯ НЕЛЬЗЯ: ты уже «${roleTitle(role) || role}». Зови другую роль.`,
         );
@@ -744,6 +757,7 @@ export function createRoleCallTool(
         );
       }
       assertRoleCallBudget(context.role, chatId);
+      if (ownerRequest && (model || thinkingLevel)) throw new Error("Используй выбранную владельцем модель роли; параметры модели не переопределяй.");
       const preparation = await delegationPreflight(context, args, question);
       if (preparation) return preparation;
       // Другой параллельный вызов мог запуститься, пока арбитр отвечал.
@@ -774,11 +788,16 @@ export function createRoleCallTool(
               : "Свободных ролей нет — повтори позже."),
         );
       }
+      let sourceId=originMessageId(context.messageId);
+      if(ownerRequest){
+        sourceId=crypto.randomUUID();
+        db.prepare("INSERT INTO chat_messages(id,from_user_id,text,channel,chat_id) VALUES(?,?,?,'chat',?)").run(sourceId,requesterId,question,chatId);
+      }
       let room: RoleCallRoom | undefined;
       try {
         room = openRoleCallRoom({
           originChatId: chatId,
-          originMessageId: originMessageId(context.messageId),
+          originMessageId: sourceId,
           requesterId,
           recipientId,
           question,
@@ -796,7 +815,7 @@ export function createRoleCallTool(
           requesterId,
           recipientId,
           question,
-          originMessageId: originMessageId(context.messageId),
+          originMessageId: sourceId,
           roomChatId: room?.chatId,
         });
       } catch (error) {
@@ -810,7 +829,7 @@ export function createRoleCallTool(
         chatId: room?.chatId ?? null,
         roleId: recipientId,
         discussionId: null,
-        triggerMessageId: originMessageId(context.messageId),
+        triggerMessageId: sourceId,
       }).run;
       countCall(context.role, chatId);
       // Ход — в фоне: ход вызывающей роли не занимаем (владелец 29.10.2026).
@@ -823,10 +842,11 @@ export function createRoleCallTool(
         roleId: recipientId,
         requesterRole: context.role,
         requesterId,
+        ownerRequest,
         question,
         questionId,
-        model: model || undefined,
-        thinkingLevel: thinkingLevel || undefined,
+        model: model || (ownerRequest && role==="secretary" ? readChatPreferences(chatId).model ?? undefined : undefined),
+        thinkingLevel: thinkingLevel || (ownerRequest && role==="secretary" ? readChatPreferences(chatId).thinkingLevel ?? undefined : undefined),
         runner,
       };
       const background = runRoleCallInBackground(input).catch((error) => {
@@ -890,6 +910,7 @@ export function createRoleCallSteerTool(context: Context): Tool {
       text: Type.String({
         description: "Уточнение или корректировка работы вызванной роли.",
       }),
+      answers: Type.Optional(Type.Array(Type.Object({questionIndex:Type.Integer(),selected:Type.Array(Type.String()),custom:Type.Optional(Type.String())}),{description:"Ответы на несколько открытых вопросов владельцу, не разрешения на операции."})),
     }),
     execute: async (_id: string, args: any) => {
       if (!roleToolAllowed(context.role, ROLE_CALL_STEER_TOOL)) {
@@ -909,9 +930,9 @@ export function createRoleCallSteerTool(context: Context): Tool {
       }
       const row = db
         .prepare(
-          "SELECT id,steps FROM chat_messages WHERE json_valid(steps) AND json_extract(steps,'$.coordination.question_id')=? LIMIT 1",
+          "SELECT id,steps FROM chat_messages WHERE chat_id=? AND from_user_id=? AND json_valid(steps) AND json_extract(steps,'$.coordination.question_id')=? LIMIT 1",
         )
-        .get(questionId) as { id: string; steps: string } | undefined;
+        .get(context.chatId,context.actor,questionId) as { id: string; steps: string } | undefined;
       if (!row) throw new Error("ОБРАЩЕНИЕ НЕ НАЙДЕНО: нет карточки с таким question_id.");
       const card = (JSON.parse(row.steps) as any)?.coordination;
       if (!card) throw new Error("ОБРАЩЕНИЕ НЕ НАЙДЕНО: у сообщения нет coordination-карточки.");
@@ -927,6 +948,21 @@ export function createRoleCallSteerTool(context: Context): Tool {
         throw new Error("У ОБРАЩЕНИЯ НЕТ КОМНАТЫ: уточнить нечем.");
       }
       const requesterId = context.actor || roleUserId(context.role);
+      // The owner answers a real pending clarification through the same HTTP
+      // endpoint as the text UI, without restarting the current Pi turn.
+      if(directOwnerCall(context)){
+        const pending=openQuestionOfChat(roomChatId);
+        if(pending&&pending.role_id===recipientId){
+          const payload=payloadOf(pending);
+          if(payload.ownerOperation||payload.externalApproval)throw Error("Это запрос разрешения. Подтверди его в интерфейсе.");
+          const answers=args?.answers??(payload.questions.length===1?[{questionIndex:0,selected:payload.questions[0].options.some(option=>option.label===text)?[text]:[],...(payload.questions[0].options.some(option=>option.label===text)?{}:{custom:text})}]:undefined);
+          if(!answers)throw Error("У роли несколько вопросов. Передай ответы отдельно по каждому questionIndex.");
+          const answer=validateAnswerPayload(payload,answers);
+          const {asControlActor}=await import("./inProcessRun.js");
+          await asControlActor(requesterId,"POST",`/api/threads/${roomChatId}/questions/${pending.id}/answer`,answer);
+          return {content:[{type:"text",text:"Ответ владельца доставлен в ожидающее поручение."}],details:{operation:ROLE_CALL_STEER_TOOL,question_id:questionId,applied:true,clarification_id:pending.id}};
+        }
+      }
 
       // 1. Уточнение записано — фоновая ветка хода подхватит его после
       //    прерывания и перезапустит роль с новым заданием.

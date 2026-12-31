@@ -24,8 +24,8 @@ import {toolRequestStore} from "./toolRequestStore.js";
 import {recordToolAudit} from "./toolAuditStore.js";
 import {MISTAKE_LIMIT,stopRoleOnErrorLoop} from "./errorLoopStop.js";
 import {createToolLoader,onDemandScopeKey,onDemandTools,rememberOnDemandTool,TOOL_LOADER_NAME} from "./nativeToolLoader.js";
-import {createRoleCallTool,createRoleCallSteerTool,resetRoleCallCounters,ROLE_CALL_TOOL,ROLE_CALL_STEER_TOOL} from "./roleCallTool.js";
-import {createSecretaryOpenBranchTool} from "./secretaryVoiceBranch.js";
+import {createRoleCallStatusTool} from "./roleCallStatus.js";
+import {createRoleCallTool,createRoleCallSteerTool,resetRoleCallCounters,ROLE_CALL_TOOL,ROLE_CALL_STEER_TOOL,type RoleCallRunner} from "./roleCallTool.js";
 import {getSetting} from "../lib/serverSettings.js";
 import {invalidArgumentsHint,serviceRefusalHint} from "./refusalHints.js";
 import {dropNullArguments} from "./refusalAutofix.js";
@@ -129,7 +129,7 @@ export const CHAT_STARTER_TOOLS = [
   "taskflow_chats", "taskflow_tasks", "taskflow_ask_owner", "taskflow_work_item_submit",
   // Вызов роли — обязательная операция чата (канон 02.12.2026):
   // без неё роль ищет инструмент загрузчиком, а тест каталога был красным.
-  "taskflow_delegate", "taskflow_chat_open_branch",
+  "taskflow_delegate",
   // Чек-лист хода (R129): без схемы в старте роль его не вела (19.11.2026).
   "taskflow_work_plan",
   // Навыки по требованию (владелец 19.11.2026): списка навыков в промпте нет,
@@ -255,7 +255,7 @@ function parseSchemaIssue(text:string):{field?:string;expected?:string}|undefine
  *  «сеансы» у Гермеса): писать ролям в чаты/темы отсюда нельзя, роли —
  *  только вызванные роли сессии (taskflow_spawn_session с role). */
 export const OWNER_SESSION_DENIED_OPS=new Set(["taskflow_thread_send"]);
-export type CatalogContext={ownerSession?:boolean;onErrorLoop?:()=>void;role:string;model?:string|null;mode:string;runId:string;budgetId?:string;preloadedSkillNames?:readonly string[];sessionId?:string;taskId?:string;subtaskId?:string;chatId?:string;messageId?:string;workspace?:{cwd:string;chatId:string;branch?:string|null};executionMode?:ChatExecutionMode;/** Ход идёт в дочерней сессии вызова роли (type='child'): инструменты вызова и уточнения роли ему не выдаются. */roleCallChild?:boolean};
+export type CatalogContext={roleCallActor?:string;roleCallRunner?:RoleCallRunner;ownerSession?:boolean;onErrorLoop?:()=>void;role:string;model?:string|null;mode:string;runId:string;budgetId?:string;preloadedSkillNames?:readonly string[];sessionId?:string;taskId?:string;subtaskId?:string;chatId?:string;messageId?:string;workspace?:{cwd:string;chatId:string;branch?:string|null};executionMode?:ChatExecutionMode;/** Ход идёт в дочерней сессии вызова роли (type='child'): инструменты вызова и уточнения роли ему не выдаются. */roleCallChild?:boolean};
 /** Какие операции разрешены ходу (вынесено для проверки). */
 export function catalogAuthorize(input:Pick<CatalogContext,"role"|"subtaskId"|"ownerSession"|"taskId"|"executionMode">){
  return (name:string)=>roleToolAllowed(input.role,name) && contextToolAllowed(name,input) && (!input.subtaskId || name!=="taskflow_claim") && !(input.ownerSession && OWNER_SESSION_DENIED_OPS.has(name));
@@ -288,13 +288,12 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
  // роли звали бы друг друга цепочкой. Признак — явный флаг roleCallChild,
  // который передаёт роль-вызывающий ход, а не догадка по контексту.
  const childCall = input.roleCallChild === true;
- const openBranchTools = !childCall && roleToolAllowed(input.role,"taskflow_chat_open_branch")
- ? [createSecretaryOpenBranchTool(context)] : [];
+ const callContext={...context,actor:input.roleCallActor??context.actor};
  const roleCallTools = !childCall && roleToolAllowed(input.role,ROLE_CALL_TOOL)
- ? [createRoleCallTool(context)] : [];
+ ? [createRoleCallTool(callContext,input.roleCallRunner),createRoleCallStatusTool(callContext)] : [];
  // Уточнение работающей роли — тем же правом, что и сам вызов.
  const roleCallSteerTools = !childCall && roleToolAllowed(input.role,ROLE_CALL_STEER_TOOL)
- ? [createRoleCallSteerTool(context)] : [];
+ ? [createRoleCallSteerTool(callContext)] : [];
  // Новый ход роли — счётчик вызовов роли сбрасывается: лимит «3 за ход».
  if(roleCallTools.length)resetRoleCallCounters(input.role,input.chatId??"");
  const allowed=(tool:Tool)=>roleToolAllowed(input.role,tool.name) && !(input.ownerSession && OWNER_SESSION_DENIED_OPS.has(tool.name));
@@ -303,7 +302,7 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
  const skillReads=new Set<string>();
  const skillBudget=createSkillCallBudget();
  const preloadedSkills=new Set(input.preloadedSkillNames??[]);
- const allOperations=[...evidenceTools,createRoleSkillUseTool(context,skillReads,skillBudget,preloadedSkills),createTaskflowSkillsTool(context,skillReads,skillBudget,preloadedSkills),...taskflowOperations.filter(tool=>!adapterNames.has(tool.name)),...roleHostAccessTools(input).filter(allowed),...hostTools.filter(allowed),...archifyTools,...openBranchTools,...roleCallTools,...roleCallSteerTools,...assistantOperations.filter(tool=>!adapterNames.has(tool.name)),...adapters];
+ const allOperations=[...evidenceTools,createRoleSkillUseTool(context,skillReads,skillBudget,preloadedSkills),createTaskflowSkillsTool(context,skillReads,skillBudget,preloadedSkills),...taskflowOperations.filter(tool=>!adapterNames.has(tool.name)),...roleHostAccessTools(input).filter(allowed),...hostTools.filter(allowed),...archifyTools,...roleCallTools,...roleCallSteerTools,...assistantOperations.filter(tool=>!adapterNames.has(tool.name)),...adapters];
  // Владелец 15.11.2026: отсечь чужой канал до схем, групп, batch и загрузчика.
  // Владелец 15.12.2026: Помощнику нужен рабочий доступ к Mac — host-инструменты
  // (taskflow_hosts, taskflow_host_*) больше не отрезаем: они же дают файлы клиента.
@@ -367,7 +366,8 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
    turnTrace?.tool(tool.name,"ok",startedAt);
    sdkMistakes.delete(tool.name);
    const t3Link=isT3ActionTool(tool.name)?t3ActionLink(result?.details):undefined;
-   const out={content:result?.content??[],details:{operation:tool.name,...(t3Link??{})}};
+   const delegationDetails=[ROLE_CALL_TOOL,ROLE_CALL_STEER_TOOL,"taskflow_delegate_status"].includes(tool.name)?result?.details??{}:{};
+   const out={content:result?.content??[],details:{...delegationDetails,operation:tool.name,...(t3Link??{})}};
    if(write)toolRequestStore.finish(context.actor,requestId!,"succeeded",out);
    return out;
   }catch(error){

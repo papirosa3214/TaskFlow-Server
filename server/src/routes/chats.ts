@@ -61,7 +61,6 @@ import {hasCoordinationCard,registerCoordinationOrigin,registerCoordinationOrigi
 import { clockLine } from "../lib/clockLine.js";
 import { teamStructureText } from "../lib/teamStructure.js";
 import { branchMembership } from "../runtime/branchPlan.js";
-import { completeSecretaryBranch, shouldMirrorBranchResult } from "../runtime/secretaryVoiceBranch.js";
 import { shouldFanOutOwnerMessage, branchSummaryLines, fanoutTitle, fanoutBranchAck, fanoutParentAck } from "../lib/chatOwnerFanout.js";
 import { RESOLUTION_PLAN_BEACON, slotFromMention, slotLabels } from "../lib/slotResolution.js";
 import { deliverChatToWork, slotWorkspace } from "../runtime/inProcessRun.js";
@@ -3895,12 +3894,12 @@ function postRoomSummaryIfAllBranchesAnswered(parentId: string, roleId: string):
 /** Строка-свод из ветки в основной чат: одна, короткая, без пересказа. */
 function mirrorBranchResult(chatId: string, role: RoleName | null, text: string): void {
   const branch = db
-    .prepare("SELECT branch_of_chat_id, title FROM chats WHERE id = ?")
-    .get(chatId) as { branch_of_chat_id: string | null; title: string | null } | undefined;
+    .prepare("SELECT branch_of_chat_id, title, call_role_id FROM chats WHERE id = ?")
+    .get(chatId) as { branch_of_chat_id: string | null; title: string | null; call_role_id:string|null } | undefined;
   const parentId = branch?.branch_of_chat_id;
   const roleId = roleAccountId(role ?? "builder");
   if (!parentId || !roleId) return;
-  if (!shouldMirrorBranchResult(chatId)) return;
+  if (branch?.call_role_id) return;
   const firstLine =
     text
       .split("\n")
@@ -4940,10 +4939,6 @@ async function deliverAgentReplyInner(args:DeliverAgentReplyInput):Promise<strin
     // текст в неё не копируем (иначе дубль), если карточка в другой
     // комнате (обращение роли к роли) — копируем, иначе итог негде увидеть.
     traceCoordination(()=>coordinationAnswered(trigger.id,roleUserId,replyText,!!failure,chatId));
-    // Фоновая ветка Помощника использует синтетический question_id, а не id
-    // сообщения-триггера. Закрываем её карточку отдельно и будим родительский
-    // чат результатом; иначе карточка навсегда остаётся «ожидание событий».
-    traceCoordination(()=>completeSecretaryBranch(chatId,replyText,!!failure,cancelled));
     // Живой черновик закрыт итоговым сообщением: текст уже в истории,
     // страховка больше не нужна (владелец 31.10.2026).
     markLiveDraftSaved(live.turnId, replyId);

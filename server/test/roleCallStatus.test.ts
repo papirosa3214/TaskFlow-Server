@@ -1,0 +1,40 @@
+import {beforeAll,describe,expect,it} from "vitest";
+import db,{migrate,withOwnerChatCreation} from "../src/db.js";
+import {runMigrations} from "../src/migrations.js";
+import {seedRoleAccounts} from "./helpers/seedOwner.js";
+import {createDelegatedSession} from "../src/runtime/roleCallRoom.js";
+import {ensureRoleCallCard,coordinationAnswered} from "../src/runtime/chatCoordination.js";
+import {createRoleCallStatusTool,readRoleCallStatus,listRoleCallStatuses} from "../src/runtime/roleCallStatus.js";
+import {createQuestionRow} from "../src/lib/chatQuestions.js";
+import {roleUserId} from "../src/roleRouting.js";
+const owner="u1",secretary=roleUserId("secretary"),researcher=roleUserId("researcher");
+const parent="mak511-status-parent";
+beforeAll(()=>{
+ migrate();runMigrations();seedRoleAccounts(db);
+ db.prepare("INSERT OR IGNORE INTO users(id,name,email,password_hash,role,type) VALUES(?,?,?,'!','owner','human')").run(owner,"Owner","role-call-status@test.local");
+ withOwnerChatCreation(owner,()=>db.prepare("INSERT INTO chats(id,title,kind,created_by) VALUES(?,?,'direct',?)").run(parent,"Status fixture",owner));
+ for(const member of [owner,secretary]) db.prepare("INSERT INTO chat_members(chat_id,member_id) VALUES(?,?)").run(parent,member);
+});
+describe("delegation status",()=>{
+ it("keeps the existing job nonterminal for intermediate messages and owner clarification",async()=>{
+  const child=createDelegatedSession({originChatId:parent,requesterId:owner,recipientId:researcher,question:"Count records"})!;
+  expect(child).toBeTruthy();
+  const id=ensureRoleCallCard({chatId:parent,requesterId:owner,recipientId:researcher,question:"Count records",roomChatId:child.chatId})!;
+  expect(readRoleCallStatus(parent,id)).toMatchObject({terminal:false,child_chat_id:child.chatId});
+  db.prepare("INSERT INTO chat_messages(id,from_user_id,chat_id,text,channel) VALUES(?,?,?,?,?)").run("mak511-interim",researcher,child.chatId,"Checking","chat");
+  expect(readRoleCallStatus(parent,id).terminal).toBe(false);
+  const q=createQuestionRow({chatId:child.chatId,roleId:researcher,messageId:"mak511-interim",payload:{questions:[{question:"Which database?",options:[{label:"Knowledge"},{label:"Notes"}]}]}});
+  expect(readRoleCallStatus(parent,id)).toMatchObject({terminal:false,status:"awaiting_input",clarification_id:q.id,spoken_text:"Which database?"});
+  const tool=createRoleCallStatusTool({actor:owner,role:"secretary",mode:"work",runId:"fixture",chatId:parent});
+  expect((await tool.execute("status",{question_id:id})).details).toMatchObject({terminal:false,clarification_id:q.id});
+  expect(listRoleCallStatuses(parent)).toMatchObject([{question_id:id,child_chat_id:child.chatId,question:"Count records",parent_chat_id:parent}]);
+  expect((await tool.execute("list",{})).details).toMatchObject({jobs:[{question_id:id,status:"awaiting_input"}]});
+  expect(listRoleCallStatuses("other-parent")).toEqual([]);
+  expect(()=>readRoleCallStatus("other-parent",id)).toThrow(/не найдено/);
+  const other=createRoleCallStatusTool({actor:researcher,role:"researcher",mode:"work",runId:"fixture",chatId:parent});
+  await expect(other.execute("other",{question_id:id})).rejects.toThrow(/Нет доступа/);
+  coordinationAnswered(id,researcher,"Count failed",true);
+  db.prepare("UPDATE chats SET call_state='failed',closed_at=datetime('now') WHERE id=?").run(child.chatId);
+  expect(readRoleCallStatus(parent,id)).toMatchObject({terminal:true,status:"error",spoken_text:"Count failed"});
+ });
+});

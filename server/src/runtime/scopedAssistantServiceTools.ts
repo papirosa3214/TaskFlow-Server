@@ -6,6 +6,7 @@ import db from "../db.js";
 import {taskflowTools} from "./inProcessRun.js";
 import {createRoleSkillUseTool} from "./roleSkillUse.js";
 import {createSkillCallBudget,createTaskflowSkillsTool} from "./roleSkillsTool.js";
+import {createRoleCallStatusTool} from "./roleCallStatus.js";
 import {createRoleCallTool,createRoleCallSteerTool,resetRoleCallCounters,type RoleCallRunner} from "./roleCallTool.js";
 import {createToolResultTool,catalogAuthorize} from "./roleToolCatalog.js";
 import {toolResultCapSettings} from "./toolResultCap.js";
@@ -66,7 +67,7 @@ export function scopedAssistantServiceTools(input:Context&{chatId:string;message
    boundedResultTool({role:input.role,chatId:input.chatId,sessionId:input.sessionId}),...t3AssistantTools(input)];
  if(!input.continuation&&input.mode!=="plan"){
   resetRoleCallCounters(input.role,input.chatId);
-  helpers.push(createRoleCallTool(context,runner),createRoleCallSteerTool(context));
+  helpers.push(createRoleCallTool(context,runner),createRoleCallSteerTool(context),createRoleCallStatusTool(context));
  }
  const writes=new Map<string,Promise<any>>();
  const direct=taskflowTools(input.role,input.model??null,undefined,undefined,false,{chatId:input.chatId,messageId:input.messageId})

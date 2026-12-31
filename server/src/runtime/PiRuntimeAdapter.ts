@@ -3,7 +3,7 @@ import {ActiveTurnCeiling,withoutOwnerWaitClock} from "../lib/activeTurnCeiling.
 import {withChatModelRequestScope} from "./chatModelRequests.js";
 import {remoteThreadState,remoteThreadPilotEnabled} from "./remoteThreadAccess.js";
 import {runRemoteAssistantTurn} from "./remoteThreadRuntime.js";
-import {ordinaryRoleThread} from "../lib/threadRoleAccess.js";
+import {ordinaryRoleThread,assistantExecutionThread} from "../lib/threadRoleAccess.js";
 import {operationConfirmation} from "./operationConfirmation.js";
 import {createScopedAssistantTask,isScopedRoleResult} from "./scopedAssistantTask.js";
 import {scopedAssistantServiceTools} from "./scopedAssistantServiceTools.js";
@@ -1997,11 +1997,11 @@ async function startChatRunOnce(
     const mode: ChatWorkMode = input.mode ?? "work";
     // Owner's ordinary Assistant thread always uses the selected local folder
     // (or that session's own files). No old hub fallback on a failed selection.
-    const scopePilot = role==="secretary" && ordinaryRoleThread(input.chatId,input.roleId) &&
+    const scopePilot = role==="secretary" && assistantExecutionThread(input.chatId,input.roleId) &&
       (process.env.TASKFLOW_SCOPED_ASSISTANT_CHAT_ID===input.chatId || process.env.TASKFLOW_SCOPED_ASSISTANT_CHAT_ID==="*");
     let scopedTask:Awaited<ReturnType<typeof createScopedAssistantTask>>|undefined;
     if(scopePilot && !input.compactOnly){
-      if(input.roleCallChild||!input.messageId)throw Error("Инструменты Помощника доступны по поручению владельца.");
+      if(!input.messageId)throw Error("Инструменты Помощника доступны по поручению владельца.");
       if(!chatWorkspace && input.assignedWorkspace===undefined && chatWorkspaceName(input.chatId))
         throw Error("Выбранная рабочая папка недоступна. Выбери доступную папку; старый хаб отключён.");
       const resumed=scopeForAnswerMessage(input.chatId,input.roleId,input.messageId);
@@ -2160,7 +2160,7 @@ async function startChatRunOnce(
       invoke:(tool,id,args,signal)=>cycle ? cycle.run(tool.name,args,()=>tool.execute(id,args,signal),signal) : tool.execute(id,args,signal),
     }), resource=>resource.close());
     const scopedTools=scopedTask ? [
-      ...scopedAssistantServiceTools({actor:input.roleId,role,mode,runId,chatId:input.chatId,messageId:input.messageId!,sessionId:sessionManager.getSessionId(),model:resolvedModel,continuation:scopedTask.readOnlyContinuation}),
+      ...scopedAssistantServiceTools({actor:input.roleId,role,mode,runId,chatId:input.chatId,messageId:input.messageId!,sessionId:sessionManager.getSessionId(),model:resolvedModel,continuation:scopedTask.readOnlyContinuation||input.roleCallChild}),
       ...scopedTask.tools.filter(tool=>(!scopedTask.stage.directMode||tool.name!=="taskflow_change_scope")&&(mode!=="plan" || tool.name==="read" || tool.name==="grep")),
       ...external.tools,
       ...(goalRun?[goalRun.tool]:[]),

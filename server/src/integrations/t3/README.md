@@ -78,10 +78,10 @@ Assistant or iOS integration.
 The configured host opt-in enables external orchestration through
 `taskflow_delegate` with `external` selection from `taskflow_t3_discover`
 (hosts/projects/providers/models). `question` is the bounded assignment.
-`taskflow_t3_delegate` remains a compatible entrypoint into the same launch
-implementation and durable operation ledger. `taskflow_t3_delegation_status`
-reads that exact linked result; switching entrypoints never creates a second
-launch. Planning/continuation has no launch capability; other roles do not
+The sole public launch operation is `taskflow_delegate`; the internal T3
+implementation is not separately registered. Old `taskflow_t3_delegate`
+receipts remain readable without executing the old tool name.
+`taskflow_t3_delegation_status` reads that exact linked result. Planning/continuation has no launch capability; other roles do not
 receive T3 launch authority.
 
 The existing durable tool request ledger records the parent TaskFlow thread,

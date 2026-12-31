@@ -1,4 +1,3 @@
-import {canonicalToolName} from "./toolNameAliases.js";
 // Подключение операций по требованию — штатный механизм Pi 0.84.4.
 //
 // Описания всех операций уходили модели в каждом запросе: 32–56 КБ схем на
@@ -137,7 +136,7 @@ export function createToolLoader(options: {
       category: Type.Optional(Type.String({ description: "категория из списка без аргументов" })),
     }),
     execute: async (_id: string, args: any) => {
-      const requested = Array.isArray(args?.names) ? args.names.map((n: any) => canonicalToolName(String(n))) : [];
+      const requested = Array.isArray(args?.names) ? args.names.map((n: any) => String(n)) : [];
       const category = typeof args?.category === "string" ? args.category.trim() : "";
       const query = typeof args?.query === "string" ? args.query.trim() : "";
       if (expose && !requested.length && !query) {

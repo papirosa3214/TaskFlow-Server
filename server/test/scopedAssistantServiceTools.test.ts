@@ -156,21 +156,22 @@ it("T3 delegation is scoped to the owner's Assistant thread, idempotent and uses
  try{
   const c={...ctx(),messageId:source};
   const tools=scopedAssistantServiceTools(c);
-  expect(tools.map(t=>t.name)).toEqual(expect.arrayContaining(["taskflow_t3_discover","taskflow_t3_delegate","taskflow_t3_delegation_status"]));
-  expect(scopedAssistantServiceTools({...c,mode:"plan"}).map(t=>t.name)).not.toContain("taskflow_t3_delegate");
-  expect(scopedAssistantServiceTools({...c,continuation:true}).map(t=>t.name)).not.toContain("taskflow_t3_delegate");
+  expect(tools.map(t=>t.name)).toEqual(expect.arrayContaining(["taskflow_t3_discover","taskflow_delegate","taskflow_t3_delegation_status"]));
+  expect(scopedAssistantServiceTools({...c,mode:"plan"}).map(t=>t.name)).not.toContain("taskflow_delegate");
+  expect(scopedAssistantServiceTools({...c,continuation:true}).map(t=>t.name)).not.toContain("taskflow_delegate");
   expect(scopedAssistantServiceTools({...c,role:"researcher"})).toEqual([]);
-  const delegate=tools.find(t=>t.name==="taskflow_t3_delegate")!;
+  expect(tools.filter(t=>t.name==="taskflow_delegate")).toHaveLength(1);
+  expect(tools.map(t=>t.name)).not.toContain("taskflow_t3_delegate");
+  const orchestrate=tools.find(t=>t.name==="taskflow_delegate")!;
   const args={hostId:"vm",projectId:"p",providerInstanceId:"pi",model:"fixture-model",title:"One",text:"A bounded task"};
+  const {text,...external}=args;
   const availableProvider=(await providers())[0];
   for(const unavailable of [{status:"error",availability:"available"},{status:"disabled",availability:"available"},{status:"ready",availability:"unavailable"}]){
    providers.mockResolvedValueOnce([{...availableProvider,...unavailable}]);
-   await expect(delegate.execute("blocked",args)).rejects.toThrow("недоступны");
+   await expect(orchestrate.execute("blocked",{external,question:text})).rejects.toThrow("недоступны");
   }
   expect(launch).not.toHaveBeenCalled();
   providers.mockResolvedValueOnce([{...availableProvider,status:"warning"}]);
-  const orchestrate=tools.find(t=>t.name==="taskflow_delegate")!;
-  const {text,...external}=args;
   const unified=await orchestrate.execute("call-a",{external,question:text});
   expect(unified.details.operation).toBe("taskflow_delegate");
   const result=out(unified);
@@ -179,11 +180,17 @@ it("T3 delegation is scoped to the owner's Assistant thread, idempotent and uses
   expect(JSON.parse(persisted.result)).toMatchObject({parentChatId:chatId,childThreadId:result.threadId});
   await expect(orchestrate.execute("ambiguous",{role:"researcher",external,question:text})).rejects.toThrow("ровно");
   expect(launch).toHaveBeenCalledTimes(1);expect(launch.mock.calls[0][2]).toBe("server");
-  expect(out(await delegate.execute("another-sdk-id",args)).threadId).toBe(result.threadId);
+  expect(out(await orchestrate.execute("another-sdk-id",{external,question:text})).threadId).toBe(result.threadId);
   expect(launch).toHaveBeenCalledTimes(1);
   const status=tools.find(t=>t.name==="taskflow_t3_delegation_status")!;
   expect(out(await status.execute("status",{delegationId:result.delegationId})).result).toBe("Exact T3 answer");
   await expect(status.execute("bad",{delegationId:"t3:foreign"})).rejects.toThrow("не найдена");
+  const savedReceipt=JSON.parse((db.prepare("SELECT result FROM role_tool_requests WHERE actor='u-secretary' AND id=?").get(result.delegationId) as {result:string}).result);
+  db.prepare("UPDATE role_tool_requests SET operation='taskflow_t3_delegate' WHERE actor='u-secretary' AND id=?").run(result.delegationId);
+  const snapshotsBeforeReplay=snapshot.mock.calls.length;
+  expect(out(await orchestrate.execute("legacy-receipt",{external,question:text}))).toEqual(savedReceipt);
+  expect(snapshot.mock.calls.length).toBe(snapshotsBeforeReplay);
+  expect(launch).toHaveBeenCalledTimes(1);
  }finally{setOperationConfirmation(chatId,true);shell.mockRestore();providers.mockRestore();launch.mockRestore();snapshot.mockRestore();vi.unstubAllEnvs();}
 });
 

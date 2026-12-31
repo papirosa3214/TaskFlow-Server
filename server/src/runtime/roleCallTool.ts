@@ -693,10 +693,10 @@ export function createRoleCallTool(
         if(role || args?.model || args?.thinkingLevel) throw new Error("Укажи ровно role либо external; модель внешнего агента задаётся внутри external.");
         if(!roleToolAllowed(context.role,ROLE_CALL_TOOL)) throw new Error("Оркестрация недоступна этой роли.");
         if(isRoleCallRun()) throw new Error("Вложенная оркестрация из дочернего треда запрещена.");
-        const {t3AssistantTools}=await import("./t3AssistantTools.js");
-        const delegate=t3AssistantTools({actor:context.actor,role:context.role,mode:context.mode,
+        const {t3DelegationTool}=await import("./t3AssistantTools.js");
+        const delegate=t3DelegationTool({actor:context.actor,role:context.role,mode:context.mode,
           chatId:context.chatId??"",messageId:context.messageId??"",
-          continuation:(context as Context&{continuation?:boolean}).continuation}).find(tool=>tool.name==="taskflow_t3_delegate");
+          continuation:(context as Context&{continuation?:boolean}).continuation});
         if(!delegate) throw new Error("Внешняя оркестрация недоступна: нужны настроенный T3 и исходное поручение владельца в обычном треде Помощника.");
         const input={...args.external,text:question};
         if(!Check(delegate.parameters,input)) throw new Error("Нужны точные параметры external из taskflow_t3_discover и непустое question до 4000 символов.");

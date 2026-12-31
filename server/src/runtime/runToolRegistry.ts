@@ -1,4 +1,3 @@
-import {canonicalToolName} from "./toolNameAliases.js";
 // Операции запуска внешнего агента — одним набором через MCP.
 //
 // Сервер собирает для каждого запуска внешнего агента (чат или узел плана)
@@ -76,7 +75,6 @@ export async function callRunTool(
   name: string,
   args: Record<string, unknown>,
 ): Promise<{ content: Array<{ type: "text"; text: string }>; isError: boolean }> {
-  name=canonicalToolName(name);
   const tool = tools.find((t) => t.name === name);
   if (!tool) return { content: [{ type: "text", text: `операции ${name} нет или она этому запуску не разрешена` }], isError: true };
   try {

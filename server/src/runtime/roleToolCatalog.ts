@@ -1,5 +1,5 @@
 import {isT3ActionTool,t3ActionLink} from "../lib/chatV1/t3ActionLink.js";
-import {canonicalToolName} from "./toolNameAliases.js";
+import {historicalToolOperation} from "./historicalToolOperation.js";
 import type { ChatWorkCycle } from "./chatWorkCycle.js";
 import db from "../db.js";
 import {resolveRoleHost} from "./roleHost.js";
@@ -353,7 +353,7 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
   if(write){
    const prior=toolRequestStore.get(context.actor,requestId);
    if(prior){
-    const legacyHash=canonicalToolName(prior.operation)===tool.name?createHash("sha256").update(JSON.stringify([prior.operation,own])).digest("hex"):undefined;
+    const legacyHash=historicalToolOperation(prior.operation)===tool.name?createHash("sha256").update(JSON.stringify([prior.operation,own])).digest("hex"):undefined;
     if(prior.scope!==requestScope||(prior.hash!==hash&&prior.hash!==legacyHash))throw new Error("Этот request_id уже использован для другого действия — для нового действия нужен новый request_id.");
     if(prior.result)return prior.result;
     throw new Error("Запрос с этим request_id уже выполняется или его исход неизвестен — не повторяй, проверь результат.");
@@ -415,11 +415,10 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
   // операций, и от проверки схемы SDK (она тоже приходит сюда).
   if(event.isError&&isAssistantChat(context))appendChatErrorHintToResult(event.result,event.toolName);
   if(!event.isError||args===undefined)return;
-  // Только операции, разрешённые роли и режиму (aliases отфильтрованы operationRestriction);
+  // Только операции, разрешённые роли и режиму;
   // остальное — прежний отказ. Неверные аргументы тоже идут прежним путём: роль увидит схему.
-  const tool=nativeByName.get(canonicalToolName(event.toolName));
-  const legacyMissing=canonicalToolName(event.toolName)!==event.toolName&&/unknown tool|tool.*not found/i.test(toolResultText(event.result));
-  if(!tool||(!isToolNotInCatalogText(toolResultText(event.result))&&!legacyMissing))return;
+  const tool=nativeByName.get(event.toolName);
+  if(!tool||!isToolNotInCatalogText(toolResultText(event.result)))return;
   if(!Check(tool.parameters,args))return;
   autoHandled.add(event.toolCallId);autoConnected.add(event.toolCallId);
   rememberOnDemandTool(scope,tool.name);loader.activate([tool.name]);
@@ -440,14 +439,14 @@ export function buildRoleToolCatalog(input:CatalogContext,adapters:Tool[]=[],cyc
   if(!event.isError)return false;
   // Pi не кладёт args в событие — причина отказа живёт в тексте результата.
   const text=toolResultText(event.result);
-  const tool=nativeByName.get(canonicalToolName(event.toolName));
+  const tool=nativeByName.get(event.toolName);
   // Операция не подключена к сессии: это не неверные аргументы. Подключаем её
   // сами (только из реестра роли — права не расширяются) и НЕ считаем это
   // неверным вызовом: три таких отказа роняли ход роли.
   // Только сообщение «инструмент не в каталоге»: иначе настоящая ошибка
   // аргументов с текстом «task not found» попадала сюда, вычиталась из
   // счётчика ошибок и ход не останавливался (D1 карточки e73e7314).
-  if(isToolNotInCatalogText(text)||(canonicalToolName(event.toolName)!==event.toolName&&/unknown tool|tool.*not found/i.test(text))){
+  if(isToolNotInCatalogText(text)){
    recordToolAudit({...context,...refusalEvent,action:"invoke",tool:event.toolName,operation:event.toolName,outcome:"error",errorCode:TOOL_NOT_CONNECTED,errorMessage:"Операция не подключена к сессии — подключается автоматически"});
    if(tool){rememberOnDemandTool(scope,tool.name);loader.activate([tool.name]);}
    return false;
@@ -714,7 +713,7 @@ export function buildToolGroups(aliases:Tool[]):{tools:Tool[];members:Set<string
    parameters:Type.Object({action:Type.Union(actions.map(a=>Type.Literal(a)),{description:"действие"}),args:ArgsSchema},{additionalProperties:true}),
    execute:async(id:string,raw:any,signal?:AbortSignal,onUpdate?:any)=>{
     const {action,args,...rest}=(raw??{}) as Record<string,any>;
-    const name=canonicalToolName("taskflow_"+shortName(String(action??"")));
+    const name="taskflow_"+shortName(String(action??""));
     const tool=own.has(name)?byName.get(name):undefined;
     if(!tool)throw new Error(`Неизвестное действие «${action}» в ${group}. Доступны: ${actions.join(", ")}.`);
     return tool.execute(id,{...rest,...(args&&typeof args==="object"?args:{})},signal,onUpdate);
@@ -768,7 +767,7 @@ export function createBatchTool(aliases:Tool[]):Tool{
    const operationCalls:any[]=[];
    for(const [index,op] of ops.entries()){
     const action=String(op?.action??"");
-    const name=canonicalToolName(byName.has(action)?action:"taskflow_"+shortName(action));
+    const name=byName.has(action)?action:"taskflow_"+shortName(action);
     const tool=RETIRED_OPERATIONS.has(name)?undefined:byName.get(name);
     const identity = ["taskflow_skills","taskflow_use_skill"].includes(name) && typeof op.args?.name === "string"
       && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/.test(op.args.name) ? {skillName:op.args.name} : {};

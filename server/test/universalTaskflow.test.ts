@@ -311,7 +311,7 @@ describe("три неверных вызова подряд — остановк
  });
 });
 
-it("renamed delegation exposes one operation and accepts the legacy name without a duplicate call",async()=>{
+it("delegation exposes one operation and rejects legacy execution names",async()=>{
  const execute=vi.fn(async()=>({content:[{type:"text",text:"Delegated"}]}));
  const renamed={name:"taskflow_delegate",description:"Orchestration",parameters:Type.Object({question:Type.String()}),execute};
  const c={...context,chatId:"parent",messageId:"message"};
@@ -319,8 +319,10 @@ it("renamed delegation exposes one operation and accepts the legacy name without
  const found=decode(await api.execute("discover",{action:"discover"}));
  expect(found.data.operations.map((t:any)=>t.operation)).toEqual(["taskflow_delegate"]);
  const args={question:"One assignment"};
- expect(decode(await api.execute("legacy",{operation:"taskflow_call_role",arguments:args,request_id:"same"})).ok).toBe(true);
+ expect(decode(await api.execute("legacy",{operation:"taskflow_call_role",arguments:args,request_id:"same"})).error.code).toBe("UNKNOWN_OPERATION");
+ expect(execute).not.toHaveBeenCalled();
  expect(decode(await api.execute("canonical",{operation:"taskflow_delegate",arguments:args,request_id:"same"})).ok).toBe(true);
+ expect(decode(await api.execute("repeat",{operation:"taskflow_delegate",arguments:args,request_id:"same"})).ok).toBe(true);
  expect(execute).toHaveBeenCalledTimes(1);
 });
 it("reads the unchanged pre-rename request ledger without re-executing or rewriting history",async()=>{
@@ -335,11 +337,13 @@ it("reads the unchanged pre-rename request ledger without re-executing or rewrit
  expect(execute).not.toHaveBeenCalled();expect(store.get(c.actor,"old-request")?.operation).toBe("taskflow_call_role");
 });
 
-it("MCP maps old delegation names only to an authorized canonical tool",async()=>{
+it("MCP executes only the authorized canonical delegation name",async()=>{
  const execute=vi.fn(async()=>({content:[{type:"text",text:"One delegated operation"}]}));
  const tools=[{name:"taskflow_delegate",description:"Orchestration",parameters:Type.Object({}),execute}];
  expect(mcpToolOf(tools[0]).name).toBe("taskflow_delegate");
- expect((await callRunTool(tools,"run","taskflow_call_role",{})).isError).toBe(false);
+ expect((await callRunTool(tools,"run","taskflow_call_role",{})).isError).toBe(true);
+ expect(execute).not.toHaveBeenCalled();
+ expect((await callRunTool(tools,"run","taskflow_delegate",{})).isError).toBe(false);
  expect((await callRunTool([],"run","taskflow_call_role",{})).isError).toBe(true);
  expect(execute).toHaveBeenCalledTimes(1);
 });

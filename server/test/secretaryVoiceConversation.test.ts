@@ -84,65 +84,29 @@ describe("голос сохраняет исходный чат без втор�
     });
     expect(result.status).toBe(422);
     expect(result.body).not.toHaveProperty("instructions");
-    expect(result.body.error).toContain("SYSTEM.md");
+    expect(result.body.error).toMatch(/ROLE.md|VOICE.md/);
   });
 
-  it("берёт обе явные голосовые секции из SYSTEM только для звонка, без дубля", async()=>{
+  it("loads exactly ROLE and VOICE independently of text files", async()=>{
     const directory=join(process.env.TASKFLOW_ROLES_DIR!,"secretary");
     mkdirSync(directory,{recursive:true});
-    const system="Основные правила\n\n";
-    const role="Роль"; const agents="Порядок работы";
-    const voice="Явно заданные владельцем правила голоса.";
-    const worker="Статический абзац после динамического рода.";
-    writeFileSync(join(directory,"SYSTEM.md"),system);
-    writeFileSync(join(directory,"ROLE.md"),role);
-    writeFileSync(join(directory,"AGENTS.md"),agents);
+    const system="Основные правила",role="Роль",agents="Текстовый порядок",voice="Голосовые правила";
+    for(const [name,text] of [["SYSTEM.md",system],["ROLE.md",role],["AGENTS.md",agents],["VOICE.md",voice]])writeFileSync(join(directory,name),text);
     const get=()=>new Promise<any>((resolve,reject)=>{
       const req=request({socketPath,path:"/secretary/instructions",method:"GET",agent:false},res=>{
         let raw="";res.on("data",chunk=>raw+=chunk);res.on("end",()=>resolve({status:res.statusCode,body:JSON.parse(raw)}));
-      });
-      req.on("error",reject);req.end();
+      });req.on("error",reject);req.end();
     });
-    const raw=system+"\n<!-- taskflow:voice-only -->\n"+voice+"\n<!-- /taskflow:voice-only -->\n";
-    writeRoleInstructionDocument("secretary","SYSTEM.md",raw,readRoleInstructionDocument("secretary","SYSTEM.md")!.revision);
-    const incomplete=await get();
-    expect(incomplete.status).toBe(422);
-    const suffix=raw.replace("<!-- /taskflow:voice-only -->","<!-- taskflow:voice-worker -->\n"+worker+"\n<!-- /taskflow:voice-only -->");
-    writeRoleInstructionDocument("secretary","SYSTEM.md",suffix,readRoleInstructionDocument("secretary","SYSTEM.md")!.revision);
-    expect(readRoleFilePrompt("secretary")?.text).toBe([system,role,agents].join("\n\n"));
-    const response=await get();
-    expect(response.status).toBe(200);
-    const separated=response.body;
-    expect(separated.instructions).toBe([system,role,agents,voice].join("\n\n"));
-    expect(typeof separated.greeting).toBe("string");
-    expect(separated.worker_suffix).toBe(worker);
-    expect(separated.manifest.filter((x:any)=>x.blockId==="SYSTEM.md#voice-only")).toHaveLength(1);
-    expect(separated.manifest.some((x:any)=>x.blockId==="VOICE_TOOLS_GUIDE")).toBe(false);
-    expect(separated.manifest.filter((x:any)=>x.blockId==="SYSTEM.md#voice-worker")).toMatchObject([{sha256:createHash("sha256").update(worker).digest("hex")}]);
-    const scoped=system+"\n\n<!-- taskflow:goal-only -->\nПравило только для цели.\n<!-- /taskflow:goal-only -->"+suffix.slice(system.length);
-    writeRoleInstructionDocument("secretary","SYSTEM.md",scoped,readRoleInstructionDocument("secretary","SYSTEM.md")!.revision);
-    const goalExcluded=await get();
-    expect(goalExcluded.status).toBe(200);
-    expect(goalExcluded.body).toEqual(separated);
-    expect(readRoleFilePrompt("secretary")?.text).toBe([system,role,agents].join("\n\n"));
-    expect(readRoleFilePrompt("secretary",true).sections.preamble).toContain("Правило только для цели.");
-    expect(()=>writeRoleInstructionDocument("secretary","SYSTEM.md",
-      suffix.replace(voice,voice+"\n\n<!-- taskflow:goal-only -->\nОшибочная секция\n<!-- /taskflow:goal-only -->"),
-      readRoleInstructionDocument("secretary","SYSTEM.md")!.revision)).toThrow(/Секция цели/);
-    const editedVoice="Новая явная инструкция голоса.";
-    writeRoleInstructionDocument("secretary","SYSTEM.md",suffix.replace(voice,editedVoice),readRoleInstructionDocument("secretary","SYSTEM.md")!.revision);
-    const edited=(await get()).body;
-    expect(edited.instructions).toBe([system,role,agents,editedVoice].join("\n\n"));
-    expect(edited.worker_suffix).toBe(worker);
-    expect(edited.manifest.filter((x:any)=>x.blockId==="SYSTEM.md#voice-only")).toMatchObject([{sha256:createHash("sha256").update(editedVoice).digest("hex")}]);
-    writeRoleInstructionDocument("secretary","SYSTEM.md",raw,readRoleInstructionDocument("secretary","SYSTEM.md")!.revision);
-    expect((await get()).status).toBe(422);
-    const current=readRoleInstructionDocument("secretary","SYSTEM.md")!;
-    expect(()=>writeRoleInstructionDocument("secretary","SYSTEM.md",raw+raw,current.revision)).toThrow();
-    expect(()=>writeRoleInstructionDocument("secretary","SYSTEM.md",raw.replace("<!-- /taskflow:voice-only -->",""),current.revision)).toThrow();
-    expect(readRoleInstructionDocument("secretary","SYSTEM.md")?.text).toBe(raw);
-    writeRoleInstructionDocument("secretary","SYSTEM.md",system,current.revision);
-    expect((await get()).status).toBe(422);
+    const first=await get();
+    expect(first.status).toBe(200);
+    expect(first.body.instructions).toBe(role+"\n\n"+voice);
+    expect(first.body.manifest.map((x:any)=>x.blockId)).toEqual(["ROLE.md","VOICE.md"]);
+    expect(first.body).not.toHaveProperty("greeting");
+    expect(first.body).not.toHaveProperty("worker_suffix");
+    const current=readRoleInstructionDocument("secretary","VOICE.md")!;
+    writeRoleInstructionDocument("secretary","VOICE.md","Изменённый голос",current.revision);
+    expect((await get()).body.instructions).toBe(role+"\n\nИзменённый голос");
+    expect(readRoleFilePrompt("secretary").text).toBe([system,role,agents].join("\n\n"));
   });
 
   it("записывает обе стороны и идемпотентно переживает повтор события", () => {

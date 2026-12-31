@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
 import { ensureRoleHome } from "../src/runtime/roleHome.js";
-import { applyRoleFilePrompt, readRoleFilePrompt } from "../src/runtime/roleFilePrompt.js";
+import { applyRoleFilePrompt, readRoleFilePrompt, readVoiceFilePrompt, readRoleInstructionDocument, writeRoleInstructionDocument } from "../src/runtime/roleFilePrompt.js";
 
 const temporary: string[]=[];
 afterEach(()=> { for (const dir of temporary.splice(0)) fs.rmSync(dir,{recursive:true,force:true}); vi.unstubAllEnvs(); });
@@ -56,35 +56,20 @@ describe("три файла роли",()=>{
   });
 });
 
-describe("MAK-339: projection of the voice worker suffix",()=>{
-  const section=(voice:string)=>"Чат\n\n<!-- taskflow:voice-only -->\n"+voice+"\n<!-- /taskflow:voice-only -->\n";
-  const mark="<!-- taskflow:voice-worker -->";
-  const write=(text:string)=>{
+describe("MAK-513: independent voice source",()=>{
+  it("uses only ROLE.md and VOICE.md, and keeps text unchanged",()=>{
     const dir=seed("secretary");
-    fs.writeFileSync(join(dir,"SYSTEM.md"),text);
-    fs.writeFileSync(join(dir,"ROLE.md"),"R");
-    fs.writeFileSync(join(dir,"AGENTS.md"),"A");
-  };
-  it("preserves chat bytes and splits the two independent voice segments",()=>{
-    write(section("Мост\n"+mark+"\nПорядок доставки"));
-    const p=readRoleFilePrompt("secretary")!;
-    expect(p.sections.preamble).toBe("Чат\n");
-    expect(p.text).toBe("Чат\n\n\nR\n\nA");
-    expect(p.voiceOnly).toBe("Мост");
-    expect(p.voiceWorkerSuffix).toBe("Порядок доставки");
-  });
-  it("keeps the existing bridge-only format unchanged",()=>{
-    write(section("Мост"));
-    const p=readRoleFilePrompt("secretary")!;
-    expect(p.voiceOnly).toBe("Мост");
-    expect(p).not.toHaveProperty("voiceWorkerSuffix");
-  });
-  it.each(["Мост\n"+mark,"Мост\n"+mark+"\n"+mark+"\nВоркер","Мост "+mark+"\nВоркер"])("rejects malformed or repeated separators: %s",(voice)=>{
-    write(section(voice));
-    expect(()=>readRoleFilePrompt("secretary")).toThrow("воркера");
-  });
-  it("rejects a worker suffix leaking into chat",()=>{
-    write("Чат\n"+mark+"\nВоркер");
-    expect(()=>readRoleFilePrompt("secretary")).toThrow("воркера");
+    fs.writeFileSync(join(dir,"SYSTEM.md"),"Text only");
+    fs.writeFileSync(join(dir,"ROLE.md"),"Shared role");
+    fs.writeFileSync(join(dir,"AGENTS.md"),"Agent only");
+    fs.writeFileSync(join(dir,"VOICE.md"),"Voice only");
+    expect(readRoleFilePrompt("secretary").text).toBe("Text only\n\nShared role\n\nAgent only");
+    expect(readVoiceFilePrompt("secretary").text).toBe("Shared role\n\nVoice only");
+    const doc=readRoleInstructionDocument("secretary","VOICE.md")!;
+    writeRoleInstructionDocument("secretary","VOICE.md","New voice",doc.revision);
+    expect(readVoiceFilePrompt("secretary").text).toBe("Shared role\n\nNew voice");
+    expect(readRoleFilePrompt("secretary").text).not.toContain("New voice");
+    expect(()=>readVoiceFilePrompt("researcher")).toThrow();
+    expect(readRoleInstructionDocument("researcher","VOICE.md")).toBeNull();
   });
 });

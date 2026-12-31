@@ -64,7 +64,7 @@ class FeedTests(unittest.IsolatedAsyncioTestCase):
         agent.chat_ctx.copy.return_value.add_message.assert_called_once()
         kwargs=agent.chat_ctx.copy.return_value.add_message.call_args.kwargs
         self.assertEqual(kwargs["role"],"assistant")
-        self.assertIn("не реплика",kwargs["content"])
+        self.assertIn('"event":"vision_state"',kwargs["content"])
         self.assertIn("speaker",kwargs["content"])
         agent.update_chat_ctx.assert_awaited_once()
         session.generate_reply.assert_not_called()

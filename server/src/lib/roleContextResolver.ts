@@ -207,8 +207,6 @@ const BLOCK_META: Record<string, [string, string, RunMode[], string[]]> = {
   "chat.followup": ["Продолжение чата роли", "Чат", ["chat"], ["roleTitle", "role", "history", "userText"]],
   "secretary.chat": ["Чат и быстрые ответы Помощника владельца", "Чат", ["chat"], ["roleInstruction", "history", "userText"]],
   "secretary.summary": ["Разбор сводки", "Контекст", ["summary"], ["today", "timezone", "periods", "users"]],
-  "secretary.voice": ["Голос Помощника владельца", "Голос", ["voice"], []],
-  "secretary.greeting": ["Приветствие", "Голос", ["voice"], []],
 };
 for (const [key, [title, group, modes, placeholders]] of Object.entries(BLOCK_META)) {
   LAYER_CATALOG.push({key, title, group, modes, placeholders, scope: "command", sourceKind: "code",
